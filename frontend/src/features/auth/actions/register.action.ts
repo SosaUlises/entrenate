@@ -104,6 +104,10 @@ function flattenRegisterFieldErrors(
 
 function getRegisterErrorResult(error: unknown): RegisterActionResult {
   if (error instanceof ApiClientError) {
+    if (error.status === 429) {
+      return { message: error.message, ok: false };
+    }
+
     if (error.status === 400) {
       return {
         fieldErrors: mapApiValidationErrors(error.details),

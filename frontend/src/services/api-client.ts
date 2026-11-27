@@ -40,6 +40,7 @@ const statusMessages: Record<number, string> = {
   403: "No tenés permisos para realizar esta acción.",
   404: "No encontramos el recurso solicitado.",
   409: "No se pudo completar la acción por el estado actual.",
+  429: "Demasiados intentos. Esperá unos minutos antes de volver a intentarlo.",
   500: "Ocurrió un error inesperado. Intentalo nuevamente.",
 };
 

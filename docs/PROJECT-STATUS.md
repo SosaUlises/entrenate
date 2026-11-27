@@ -28,6 +28,14 @@
 
 ## Current work
 
+- **Security Hardening — Security 1.1 · Authentication Rate Limiting — CLOSED.**
+  Five independent, configurable policies protect login, registration, password
+  recovery, reset and change. The Release build, 817 backend tests, EF model
+  check and frontend `check:screen` passed. Local HTTP tests cover quota recovery, trusted
+  forwarding and generic recovery responses. Before rollout, validate
+  the configured Render proxy chain and Vercel signing setup in staging.
+  Counters remain in memory per replica. See the
+  [deployment notes](../backend/DEPLOYMENT.md#límites-de-autenticación-y-proxies).
 - **Security Hardening — Security 1.0 · Live Coach TTS ownership — CLOSED.**
   Only the authenticated owner can synthesize a cached Coach response, with
   replay available within the existing 60-second window. TTS diagnostics

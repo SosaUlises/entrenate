@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Entrenate.Api\Entrenate.Api.csproj" />
     <ProjectReference Include="..\..\src\Entrenate.Infrastructure\Entrenate.Infrastructure.csproj" />
   </ItemGroup>
 

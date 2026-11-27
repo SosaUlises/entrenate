@@ -67,7 +67,7 @@ function getForgotPasswordErrorResult(
 
     if (error.status === 429) {
       return {
-        message: "Demasiados intentos. Esperá un momento y volvé a probar.",
+        message: error.message,
         ok: false,
       };
     }

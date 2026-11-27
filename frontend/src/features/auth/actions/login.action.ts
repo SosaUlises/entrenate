@@ -97,6 +97,10 @@ function flattenLoginFieldErrors(
 
 function getLoginErrorMessage(error: unknown): string {
   if (error instanceof ApiClientError) {
+    if (error.status === 429) {
+      return error.message;
+    }
+
     if (error.status === 401) {
       return "Email o contraseña incorrectos.";
     }
