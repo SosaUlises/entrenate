@@ -858,8 +858,7 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
             }
 
             // 7. Store in ephemeral cache for TTS coupling
-            var responseId = Guid.NewGuid();
-            _responseCache.Set(responseId, answerText, TimeSpan.FromSeconds(60));
+            var responseId = CacheSpeechResponse(answerText);
 
             return new LiveCoachRespondResponseDto(
                 responseId,
@@ -917,8 +916,7 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
             var summary = $"{weight} kg × {extraction.Repetitions.Value}" +
                 (extraction.Rir.HasValue ? $" · RIR {extraction.Rir.Value}" : string.Empty);
 
-            var responseId = Guid.NewGuid();
-            _responseCache.Set(responseId, textResponse, TimeSpan.FromSeconds(60));
+            var responseId = CacheSpeechResponse(textResponse);
 
             return new LiveCoachRespondResponseDto(
                 responseId,
@@ -1836,8 +1834,7 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
             LiveCoachClientActionDto? clientAction = null,
             LiveCoachClarificationDto? clarification = null)
         {
-            var responseId = Guid.NewGuid();
-            _responseCache.Set(responseId, text, TimeSpan.FromSeconds(60));
+            var responseId = CacheSpeechResponse(text);
             return new LiveCoachRespondResponseDto(
                 responseId,
                 clientTurnId,
@@ -1848,6 +1845,19 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
                 updatedSession,
                 clientAction,
                 clarification);
+        }
+
+        private Guid CacheSpeechResponse(string text)
+        {
+            var userId = _currentUserService.UserId;
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                throw new UnauthorizedAccessException("Usuario no autenticado.");
+            }
+
+            var responseId = Guid.NewGuid();
+            _responseCache.Set(userId, responseId, text, TimeSpan.FromSeconds(60));
+            return responseId;
         }
 
         private static PendingLiveCoachActionDto ToDto(

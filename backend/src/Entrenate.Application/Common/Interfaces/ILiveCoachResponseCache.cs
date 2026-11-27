@@ -4,9 +4,9 @@ namespace Entrenate.Application.Common.Interfaces
 {
     public interface ILiveCoachResponseCache
     {
-        void Set(Guid responseId, string text, TimeSpan ttl);
+        void Set(string userId, Guid responseId, string text, TimeSpan ttl);
 
-        bool TryGet(Guid responseId, out string? text);
+        bool TryGet(string userId, Guid responseId, out string? text);
     }
 }
 

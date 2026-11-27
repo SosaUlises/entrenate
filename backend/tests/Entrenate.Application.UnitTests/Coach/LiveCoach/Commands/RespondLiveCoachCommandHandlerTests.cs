@@ -167,7 +167,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
             Assert.Equal("turn-out-of-scope", result.ClientTurnId);
             Assert.Contains("sesión activa de entrenamiento", result.Text, StringComparison.OrdinalIgnoreCase);
             Assert.Equal(0, _conversationProvider.CallCount);
-            Assert.True(_responseCache.Cache.ContainsKey(result.ResponseId));
+            AssertSpeechResponseOwnedByCurrentUser(result);
         }
 
         [Fact]
@@ -194,7 +194,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
             Assert.True(_pendingActionStore.Actions.ContainsKey(result.PendingAction.ActionId));
             Assert.Empty(session.Ejercicios.Single().Series);
             Assert.Equal(0, _conversationProvider.CallCount);
-            Assert.True(_responseCache.Cache.ContainsKey(result.ResponseId));
+            AssertSpeechResponseOwnedByCurrentUser(result);
         }
 
         [Fact]
@@ -1089,6 +1089,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
                 CancellationToken.None);
 
             Assert.Equal("Serie registrada.", result.Text);
+            AssertSpeechResponseOwnedByCurrentUser(result);
             Assert.Null(result.PendingAction);
             Assert.NotNull(result.UpdatedSession);
             Assert.Equal(session.Id, result.UpdatedSession.Id);
@@ -1638,7 +1639,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
             Assert.Equal(1, _conversationProvider.CallCount);
             Assert.False(result.IsStaleContext);
             Assert.True(result.CanSynthesizeVoice);
-            Assert.True(_responseCache.Cache.ContainsKey(result.ResponseId));
+            AssertSpeechResponseOwnedByCurrentUser(result);
 
             // Verify prompt groundings
             Assert.NotNull(_conversationProvider.LastPrompt);
@@ -2269,8 +2270,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
             Assert.NotNull(result);
             Assert.Equal("En la serie anterior hiciste 120 kg por 8 repeticiones, RIR 1.", result.Text);
             Assert.Equal(0, _conversationProvider.CallCount);
-            Assert.True(_responseCache.TryGet(result.ResponseId, out var cached));
-            Assert.Equal(result.Text, cached);
+            AssertSpeechResponseOwnedByCurrentUser(result);
         }
 
         [Fact]
@@ -2856,7 +2856,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
             Assert.Equal(expected, result.Text);
             Assert.Null(result.Clarification);
             Assert.Empty(_clarificationStore.Clarifications);
-            Assert.True(_responseCache.Cache.ContainsKey(result.ResponseId));
+            AssertSpeechResponseOwnedByCurrentUser(result);
             Assert.Equal(0, _conversationProvider.CallCount);
         }
 
@@ -3356,6 +3356,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
                 LiveCoachActionTypes.ApplyPrescriptionAdaptation,
                 _pendingActionExecutor.ConfirmedAction?.Type);
             Assert.NotNull(result.UpdatedSession);
+            AssertSpeechResponseOwnedByCurrentUser(result);
             Assert.Equal(0, _conversationProvider.CallCount);
         }
 
@@ -3596,6 +3597,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
                 LiveCoachActionTypes.ApplyCombinedAdaptation,
                 _pendingActionExecutor.ConfirmedAction?.Type);
             Assert.NotNull(result.UpdatedSession);
+            AssertSpeechResponseOwnedByCurrentUser(result);
             Assert.Equal(0, _conversationProvider.CallCount);
         }
 
@@ -4324,6 +4326,13 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
             return _pendingActionStore.Actions[response.PendingAction.ActionId];
         }
 
+        private void AssertSpeechResponseOwnedByCurrentUser(LiveCoachRespondResponseDto response)
+        {
+            Assert.True(_responseCache.TryGet(TestUserId, response.ResponseId, out var text));
+            Assert.Equal(response.Text, text);
+            Assert.False(_responseCache.TryGet("other-user", response.ResponseId, out _));
+        }
+
         private sealed class FakeCurrentUserService : ICurrentUserService
         {
             public string? UserId { get; set; }
@@ -4332,16 +4341,16 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
 
         private sealed class FakeLiveCoachResponseCache : ILiveCoachResponseCache
         {
-            public Dictionary<Guid, string> Cache { get; } = [];
+            private readonly Dictionary<(string, Guid), string> _cache = [];
 
-            public void Set(Guid responseId, string text, TimeSpan ttl)
+            public void Set(string userId, Guid responseId, string text, TimeSpan ttl)
             {
-                Cache[responseId] = text;
+                _cache[(userId, responseId)] = text;
             }
 
-            public bool TryGet(Guid responseId, out string? text)
+            public bool TryGet(string userId, Guid responseId, out string? text)
             {
-                return Cache.TryGetValue(responseId, out text);
+                return _cache.TryGetValue((userId, responseId), out text);
             }
         }
 

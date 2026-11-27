@@ -68,19 +68,6 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
 
             var url = $"text-to-speech/{voiceId}?output_format={outputFormat}";
 
-            var maskedKey = _settings.ApiKey.Length > 8
-                ? $"{_settings.ApiKey[..4]}...{_settings.ApiKey[^4..]}"
-                : "***";
-
-            _logger.LogInformation(
-                "ElevenLabs TTS solicitando síntesis: VoiceId={VoiceId}, ModelId={ModelId}, OutputFormat={OutputFormat}, BaseUrl={BaseUrl}, KeyLength={KeyLength}, KeyMask={KeyMask}",
-                voiceId,
-                string.IsNullOrWhiteSpace(_settings.ModelId) ? "eleven_multilingual_v2" : _settings.ModelId.Trim(),
-                outputFormat,
-                _settings.BaseUrl,
-                _settings.ApiKey.Length,
-                maskedKey);
-
             // Privacy: Payload only contains authorized text and voice parameters.
             // Zero user IDs, zero session IDs, zero training context.
             var payload = new
@@ -118,39 +105,36 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
             {
                 throw;
             }
-            catch (OperationCanceledException ex) when (timeoutCts.IsCancellationRequested)
+            catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
             {
                 _logger.LogError("ElevenLabs TTS request timed out after {TimeoutSeconds}s.", timeoutSeconds);
-                throw new ExternalServiceException("El servicio de voz agotó el tiempo de espera.", ex);
+                throw new ExternalServiceException(
+                    "El servicio de voz agotó el tiempo de espera.",
+                    new TimeoutException($"ElevenLabs TTS timed out after {timeoutSeconds}s."));
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "HTTP request to ElevenLabs TTS failed.");
-                throw new ExternalServiceException("Error de conexión con el proveedor de voz.", ex);
+                var errorType = ex.GetType().Name;
+                _logger.LogError("HTTP request to ElevenLabs TTS failed. ErrorType: {ErrorType}", errorType);
+                throw new ExternalServiceException(
+                    "Error de conexión con el proveedor de voz.",
+                    new HttpRequestException($"ElevenLabs TTS transport error: {errorType}."));
             }
 
             using (response)
             {
                 if (!response.IsSuccessStatusCode)
                 {
-                    var errorBody = string.Empty;
-                    try
-                    {
-                        errorBody = await response.Content.ReadAsStringAsync(cancellationToken);
-                    }
-                    catch
-                    {
-                        // Ignore read failure for error body
-                    }
-
                     _logger.LogError(
-                        "ElevenLabs TTS returned HTTP {StatusCode}. Details: {ErrorBody}",
-                        response.StatusCode,
-                        errorBody);
+                        "ElevenLabs TTS returned HTTP {StatusCode}.",
+                        (int)response.StatusCode);
 
                     throw new ExternalServiceException(
                         $"El proveedor de voz respondió con error: {(int)response.StatusCode}.",
-                        new HttpRequestException($"ElevenLabs TTS HTTP {(int)response.StatusCode}: {errorBody}"));
+                        new HttpRequestException(
+                            $"ElevenLabs TTS HTTP {(int)response.StatusCode}.",
+                            inner: null,
+                            statusCode: response.StatusCode));
                 }
 
                 var mediaType = response.Content.Headers.ContentType?.MediaType ?? "audio/mpeg";

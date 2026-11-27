@@ -28,6 +28,12 @@
 
 ## Current work
 
+- **Security Hardening — Security 1.0 · Live Coach TTS ownership — CLOSED.**
+  Only the authenticated owner can synthesize a cached Coach response, with
+  replay available within the existing 60-second window. TTS diagnostics
+  retain status and failure category without credential fragments or provider
+  response bodies. Release build, all 811 backend tests and the EF Core model
+  check passed. TTS tests use simulated providers.
 - **Live Coach V1 — CLOSED.** The user completed the final manual E2E and
   reported that the fixes found during testing were implemented and verified.
   See the [final E2E checklist](coach/live-coach-v1-e2e-checklist.md).
