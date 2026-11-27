@@ -847,14 +847,20 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
                     answerText = "No pude generar una respuesta en este momento. Reintentá tu consulta.";
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error) when (error is AiProviderException or UnauthorizedAccessException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                _logger.LogError(
-                    ex,
-                    "Live Coach conversation provider failed for SessionId: {SessionId}",
-                    request.SessionId);
-
-                throw new ExternalServiceException("El servicio de Coach no está disponible en este momento.", ex);
+                var errorType = ex.GetType().Name;
+                _logger.LogError("Live Coach conversation provider failed. ErrorType: {ErrorType}", errorType);
+                throw new ExternalServiceException("El servicio de Coach no está disponible en este momento.",
+                    new InvalidOperationException($"Provider error: {errorType}."));
             }
 
             // 7. Store in ephemeral cache for TTS coupling

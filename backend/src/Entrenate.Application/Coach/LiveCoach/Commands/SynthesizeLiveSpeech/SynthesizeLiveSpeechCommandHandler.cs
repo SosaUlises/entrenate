@@ -53,11 +53,7 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.SynthesizeLiveSpeech
             {
                 return await _textToSpeech.SynthesizeAsync(approvedText, cancellationToken);
             }
-            catch (ExternalServiceException)
-            {
-                throw;
-            }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is ExternalServiceException or AiProviderException or OperationCanceledException)
             {
                 throw;
             }

@@ -206,6 +206,43 @@ ráfagas desde cada origen y no coordina ataques distribuidos. Antes de
 habilitar el flujo en producción, comprobar en staging la configuración de
 Render y el puente Vercel con orígenes distintos y una IP compartida.
 
+## Protección de proveedores de Coach
+
+Configurar, si hace falta, `AiProviderProtection__<Operacion>__<Opcion>`.
+Las opciones son `WindowSeconds`, `UserAttempts`, `GlobalAttempts`,
+`UserConcurrency` y `GlobalConcurrency`. Los valores se validan al arrancar.
+
+| Operación | Ventana | Intentos usuario / réplica | Simultáneos usuario / réplica |
+| --- | --- | --- | --- |
+| `Conversation` | 5 min | 24 / 240 | 2 / 8 |
+| `SpeechToText` | 5 min | 30 / 180 | 1 / 4 |
+| `TextToSpeech` | 5 min | 45 / 240 | 2 / 8 |
+
+Las cuatro conversaciones comparten el presupuesto por usuario autenticado.
+El límite se evalúa al enviar cada intento HTTP al proveedor. Incluye el
+retry por respuesta incompleta de Groq y cada nueva síntesis de voz. Las
+respuestas locales y las mutaciones de entrenamiento siguen su recorrido
+habitual. Las llamadas cuentan desde su despacho aunque fallen o se
+cancelan. La reproducción del audio ya cargado en el navegador no genera
+otro intento. Un rechazo del cupo global puede gastar el permiso de ventana
+del usuario que ya había sido admitido en su partición. Los rechazos no
+encolan ni llaman al proveedor.
+
+Los topes en memoria son independientes por réplica y se reinician junto
+con el proceso. Un intento no equivale a uso facturado en tokens o segundos.
+Calibrar los topes por réplica con las cuotas externas y revisar en staging
+los rechazos y tiempos de respuesta antes de desplegar. Las variables de
+proveedores existentes siguen siendo necesarias. No se requiere un nuevo
+secreto para activar esta protección.
+
+La API limita STT a 2 MiB por archivo y a 2 MiB + 16 KiB de multipart total.
+Valida firma de formato y mantiene los archivos admitidos en memoria durante
+la solicitud. La interfaz graba hasta 15 s y la API aplica el umbral de 18 s.
+La Server Action de Next.js conserva su límite de cuerpo de 1 MiB.
+En formatos comprimidos, la duración medida por Groq se valida al recibir
+la respuesta. Un audio subdeclarado que entra por tamaño puede consumir un
+intento antes de rechazarse por duración.
+
 ## Migrations de EF Core en Neon
 
 No configurar `dotnet ef database update` como comando de inicio de la API. Una

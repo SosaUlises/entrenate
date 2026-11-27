@@ -108,9 +108,15 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
             catch (OperationCanceledException) when (timeoutCts.IsCancellationRequested)
             {
                 _logger.LogError("ElevenLabs TTS request timed out after {TimeoutSeconds}s.", timeoutSeconds);
-                throw new ExternalServiceException(
-                    "El servicio de voz agotó el tiempo de espera.",
-                    new TimeoutException($"ElevenLabs TTS timed out after {timeoutSeconds}s."));
+                throw new AiProviderException(AiProviderFailure.Timeout);
+            }
+            catch (OperationCanceledException)
+            {
+                throw new AiProviderException(AiProviderFailure.Timeout);
+            }
+            catch (Exception error) when (error is AiProviderException or UnauthorizedAccessException)
+            {
+                throw;
             }
             catch (Exception ex)
             {

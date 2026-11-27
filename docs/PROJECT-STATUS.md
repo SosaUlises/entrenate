@@ -28,6 +28,15 @@
 
 ## Current work
 
+- **Security Hardening — Security 1.2 · AI Provider Protection — CLOSED.**
+  Independent in-memory rate and concurrency limits protect conversation, STT
+  and TTS. Conversation shares one budget across Coach modules and charges
+  each outbound attempt, including retries. Live deterministic commands
+  retain their existing Training workflow. STT enforces multipart and file
+  limits plus provider-verified duration. Release build, 822 backend tests,
+  EF model check and frontend `check:screen` passed. Before rollout, verify
+  provider configuration and calibrate per-replica budgets in staging.
+  See the [deployment notes](../backend/DEPLOYMENT.md#protección-de-proveedores-de-coach).
 - **Security Hardening — Security 1.1 · Authentication Rate Limiting — CLOSED.**
   Five independent, configurable policies protect login, registration, password
   recovery, reset and change. The Release build, 817 backend tests, EF model

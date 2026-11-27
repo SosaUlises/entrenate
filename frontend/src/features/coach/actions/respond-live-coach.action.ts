@@ -2,6 +2,7 @@
 
 import { clearAuthSession, getAuthToken } from "@/features/auth/services/session.service";
 import { ApiClientError } from "@/services/api-client";
+import { getCoachProviderMessage } from "../coach-provider-errors";
 import { respondLiveCoach } from "../services/live-coach.service";
 import type { LiveCoachRespondRequest, LiveCoachRespondResponse } from "../types/live-coach.types";
 
@@ -14,6 +15,7 @@ export type RespondLiveCoachActionResult =
         | "error"
         | "network-error"
         | "not-found"
+        | "rate-limited"
         | "timeout"
         | "unauthenticated"
         | "unavailable";
@@ -40,12 +42,8 @@ export async function respondLiveCoachAction(
       if (error.status === 409) {
         return { message: error.message || "La sesión de entrenamiento no está activa.", status: "conflict" };
       }
-      if (error.status === 504) {
-        return { message: "El servicio de Coach agotó el tiempo de espera.", status: "timeout" };
-      }
-      if (error.status === 502 || error.status === 503) {
-        return { message: "El servicio de Coach no está disponible en este momento.", status: "unavailable" };
-      }
+      const message = getCoachProviderMessage(error.status, error.problemCode);
+      if (message) return { message, status: error.status === 429 ? "rate-limited" : error.status === 504 ? "timeout" : "unavailable" };
       if (error.code === "network_error") {
         return { message: "Error de red al conectar con el servidor.", status: "network-error" };
       }

@@ -1,10 +1,8 @@
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Encodings.Web;
 using Entrenate.Api.Configuration;
 using Entrenate.Api.Controllers;
 using Entrenate.Api.ExceptionHandling;
@@ -19,7 +17,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using Xunit;
 
 namespace Entrenate.Infrastructure.UnitTests.Auth;
@@ -223,7 +220,7 @@ public sealed class AuthRateLimitingHttpTests
         builder.Services.AddTrustedForwarding(builder.Configuration);
         builder.Services.AddAuthRateLimiting(builder.Configuration);
         builder.Services.AddControllers().AddApplicationPart(typeof(AuthController).Assembly);
-        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestAuthentication>("test", _ => { });
+        builder.Services.AddAuthentication("test").AddScheme<AuthenticationSchemeOptions, TestHttpAuthentication>("test", _ => { });
         builder.Services.AddAuthorization();
         builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
         builder.Services.AddProblemDetails();
@@ -247,21 +244,6 @@ public sealed class AuthRateLimitingHttpTests
         {
             Client.Dispose();
             await App.DisposeAsync();
-        }
-    }
-
-    private sealed class TestAuthentication(
-        IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder)
-        : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
-    {
-        protected override Task<AuthenticateResult> HandleAuthenticateAsync()
-        {
-            if (!Request.Headers.TryGetValue("X-Test-Identity", out var identity))
-                return Task.FromResult(AuthenticateResult.NoResult());
-
-            var principal = new ClaimsPrincipal(new ClaimsIdentity(
-                [new Claim(ClaimTypes.NameIdentifier, identity.ToString())], Scheme.Name));
-            return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(principal, Scheme.Name)));
         }
     }
 

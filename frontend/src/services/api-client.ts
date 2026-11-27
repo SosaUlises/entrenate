@@ -9,6 +9,7 @@ type JsonBody =
   | null;
 
 type ProblemDetails = {
+  code?: string;
   title?: string;
   detail?: string;
   status?: number;
@@ -29,6 +30,7 @@ type ApiRequestOptions<TBody extends RequestBody | undefined = undefined> = Omit
 
 type ApiClientErrorOptions = {
   code: string;
+  problemCode?: string;
   details?: unknown;
   problemDetail?: string;
   status?: number;
@@ -46,6 +48,7 @@ const statusMessages: Record<number, string> = {
 
 export class ApiClientError extends Error {
   readonly code: string;
+  readonly problemCode?: string;
   readonly details?: unknown;
   readonly problemDetail?: string;
   readonly status?: number;
@@ -54,6 +57,7 @@ export class ApiClientError extends Error {
     super(message);
     this.name = "ApiClientError";
     this.code = options.code;
+    this.problemCode = options.problemCode;
     this.details = options.details;
     this.problemDetail = options.problemDetail;
     this.status = options.status;
@@ -141,6 +145,7 @@ function createApiError(response: Response, payload: unknown): ApiClientError {
 
   return new ApiClientError(message, {
     code: `http_${response.status}`,
+    problemCode: problemDetails?.code,
     details: problemDetails?.errors,
     problemDetail: problemDetails?.detail,
     status: response.status,

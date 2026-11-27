@@ -2248,6 +2248,33 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
                 _handler.Handle(command, CancellationToken.None));
         }
 
+        [Fact]
+        public async Task Handle_WhenConversationBudgetIsExhausted_StillProposesAndConfirmsTextSetRegistration()
+        {
+            var session = CreateSession(TestUserId, EstadoSesionEntrenamiento.EnCurso);
+            _sessionRepository.Sessions[session.Id] = session;
+            _conversationProvider.QuotaExhausted = true;
+
+            Task<LiveCoachRespondResponseDto> SendAsync(string turn, string text) => _handler.Handle(
+                new RespondLiveCoachCommand(session.Id, turn, "text", text, null), CancellationToken.None);
+
+            var denied = await Assert.ThrowsAsync<AiProviderException>(() =>
+                SendAsync("limited", "¿Cómo debería encarar esta serie?"));
+            Assert.Equal(AiProviderFailure.LocalLimit, denied.Failure);
+
+            var proposal = await SendAsync("register", "Anotame 4 repeticiones con 80 kilos, RIR 2");
+            Assert.Equal(LiveCoachActionTypes.RegisterCurrentSet, proposal.PendingAction?.Type);
+            Assert.Empty(session.Ejercicios.Single().Series);
+
+            var confirmed = await SendAsync("confirm", "sí");
+            Assert.Null(confirmed.PendingAction);
+            Assert.Equal(session.Id, confirmed.UpdatedSession?.Id);
+            Assert.Equal(4, _pendingActionExecutor.ConfirmedAction?.Repetitions);
+            Assert.Equal(1, _pendingActionExecutor.ConfirmCount);
+            Assert.Equal(1, _conversationProvider.CallCount);
+            AssertSpeechResponseOwnedByCurrentUser(confirmed);
+        }
+
         #region Performance Queries V1 Tests
 
         [Fact]
@@ -4574,6 +4601,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
             public CoachConversationPrompt? LastPrompt { get; private set; }
             public string ResponseToReturn { get; set; } = "Respuesta del coach.";
             public bool ThrowOnCall { get; set; }
+            public bool QuotaExhausted { get; set; }
 
             public Task<CoachConversationResponse> GenerateResponseAsync(
                 CoachConversationPrompt prompt,
@@ -4587,6 +4615,9 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Commands
                 }
 
                 CallCount++;
+                if (QuotaExhausted)
+                    throw new AiProviderException(AiProviderFailure.LocalLimit, TimeSpan.FromSeconds(30));
+
                 LastPrompt = prompt;
 
                 return Task.FromResult(new CoachConversationResponse(ResponseToReturn));

@@ -5,11 +5,14 @@ import {
   getAuthToken,
 } from "@/features/auth/services/session.service";
 import { ApiClientError } from "@/services/api-client";
+import { getCoachProviderMessage } from "../coach-provider-errors";
 import { askRoutinePlannerQuestion } from "../services/routine-planner.service";
 
 export type AskRoutinePlannerQuestionActionResult =
   | { answer: string; status: "ready" }
-  | { status: "error" | "stale" | "unauthenticated" };
+  | { status: "error"; message?: string }
+  | { status: "stale" }
+  | { status: "unauthenticated" };
 
 export async function askRoutinePlannerQuestionAction(
   proposalId: string,
@@ -31,6 +34,9 @@ export async function askRoutinePlannerQuestionAction(
     return { answer: response.answer, status: "ready" };
   } catch (error) {
     if (error instanceof ApiClientError) {
+      const message = getCoachProviderMessage(error.status, error.problemCode);
+      if (message) return { status: "error", message };
+
       if (error.status === 401) {
         await clearAuthSession();
         return { status: "unauthenticated" };

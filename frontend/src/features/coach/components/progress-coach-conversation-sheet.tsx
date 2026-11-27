@@ -126,7 +126,7 @@ export function ProgressCoachConversationSheet({
         setRequestError(
           result.status === "not-found"
             ? "No encontramos el ejercicio para responder esta pregunta."
-            : "No pudimos obtener una respuesta. Pod\u00e9s reintentar la \u00faltima pregunta.",
+            : (result.message ?? "No pudimos obtener una respuesta. Podés reintentar la última pregunta."),
         );
         return;
       }

@@ -21,6 +21,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using System.Net.Http.Headers;
+using Entrenate.Infrastructure.Coach.Protection;
 using System.Text;
 
 
@@ -217,6 +218,7 @@ namespace Entrenate.Infrastructure
             services.AddScoped<ITokenService, TokenService>();
             services.AddScoped<IIdentityService, IdentityService>();
             services.AddHttpClient<IEmailService, BrevoEmailService>();
+            services.AddAiProviderProtection(configuration);
             services.AddHttpClient<
                 ICoachConversationProvider,
                 GroqCoachConversationProvider>((serviceProvider, client) =>
@@ -234,7 +236,7 @@ namespace Entrenate.Infrastructure
                         new AuthenticationHeaderValue(
                             "Bearer",
                             settings.ApiKey);
-                });
+                }).ProtectAiProvider(AiProviderOperation.Conversation);
             services.AddHttpClient<
                 ILiveCoachSpeechToText,
                 GroqLiveCoachSpeechToTextAdapter>((serviceProvider, client) =>
@@ -254,7 +256,7 @@ namespace Entrenate.Infrastructure
                         new AuthenticationHeaderValue(
                             "Bearer",
                             settings.ApiKey);
-                });
+                }).ProtectAiProvider(AiProviderOperation.SpeechToText);
 
             services.AddOptions<ElevenLabsSettings>()
                 .Bind(configuration.GetSection("ElevenLabs"))
@@ -306,7 +308,7 @@ namespace Entrenate.Infrastructure
                         ? settings.TimeoutSeconds
                         : 15;
                     client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
-                });
+                }).ProtectAiProvider(AiProviderOperation.TextToSpeech);
 
             services.AddScoped<DatabaseSeeder>();
 

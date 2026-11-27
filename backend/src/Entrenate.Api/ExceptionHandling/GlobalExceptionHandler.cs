@@ -19,6 +19,9 @@ namespace Entrenate.Api.ExceptionHandling
             Exception exception,
             CancellationToken cancellationToken)
         {
+            if (exception is AiProviderException providerError)
+                return await WriteAiProviderErrorAsync(httpContext, providerError, cancellationToken);
+
             var problemDetails = exception switch
             {
                 FluentValidation.ValidationException validationException =>
@@ -56,6 +59,13 @@ namespace Entrenate.Api.ExceptionHandling
                         Detail = exception.Message
                     },
 
+                BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
+                    new ProblemDetails
+                    {
+                        Status = StatusCodes.Status413PayloadTooLarge,
+                        Title = "El cuerpo de la solicitud supera el tamaño permitido."
+                    },
+
                 _ =>
                     new ProblemDetails
                     {
@@ -82,6 +92,33 @@ namespace Entrenate.Api.ExceptionHandling
                 problemDetails,
                 cancellationToken);
 
+            return true;
+        }
+
+        private static async Task<bool> WriteAiProviderErrorAsync(HttpContext context,
+            AiProviderException error, CancellationToken cancellationToken)
+        {
+            var (status, title, code) = error.Failure switch
+            {
+                AiProviderFailure.LocalLimit => (429, "Límite temporal de Coach", "CoachRateLimited"),
+                AiProviderFailure.ProviderRateLimited => (503, "Coach está ocupado", "ProviderRateLimited"),
+                AiProviderFailure.ProviderAuthorizationFailed => (503, "Coach no está disponible", "ProviderAuthorizationFailed"),
+                AiProviderFailure.Timeout => (504, "Coach no respondió a tiempo", "ProviderTimeout"),
+                _ => (503, "Coach no está disponible", "ProviderUnavailable")
+            };
+
+            context.Response.StatusCode = status;
+            context.Response.Headers.CacheControl = "no-store";
+            if (error.RetryAfter is { } retryAfter)
+                context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            await context.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = status,
+                Title = title,
+                Extensions = { ["code"] = code }
+            }, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
             return true;
         }
 

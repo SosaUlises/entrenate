@@ -2,6 +2,7 @@
 
 import { clearAuthSession, getAuthToken } from "@/features/auth/services/session.service";
 import { ApiClientError } from "@/services/api-client";
+import { getCoachProviderMessage } from "../coach-provider-errors";
 import { transcribeLiveAudio } from "../services/live-coach.service";
 import type { LiveCoachTranscriptionResponse } from "../types/live-coach.types";
 
@@ -13,6 +14,7 @@ export type TranscribeLiveAudioActionResult =
         | "empty"
         | "error"
         | "network-error"
+        | "rate-limited"
         | "timeout"
         | "too-large"
         | "too-long"
@@ -43,14 +45,13 @@ export async function transcribeLiveAudioAction(
         return { message: "El audio supera el límite de 2 MB.", status: "too-large" };
       }
       if (error.status === 400) {
+        if (error.problemCode === "AudioDurationExceeded") {
+          return { message: "La grabación supera el límite de duración.", status: "too-long" };
+        }
         return { message: error.message, status: "unsupported" };
       }
-      if (error.status === 504) {
-        return { message: "El servicio de transcripción agotó el tiempo de espera.", status: "timeout" };
-      }
-      if (error.status === 502 || error.status === 503) {
-        return { message: "El servicio de audio no está disponible en este momento.", status: "unavailable" };
-      }
+      const message = getCoachProviderMessage(error.status, error.problemCode);
+      if (message) return { message, status: error.status === 429 ? "rate-limited" : error.status === 504 ? "timeout" : "unavailable" };
       if (error.code === "network_error") {
         return { message: "Error de red al conectar con el servidor.", status: "network-error" };
       }

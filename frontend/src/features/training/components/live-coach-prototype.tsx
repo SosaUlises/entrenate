@@ -21,6 +21,7 @@ import {
   confirmLiveCoachPendingAction,
 } from "@/features/coach/actions/live-coach-pending-action.actions";
 import { transcribeLiveAudioAction } from "@/features/coach/actions/transcribe-live-audio.action";
+import { getCoachProviderMessage, isCoachProviderMessage } from "@/features/coach/coach-provider-errors";
 import type {
   LiveCoachClientSnapshot,
   LiveCoachClientAction,
@@ -158,6 +159,7 @@ const statePresentations: Record<LiveCoachState, StatePresentation> = {
 
 function getVisibleErrorMessage(message: string | null): string {
   if (!message) return "Intentá nuevamente.";
+  if (isCoachProviderMessage(message)) return message;
 
   if (
     message === "Tu sesión cambió desde que preparé el ajuste. Pedímelo de nuevo y lo recalculo." ||
@@ -528,12 +530,16 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
       if (speechAbortRef.current !== controller) return;
 
       if (!response.ok) {
-        if (speechAbortRef.current === controller) speechAbortRef.current = null;
-        setVoiceError(
-          response.status === 404
-            ? "La respuesta de voz expiró. Hacé una nueva consulta."
-            : "No se pudo generar la voz. Podés leer la respuesta en texto.",
-        );
+        const problem = await response.json().catch(() => null) as { code?: string } | null;
+        if (speechAbortRef.current !== controller) return;
+        const providerMessage = getCoachProviderMessage(response.status, problem?.code);
+        speechAbortRef.current = null;
+        const message = response.status === 404
+          ? "La respuesta de voz expiró. Hacé una nueva consulta."
+          : response.status === 401
+            ? "Tu sesión venció. Podés leer la respuesta en texto."
+            : `${providerMessage ?? "No se pudo generar la voz."} Podés leer la respuesta en texto.`;
+        setVoiceError(message);
         setState("success");
         return;
       }
