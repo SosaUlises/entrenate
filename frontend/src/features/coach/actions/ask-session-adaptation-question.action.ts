@@ -5,12 +5,15 @@ import {
   getAuthToken,
 } from "@/features/auth/services/session.service";
 import { ApiClientError } from "@/services/api-client";
+import { getCoachProviderMessage } from "../coach-provider-errors";
 import { askSessionAdaptationQuestion } from "../services/adaptive-training.service";
 import type { SessionAdaptationRequest } from "../types/adaptive-training.types";
 
 export type AskSessionAdaptationQuestionActionResult =
   | { answer: string; status: "ready" }
-  | { status: "error" | "stale" | "unauthenticated" };
+  | { status: "error"; message?: string }
+  | { status: "stale" }
+  | { status: "unauthenticated" };
 
 export async function askSessionAdaptationQuestionAction(
   proposalId: string,
@@ -34,6 +37,9 @@ export async function askSessionAdaptationQuestionAction(
     return { answer: response.answer, status: "ready" };
   } catch (error) {
     if (error instanceof ApiClientError) {
+      const message = getCoachProviderMessage(error.status, error.problemCode);
+      if (message) return { status: "error", message };
+
       if (error.status === 401) {
         await clearAuthSession();
         return { status: "unauthenticated" };

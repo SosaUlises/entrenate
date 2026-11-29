@@ -9,6 +9,7 @@ type JsonBody =
   | null;
 
 type ProblemDetails = {
+  code?: string;
   title?: string;
   detail?: string;
   status?: number;
@@ -29,6 +30,7 @@ type ApiRequestOptions<TBody extends RequestBody | undefined = undefined> = Omit
 
 type ApiClientErrorOptions = {
   code: string;
+  problemCode?: string;
   details?: unknown;
   problemDetail?: string;
   status?: number;
@@ -40,11 +42,13 @@ const statusMessages: Record<number, string> = {
   403: "No tenés permisos para realizar esta acción.",
   404: "No encontramos el recurso solicitado.",
   409: "No se pudo completar la acción por el estado actual.",
+  429: "Demasiados intentos. Esperá unos minutos antes de volver a intentarlo.",
   500: "Ocurrió un error inesperado. Intentalo nuevamente.",
 };
 
 export class ApiClientError extends Error {
   readonly code: string;
+  readonly problemCode?: string;
   readonly details?: unknown;
   readonly problemDetail?: string;
   readonly status?: number;
@@ -53,6 +57,7 @@ export class ApiClientError extends Error {
     super(message);
     this.name = "ApiClientError";
     this.code = options.code;
+    this.problemCode = options.problemCode;
     this.details = options.details;
     this.problemDetail = options.problemDetail;
     this.status = options.status;
@@ -128,18 +133,28 @@ async function parseResponsePayload(response: Response): Promise<unknown> {
     return undefined;
   }
 
-  return response.json();
+  try {
+    return await response.json();
+  } catch {
+    if (response.ok) {
+      throw new ApiClientError("La API devolvió una respuesta inválida.", {
+        code: "invalid_response",
+        status: response.status,
+      });
+    }
+    return undefined;
+  }
 }
 
 function createApiError(response: Response, payload: unknown): ApiClientError {
   const problemDetails = getProblemDetails(payload);
   const message =
     statusMessages[response.status] ??
-    problemDetails?.title ??
     "No se pudo completar la solicitud.";
 
   return new ApiClientError(message, {
     code: `http_${response.status}`,
+    problemCode: problemDetails?.code,
     details: problemDetails?.errors,
     problemDetail: problemDetails?.detail,
     status: response.status,

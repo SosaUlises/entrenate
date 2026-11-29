@@ -40,7 +40,6 @@ namespace Entrenate.Application.UnitTests.Coach.Progress.Conversation
                 recommendation,
                 explanation);
 
-            Assert.Equal(ExerciseId, context.ExerciseId);
             Assert.Equal(3, context.ValidExposureCount);
             Assert.Equal(3, context.DistinctSessionCount);
             Assert.Equal(1, context.ComparableExposureCount);

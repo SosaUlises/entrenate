@@ -5,7 +5,6 @@ using Entrenate.Application;
 using Entrenate.Application.Common.Interfaces;
 using Entrenate.Infrastructure;
 using Entrenate.Infrastructure.Persistence.Seed;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.OpenApi;
 
 
@@ -30,20 +29,14 @@ builder.Services.AddConfiguredCors(
     builder.Configuration,
     builder.Environment);
 
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders =
-        ForwardedHeaders.XForwardedFor |
-        ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = 1;
-    options.KnownNetworks.Clear();
-    options.KnownProxies.Clear();
-});
+builder.Services.AddTrustedForwarding(builder.Configuration);
+builder.Services.AddAuthRateLimiting(builder.Configuration);
 
 builder.Services.AddHealthChecks();
 
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 builder.Services.AddProblemDetails();
+builder.AddPrivacySafeDiagnostics();
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
@@ -99,10 +92,12 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+app.UseRouting();
 app.UseCors(CorsConfiguration.PolicyName);
 
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
 
 app.MapControllers();
 app.MapHealthChecks("/health");

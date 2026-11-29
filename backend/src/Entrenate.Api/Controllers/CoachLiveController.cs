@@ -25,6 +25,7 @@ namespace Entrenate.Api.Controllers
     [Route("api/coach/live")]
     public sealed class CoachLiveController : ControllerBase
     {
+        private const int MaxTranscriptionRequestBytes = (int)TranscribeLiveAudioCommandHandler.MaxAudioBytes + 16 * 1024;
         private readonly ISender _sender;
 
         public CoachLiveController(ISender sender)
@@ -34,6 +35,10 @@ namespace Entrenate.Api.Controllers
 
         [HttpPost("transcriptions")]
         [Consumes("multipart/form-data")]
+        [RequestSizeLimit(MaxTranscriptionRequestBytes)]
+        [LiveAudioUploadLimit(MaxTranscriptionRequestBytes)]
+        [RequestFormLimits(MultipartBodyLengthLimit = MaxTranscriptionRequestBytes,
+            MemoryBufferThreshold = MaxTranscriptionRequestBytes, ValueLengthLimit = 512, ValueCountLimit = 8)]
         public async Task<IActionResult> Transcribe(
             [FromForm] TranscribeLiveAudioRequest request,
             CancellationToken cancellationToken)
@@ -68,7 +73,18 @@ namespace Entrenate.Api.Controllers
                 ? request.MimeType
                 : (!string.IsNullOrWhiteSpace(request.Audio.ContentType) ? request.Audio.ContentType : "audio/webm");
 
+            if (request.Audio.Length > TranscribeLiveAudioCommandHandler.MaxAudioBytes)
+                return AudioTooLarge();
+
             await using var stream = request.Audio.OpenReadStream();
+            if (!await LiveAudioSignature.MatchesAsync(stream, mediaType, cancellationToken))
+                return BadRequest(new ProblemDetails
+                {
+                    Title = "Audio no soportado",
+                    Detail = "El contenido de audio no coincide con un formato compatible.",
+                    Status = StatusCodes.Status400BadRequest,
+                    Extensions = { ["code"] = "UnsupportedAudio" }
+                });
 
             var command = new TranscribeLiveAudioCommand(
                 stream,
@@ -107,20 +123,12 @@ namespace Entrenate.Api.Controllers
                     Extensions = { ["code"] = "UnsupportedAudio" }
                 }),
 
-                LiveCoachTranscriptStatus.AudioTooLarge => StatusCode(
-                    StatusCodes.Status413PayloadTooLarge,
-                    new ProblemDetails
-                    {
-                        Title = "Audio demasiado grande",
-                        Detail = "El archivo de audio supera el límite de 2 MB.",
-                        Status = StatusCodes.Status413PayloadTooLarge,
-                        Extensions = { ["code"] = "AudioPayloadTooLarge" }
-                    }),
+                LiveCoachTranscriptStatus.AudioTooLarge => AudioTooLarge(),
 
                 LiveCoachTranscriptStatus.AudioTooLong => BadRequest(new ProblemDetails
                 {
                     Title = "Duración excedida",
-                    Detail = "El audio supera la duración máxima permitida de 15 segundos.",
+                        Detail = "La grabación supera el límite de duración.",
                     Status = StatusCodes.Status400BadRequest,
                     Extensions = { ["code"] = "AudioDurationExceeded" }
                 }),
@@ -181,6 +189,14 @@ namespace Entrenate.Api.Controllers
                     })
             };
         }
+
+        private ObjectResult AudioTooLarge() => StatusCode(StatusCodes.Status413PayloadTooLarge, new ProblemDetails
+        {
+            Title = "Audio demasiado grande",
+            Detail = "El archivo de audio supera el límite de 2 MB.",
+            Status = StatusCodes.Status413PayloadTooLarge,
+            Extensions = { ["code"] = "AudioPayloadTooLarge" }
+        });
 
         [HttpPost("respond")]
         public async Task<IActionResult> Respond(

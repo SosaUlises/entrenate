@@ -2,8 +2,10 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Entrenate.Application.Common.Exceptions;
 using Entrenate.Application.Common.Interfaces;
 using Entrenate.Application.Common.Models;
+using Entrenate.Infrastructure.Coach.Protection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
@@ -55,6 +57,7 @@ namespace Entrenate.Infrastructure.Coach.Conversation
             var groqResponse = await SendAsync(
                 prompt,
                 outputTokens,
+                isRetry: false,
                 cancellationToken);
 
             if (ShouldRetryForOutputLimit(groqResponse, outputTokens))
@@ -72,6 +75,7 @@ namespace Entrenate.Infrastructure.Coach.Conversation
                 groqResponse = await SendAsync(
                     prompt,
                     retryOutputTokens,
+                    isRetry: true,
                     cancellationToken);
             }
 
@@ -83,6 +87,7 @@ namespace Entrenate.Infrastructure.Coach.Conversation
         private async Task<GroqResponseEnvelope?> SendAsync(
             CoachConversationPrompt prompt,
             int maxOutputTokens,
+            bool isRetry,
             CancellationToken cancellationToken)
         {
             var payload = new GroqResponseRequest(
@@ -103,6 +108,7 @@ namespace Entrenate.Infrastructure.Coach.Conversation
 
             request.Headers.Accept.Add(
                 new MediaTypeWithQualityHeaderValue("application/json"));
+            request.Options.Set(AiProviderHttpHandler.IsRetry, isRetry);
 
             try
             {
@@ -129,38 +135,21 @@ namespace Entrenate.Infrastructure.Coach.Conversation
                         JsonOptions,
                         cancellationToken);
             }
-            catch (OperationCanceledException exception)
+            catch (OperationCanceledException)
                 when (!cancellationToken.IsCancellationRequested)
             {
-                _logger.LogWarning(
-                    exception,
-                    "Groq agotó el tiempo de espera configurado.");
-
-                throw new InvalidOperationException(
-                    "El proveedor de conversación no respondió a tiempo.",
-                    exception);
+                _logger.LogWarning("Groq Conversation timed out.");
+                throw new AiProviderException(AiProviderFailure.Timeout);
             }
-            catch (HttpRequestException exception)
+            catch (HttpRequestException)
             {
-                _logger.LogError(
-                    exception,
-                    "No se pudo establecer comunicación con Groq.");
-
-                throw new InvalidOperationException(
-                    "No se pudo obtener una respuesta del proveedor de " +
-                        "conversación.",
-                    exception);
+                _logger.LogError("Groq Conversation transport failure.");
+                throw new AiProviderException(AiProviderFailure.ProviderUnavailable);
             }
-            catch (JsonException exception)
+            catch (JsonException)
             {
-                _logger.LogError(
-                    exception,
-                    "Groq devolvió una respuesta con formato inválido.");
-
-                throw new InvalidOperationException(
-                    "El proveedor de conversación devolvió una respuesta " +
-                        "inválida.",
-                    exception);
+                _logger.LogError("Groq Conversation returned an invalid response.");
+                throw new AiProviderException(AiProviderFailure.ProviderUnavailable);
             }
         }
 

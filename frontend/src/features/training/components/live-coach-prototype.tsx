@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { useAuthenticatedUser } from "@/features/auth/context/authenticated-user-context";
 import { respondLiveCoachAction } from "@/features/coach/actions/respond-live-coach.action";
 import { evaluateLiveCoachProactiveAction } from "@/features/coach/actions/evaluate-live-coach-proactive.action";
 import {
@@ -21,6 +22,7 @@ import {
   confirmLiveCoachPendingAction,
 } from "@/features/coach/actions/live-coach-pending-action.actions";
 import { transcribeLiveAudioAction } from "@/features/coach/actions/transcribe-live-audio.action";
+import { getCoachProviderMessage, isCoachProviderMessage } from "@/features/coach/coach-provider-errors";
 import type {
   LiveCoachClientSnapshot,
   LiveCoachClientAction,
@@ -158,6 +160,7 @@ const statePresentations: Record<LiveCoachState, StatePresentation> = {
 
 function getVisibleErrorMessage(message: string | null): string {
   if (!message) return "Intentá nuevamente.";
+  if (isCoachProviderMessage(message)) return message;
 
   if (
     message === "Tu sesión cambió desde que preparé el ajuste. Pedímelo de nuevo y lo recalculo." ||
@@ -257,6 +260,8 @@ type LiveCoachPrototypeProps = {
 };
 
 export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientAction, onSessionUpdated, restTimer, session, visibleExerciseSessionId }: LiveCoachPrototypeProps) {
+  const { userId } = useAuthenticatedUser();
+  const voicePreferenceKey = `entrenate.live_coach.voice_enabled:${userId}`;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<LiveCoachState>("idle");
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -277,12 +282,20 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
   const [voiceEnabled, setVoiceEnabled] = useState(() => {
     if (typeof window === "undefined") return true;
     try {
-      const saved = localStorage.getItem("entrenate.live_coach.voice_enabled");
+      const saved = localStorage.getItem(voicePreferenceKey);
       return saved !== null ? saved === "true" : true;
     } catch {
       return true;
     }
   });
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem("entrenate.live_coach.voice_enabled");
+    } catch {
+      // Browser storage is optional.
+    }
+  }, []);
 
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -434,7 +447,7 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
     const next = !voiceEnabled;
     setVoiceEnabled(next);
     try {
-      localStorage.setItem("entrenate.live_coach.voice_enabled", String(next));
+      localStorage.setItem(voicePreferenceKey, String(next));
     } catch {
       // Ignore
     }
@@ -528,12 +541,16 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
       if (speechAbortRef.current !== controller) return;
 
       if (!response.ok) {
-        if (speechAbortRef.current === controller) speechAbortRef.current = null;
-        setVoiceError(
-          response.status === 404
-            ? "La respuesta de voz expiró. Hacé una nueva consulta."
-            : "No se pudo generar la voz. Podés leer la respuesta en texto.",
-        );
+        const problem = await response.json().catch(() => null) as { code?: string } | null;
+        if (speechAbortRef.current !== controller) return;
+        const providerMessage = getCoachProviderMessage(response.status, problem?.code);
+        speechAbortRef.current = null;
+        const message = response.status === 404
+          ? "La respuesta de voz expiró. Hacé una nueva consulta."
+          : response.status === 401
+            ? "Tu sesión venció. Podés leer la respuesta en texto."
+            : `${providerMessage ?? "No se pudo generar la voz."} Podés leer la respuesta en texto.`;
+        setVoiceError(message);
         setState("success");
         return;
       }

@@ -66,11 +66,15 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Conversation.Commands.Ask
             {
                 throw;
             }
+            catch (Exception error) when (error is AiProviderException or UnauthorizedAccessException)
+            {
+                throw;
+            }
             catch (Exception exception)
             {
                 throw new ExternalServiceException(
                     "No se pudo obtener una respuesta de Entrenate Coach.",
-                    exception);
+                    new InvalidOperationException($"Provider error: {exception.GetType().Name}."));
             }
         }
     }

@@ -4,21 +4,21 @@ Esta guía despliega la API como un **Web Service Docker** en Render y usa
 Neon PostgreSQL como base de datos de producción. Las credenciales se cargan
 exclusivamente como variables de entorno de Render.
 
-## Estado actual
+## Configuración documentada
 
 - Backend: `https://entrenate.onrender.com`
 - Frontend: `https://entrenate-three.vercel.app`
 - Base de datos: PostgreSQL en Neon.
-- EF Core: las 9 migrations existentes ya están aplicadas en producción.
+- EF Core: comprobar el historial de migrations por entorno antes del release.
 - Catálogo inicial: 37 ejercicios y 24 equipamientos.
-- Health check: `GET https://entrenate.onrender.com/health` responde `200`
-  con `Healthy`.
+- Health check: la respuesta esperada de liveness es `200` con `Healthy`.
 
 ## Comportamiento de producción
 
 - El contenedor escucha en `0.0.0.0:$PORT` (`8080` fuera de Render).
-- Render termina TLS y la API procesa `X-Forwarded-For` y
-  `X-Forwarded-Proto` antes de aplicar HSTS y la redirección HTTPS.
+- Render termina TLS. La API procesa `X-Forwarded-For` y
+  `X-Forwarded-Proto` de proxies explícitamente confiables antes de aplicar
+  HSTS y la redirección HTTPS.
 - Swagger sólo está habilitado en `Development`.
 - `GET /health` es público, no devuelve configuración ni consulta la base de
   datos. Render puede usarlo como liveness check.
@@ -159,16 +159,107 @@ finally {
 }
 ```
 
+## Límites de autenticación y proxies
+
+Las políticas de Auth usan ventanas fijas independientes y no encolan
+solicitudes. Los valores se configuran con
+`AuthRateLimiting__<Operacion>__PermitLimit` y
+`AuthRateLimiting__<Operacion>__WindowSeconds`. El inicio valida los valores.
+
+| Operación | Por defecto | Partición |
+| --- | --- | --- |
+| `Login` | 60 por minuto | IP |
+| `Register` | 12 cada 10 minutos | IP |
+| `ForgotPassword` | 10 cada 10 minutos | IP |
+| `ResetPassword` | 20 cada 10 minutos | IP |
+| `ChangePassword` | 5 cada 5 minutos | Usuario autenticado |
+
+Las operaciones anónimas agrupan direcciones IPv6 por prefijo /64. La
+partición no depende del email enviado. El login admite ráfagas legítimas
+desde redes compartidas, registro y recuperación tienen presupuestos más
+acotados y el cambio de contraseña no comparte cupo entre usuarios.
+
+- **Render.** Configurar `ReverseProxy__KnownProxies__0` o
+  `ReverseProxy__KnownNetworks__0` con IPs o CIDR verificados del ingreso
+  confiable. Agregar índices para los demás saltos confiables y ajustar
+  `ReverseProxy__ForwardLimit` si la cadena verificada lo requiere
+  (por defecto, 1). Con la lista vacía se ignoran los headers reenviados.
+  Mantener desactivada la configuración automática
+  `ASPNETCORE_FORWARDEDHEADERS_ENABLED` para procesarlos una sola vez.
+  Validar en staging que los saltos configurados entreguen la IP y el
+  protocolo esperados y que HTTPS no entre en un bucle de redirección.
+- **Vercel → Render.** Configurar el mismo secreto aleatorio de 32 bytes o
+  más, con valores distintos por ambiente, en
+  `AUTH_CLIENT_IP_SIGNING_KEY` del servidor Next.js y
+  `AuthRateLimiting__ClientIpSigningKey` de la API. Habilitar las variables
+  de sistema de Vercel. Next.js firma la IP publicada por Vercel para las
+  Server Actions de Auth cuando `VERCEL=1`.
+  La API comprueba la firma, la vigencia, el método y la ruta. Si la firma o
+  la IP faltan o no son válidas, usa la IP de conexión resuelta por ASP.NET.
+  Sin este puente, los usuarios pueden compartir el cupo de una IP del
+  servidor Next.js o del proxy. No registrar el header firmado ni el secreto.
+
+Los contadores viven en memoria de cada réplica y se pierden al reiniciar. Una
+réplica no comparte el presupuesto con otra. La protección por IP limita
+ráfagas desde cada origen y no coordina ataques distribuidos. Antes de
+habilitar el flujo en producción, comprobar en staging la configuración de
+Render y el puente Vercel con orígenes distintos y una IP compartida.
+
+## Protección de proveedores de Coach
+
+Configurar, si hace falta, `AiProviderProtection__<Operacion>__<Opcion>`.
+Las opciones son `WindowSeconds`, `UserAttempts`, `GlobalAttempts`,
+`UserConcurrency` y `GlobalConcurrency`. Los valores se validan al arrancar.
+
+| Operación | Ventana | Intentos usuario / réplica | Simultáneos usuario / réplica |
+| --- | --- | --- | --- |
+| `Conversation` | 5 min | 24 / 240 | 2 / 8 |
+| `SpeechToText` | 5 min | 30 / 180 | 1 / 4 |
+| `TextToSpeech` | 5 min | 45 / 240 | 2 / 8 |
+
+Las cuatro conversaciones comparten el presupuesto por usuario autenticado.
+El límite se evalúa al enviar cada intento HTTP al proveedor. Incluye el
+retry por respuesta incompleta de Groq y cada nueva síntesis de voz. Las
+respuestas locales y las mutaciones de entrenamiento siguen su recorrido
+habitual. Las llamadas cuentan desde su despacho aunque fallen o se
+cancelan. La reproducción del audio ya cargado en el navegador no genera
+otro intento. Un rechazo del cupo global puede gastar el permiso de ventana
+del usuario que ya había sido admitido en su partición. Los rechazos no
+encolan ni llaman al proveedor.
+
+Los topes en memoria son independientes por réplica y se reinician junto
+con el proceso. Un intento no equivale a uso facturado en tokens o segundos.
+Calibrar los topes por réplica con las cuotas externas y revisar en staging
+los rechazos y tiempos de respuesta antes de desplegar. Las variables de
+proveedores existentes siguen siendo necesarias. No se requiere un nuevo
+secreto para activar esta protección.
+
+La API limita STT a 2 MiB por archivo y a 2 MiB + 16 KiB de multipart total.
+Valida firma de formato y mantiene los archivos admitidos en memoria durante
+la solicitud. La interfaz graba hasta 15 s y la API aplica el umbral de 18 s.
+La Server Action de Next.js conserva su límite de cuerpo de 1 MiB.
+En formatos comprimidos, la duración medida por Groq se valida al recibir
+la respuesta. Un audio subdeclarado que entra por tamaño puede consumir un
+intento antes de rechazarse por duración.
+
+## Verificación operativa de seguridad
+
+El [checklist antes de beta](../docs/security/privacy-and-data-handling.md#requisitos-antes-de-beta)
+reúne los ensayos pendientes de ingreso, cupos por réplica, protección ante
+abuso distribuido, logs y backups, retención externa, manejo de JWT,
+solicitudes de datos y navegador compartido. Registrar la evidencia en
+staging antes de aprobar el ingreso de usuarios.
+
 ## Migrations de EF Core en Neon
 
 No configurar `dotnet ef database update` como comando de inicio de la API. Una
 migration fallida no debe mezclarse con el arranque ni repetirse en cada
 instancia.
 
-Las 9 migrations actuales ya están registradas en `__EFMigrationsHistory` de
-producción. No volver a aplicarlas manualmente: EF Core sólo debe ejecutar una
-actualización cuando `dotnet ef migrations list` muestre migrations nuevas como
-pendientes.
+Consultar `__EFMigrationsHistory` en el entorno correspondiente. EF Core solo
+debe ejecutar una actualización cuando `dotnet ef migrations list` muestre
+migrations pendientes. El chequeo local de modelo compara el código con el
+snapshot de EF y la verificación del esquema desplegado se realiza por separado.
 
 Procedimiento para futuras migrations:
 

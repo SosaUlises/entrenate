@@ -11,15 +11,18 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.SynthesizeLiveSpeech
 {
     public sealed class SynthesizeLiveSpeechCommandHandler : IRequestHandler<SynthesizeLiveSpeechCommand, LiveCoachSpeechAudio>
     {
+        private readonly ICurrentUserService _currentUserService;
         private readonly ILiveCoachResponseCache _responseCache;
         private readonly ILiveCoachTextToSpeech _textToSpeech;
         private readonly ILogger<SynthesizeLiveSpeechCommandHandler> _logger;
 
         public SynthesizeLiveSpeechCommandHandler(
+            ICurrentUserService currentUserService,
             ILiveCoachResponseCache responseCache,
             ILiveCoachTextToSpeech textToSpeech,
             ILogger<SynthesizeLiveSpeechCommandHandler> logger)
         {
+            _currentUserService = currentUserService;
             _responseCache = responseCache;
             _textToSpeech = textToSpeech;
             _logger = logger;
@@ -29,42 +32,38 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.SynthesizeLiveSpeech
             SynthesizeLiveSpeechCommand request,
             CancellationToken cancellationToken)
         {
+            var userId = _currentUserService.UserId;
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                throw new UnauthorizedAccessException("Usuario no autenticado.");
+            }
+
             if (request.ResponseId == Guid.Empty)
             {
                 throw new ArgumentException("El ID de respuesta es obligatorio.", nameof(request.ResponseId));
             }
 
-            // 1. Authoritative cache lookup - only previously approved Coach text is synthesized
-            if (!_responseCache.TryGet(request.ResponseId, out var approvedText) || string.IsNullOrWhiteSpace(approvedText))
+            if (!_responseCache.TryGet(userId, request.ResponseId, out var approvedText) ||
+                string.IsNullOrWhiteSpace(approvedText))
             {
-                _logger.LogWarning(
-                    "TTS requested for unknown or expired responseId: {ResponseId}",
-                    request.ResponseId);
-
                 throw new NotFoundException("La respuesta solicitada no existe o ha expirado.");
             }
 
-            // 2. Synthesize official response text via provider abstraction
             try
             {
                 return await _textToSpeech.SynthesizeAsync(approvedText, cancellationToken);
             }
-            catch (ExternalServiceException)
-            {
-                throw;
-            }
-            catch (OperationCanceledException)
+            catch (Exception ex) when (ex is ExternalServiceException or AiProviderException or OperationCanceledException)
             {
                 throw;
             }
             catch (Exception ex)
             {
-                _logger.LogError(
-                    ex,
-                    "Live Coach TTS synthesis failed for responseId: {ResponseId}",
-                    request.ResponseId);
-
-                throw new ExternalServiceException("El servicio de síntesis de voz no está disponible en este momento.", ex);
+                var errorType = ex.GetType().Name;
+                _logger.LogError("Live Coach TTS synthesis failed. ErrorType: {ErrorType}", errorType);
+                throw new ExternalServiceException(
+                    "El servicio de síntesis de voz no está disponible en este momento.",
+                    new InvalidOperationException($"TTS provider error: {errorType}."));
             }
         }
     }

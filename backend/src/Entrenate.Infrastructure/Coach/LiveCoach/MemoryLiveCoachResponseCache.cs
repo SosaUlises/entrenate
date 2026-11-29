@@ -4,44 +4,45 @@ using Entrenate.Application.Common.Interfaces;
 
 namespace Entrenate.Infrastructure.Coach.LiveCoach
 {
-    public sealed class MemoryLiveCoachResponseCache : ILiveCoachResponseCache
+    public sealed class MemoryLiveCoachResponseCache(TimeProvider? timeProvider = null) : ILiveCoachResponseCache
     {
-        private sealed record CachedEntry(string Text, DateTime ExpiresAtUtc);
+        private sealed record CachedEntry(string Text, DateTimeOffset ExpiresAtUtc);
 
-        private readonly ConcurrentDictionary<Guid, CachedEntry> _cache = new();
+        private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
+        private readonly ConcurrentDictionary<(string UserId, Guid ResponseId), CachedEntry> _cache = new();
 
-        public void Set(Guid responseId, string text, TimeSpan ttl)
+        public void Set(string userId, Guid responseId, string text, TimeSpan ttl)
         {
-            var expiresAtUtc = DateTime.UtcNow.Add(ttl);
-            _cache[responseId] = new CachedEntry(text, expiresAtUtc);
-            CleanupExpired();
+            var expiresAtUtc = _timeProvider.GetUtcNow().Add(ttl);
+            _cache[(userId, responseId)] = new CachedEntry(text, expiresAtUtc);
+            PruneExpired(_timeProvider.GetUtcNow());
         }
 
-        public bool TryGet(Guid responseId, out string? text)
+        public bool TryGet(string userId, Guid responseId, out string? text)
         {
             text = null;
-            if (_cache.TryGetValue(responseId, out var entry))
+            var key = (userId, responseId);
+            if (_cache.TryGetValue(key, out var entry))
             {
-                if (DateTime.UtcNow <= entry.ExpiresAtUtc)
+                if (_timeProvider.GetUtcNow() <= entry.ExpiresAtUtc)
                 {
                     text = entry.Text;
                     return true;
                 }
 
-                _cache.TryRemove(responseId, out _);
+                _cache.TryRemove(new KeyValuePair<(string, Guid), CachedEntry>(key, entry));
             }
 
             return false;
         }
 
-        private void CleanupExpired()
+        internal void PruneExpired(DateTimeOffset now)
         {
-            var now = DateTime.UtcNow;
             foreach (var kvp in _cache)
             {
                 if (now > kvp.Value.ExpiresAtUtc)
                 {
-                    _cache.TryRemove(kvp.Key, out _);
+                    _cache.TryRemove(kvp);
                 }
             }
         }

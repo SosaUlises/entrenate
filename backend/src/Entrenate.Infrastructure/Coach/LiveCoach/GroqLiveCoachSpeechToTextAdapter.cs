@@ -6,6 +6,8 @@ using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Entrenate.Application.Coach.LiveCoach.Models;
+using Entrenate.Application.Coach.LiveCoach.Commands.TranscribeLiveAudio;
+using Entrenate.Application.Common.Exceptions;
 using Entrenate.Application.Common.Interfaces;
 using Entrenate.Infrastructure.Coach.Conversation;
 using Microsoft.Extensions.Logging;
@@ -60,13 +62,6 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
                 form.Add(new StringContent(string.IsNullOrWhiteSpace(input.Locale) ? "es" : input.Locale), "language");
                 form.Add(new StringContent("verbose_json"), "response_format");
 
-                _logger.LogInformation(
-                    "Sending STT request to Groq. InteractionId: {InteractionId}, Bytes: {Bytes}, Media: {Media}, Model: {Model}",
-                    input.InteractionId,
-                    input.ByteLength,
-                    cleanMediaType,
-                    modelName);
-
                 using var response = await _httpClient.PostAsync(
                     "audio/transcriptions",
                     form,
@@ -110,6 +105,12 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
                         LiveCoachTranscriptStatus.EmptyTranscript);
                 }
 
+                if (payload.Duration is not { } duration || !double.IsFinite(duration) || duration <= 0)
+                    throw new AiProviderException(AiProviderFailure.ProviderUnavailable);
+
+                if (duration > TranscribeLiveAudioCommandHandler.MaxDurationMs / 1000d)
+                    return new LiveCoachTranscriptResult(string.Empty, null, null, true, LiveCoachTranscriptStatus.AudioTooLong);
+
                 return new LiveCoachTranscriptResult(
                     payload.Text.Trim(),
                     null,
@@ -120,9 +121,7 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 _logger.LogWarning(
-                    "Groq STT timed out after {Timeout} seconds. InteractionId: {InteractionId}",
-                    timeoutSeconds,
-                    input.InteractionId);
+                    "Groq STT timed out after {Timeout} seconds.", timeoutSeconds);
 
                 return new LiveCoachTranscriptResult(
                     string.Empty,
@@ -140,26 +139,14 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
                     true,
                     LiveCoachTranscriptStatus.Canceled);
             }
-            catch (HttpRequestException ex)
+            catch (Exception error) when (error is AiProviderException or UnauthorizedAccessException)
             {
-                _logger.LogError(
-                    ex,
-                    "Groq STT connection failed. InteractionId: {InteractionId}",
-                    input.InteractionId);
-
-                return new LiveCoachTranscriptResult(
-                    string.Empty,
-                    null,
-                    null,
-                    true,
-                    LiveCoachTranscriptStatus.ProviderUnavailable);
+                throw;
             }
             catch (Exception ex)
             {
                 _logger.LogError(
-                    ex,
-                    "Unexpected error during Groq STT processing. InteractionId: {InteractionId}",
-                    input.InteractionId);
+                    "Groq STT processing failed. ErrorType: {ErrorType}", ex.GetType().Name);
 
                 return new LiveCoachTranscriptResult(
                     string.Empty,

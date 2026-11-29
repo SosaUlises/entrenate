@@ -111,11 +111,12 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.LiveCoach
         [Fact]
         public async Task SynthesizeAsync_WhenElevenLabsReturnsHttpError_ThrowsExternalServiceException()
         {
+            const string providerDetail = "Private provider detail.";
             var handler = new TestHttpMessageHandler(_ =>
             {
                 return new HttpResponseMessage(HttpStatusCode.Unauthorized)
                 {
-                    Content = new StringContent("{\"detail\": \"Invalid API key\"}")
+                    Content = new StringContent(providerDetail)
                 };
             });
 
@@ -125,6 +126,9 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.LiveCoach
                 adapter.SynthesizeAsync("Texto de prueba.", CancellationToken.None));
 
             Assert.Contains("401", ex.Message);
+            Assert.DoesNotContain(providerDetail, ex.ToString());
+            var httpError = Assert.IsType<HttpRequestException>(ex.InnerException);
+            Assert.Equal(HttpStatusCode.Unauthorized, httpError.StatusCode);
         }
 
         [Fact]

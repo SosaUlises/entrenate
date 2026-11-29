@@ -847,19 +847,24 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
                     answerText = "No pude generar una respuesta en este momento. Reintentá tu consulta.";
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception error) when (error is AiProviderException or UnauthorizedAccessException)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
-                _logger.LogError(
-                    ex,
-                    "Live Coach conversation provider failed for SessionId: {SessionId}",
-                    request.SessionId);
-
-                throw new ExternalServiceException("El servicio de Coach no está disponible en este momento.", ex);
+                var errorType = ex.GetType().Name;
+                _logger.LogError("Live Coach conversation provider failed. ErrorType: {ErrorType}", errorType);
+                throw new ExternalServiceException("El servicio de Coach no está disponible en este momento.",
+                    new InvalidOperationException($"Provider error: {errorType}."));
             }
 
             // 7. Store in ephemeral cache for TTS coupling
-            var responseId = Guid.NewGuid();
-            _responseCache.Set(responseId, answerText, TimeSpan.FromSeconds(60));
+            var responseId = CacheSpeechResponse(answerText);
 
             return new LiveCoachRespondResponseDto(
                 responseId,
@@ -917,8 +922,7 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
             var summary = $"{weight} kg × {extraction.Repetitions.Value}" +
                 (extraction.Rir.HasValue ? $" · RIR {extraction.Rir.Value}" : string.Empty);
 
-            var responseId = Guid.NewGuid();
-            _responseCache.Set(responseId, textResponse, TimeSpan.FromSeconds(60));
+            var responseId = CacheSpeechResponse(textResponse);
 
             return new LiveCoachRespondResponseDto(
                 responseId,
@@ -1836,8 +1840,7 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
             LiveCoachClientActionDto? clientAction = null,
             LiveCoachClarificationDto? clarification = null)
         {
-            var responseId = Guid.NewGuid();
-            _responseCache.Set(responseId, text, TimeSpan.FromSeconds(60));
+            var responseId = CacheSpeechResponse(text);
             return new LiveCoachRespondResponseDto(
                 responseId,
                 clientTurnId,
@@ -1848,6 +1851,19 @@ namespace Entrenate.Application.Coach.LiveCoach.Commands.RespondLiveCoach
                 updatedSession,
                 clientAction,
                 clarification);
+        }
+
+        private Guid CacheSpeechResponse(string text)
+        {
+            var userId = _currentUserService.UserId;
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                throw new UnauthorizedAccessException("Usuario no autenticado.");
+            }
+
+            var responseId = Guid.NewGuid();
+            _responseCache.Set(userId, responseId, text, TimeSpan.FromSeconds(60));
+            return responseId;
         }
 
         private static PendingLiveCoachActionDto ToDto(

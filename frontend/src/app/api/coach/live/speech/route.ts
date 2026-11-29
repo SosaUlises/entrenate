@@ -46,17 +46,20 @@ export async function POST(request: Request) {
         "Content-Type": "application/json",
       },
       method: "POST",
+      signal: request.signal,
     });
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Error de red con el backend.";
-    return NextResponse.json({ message }, { status: 502 });
+  } catch {
+    return NextResponse.json({ message: "El servicio de voz no está disponible." }, { status: 502 });
   }
 
   if (!backendResponse.ok) {
     const errorBody = await backendResponse.text();
+    const retryAfter = backendResponse.headers.get("Retry-After");
     return new Response(errorBody, {
       headers: {
+        "Cache-Control": "no-store",
         "Content-Type": backendResponse.headers.get("Content-Type") || "application/json",
+        ...(retryAfter ? { "Retry-After": retryAfter } : {}),
       },
       status: backendResponse.status,
     });

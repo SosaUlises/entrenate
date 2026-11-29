@@ -152,7 +152,7 @@ export function AdaptiveTrainingConversationSheet({
 
       if (result.status !== "ready") {
         setFailedQuestion(normalizedQuestion);
-        setRequestError("No pudimos obtener una respuesta. Podés reintentar la última pregunta.");
+        setRequestError(result.message ?? "No pudimos obtener una respuesta. Podés reintentar la última pregunta.");
         return;
       }
 

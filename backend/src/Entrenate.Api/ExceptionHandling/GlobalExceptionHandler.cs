@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Entrenate.Application.Common.Exceptions;
+using Entrenate.Api.Configuration;
 
 namespace Entrenate.Api.ExceptionHandling
 {
@@ -19,6 +20,9 @@ namespace Entrenate.Api.ExceptionHandling
             Exception exception,
             CancellationToken cancellationToken)
         {
+            if (exception is AiProviderException providerError)
+                return await WriteAiProviderErrorAsync(httpContext, providerError, cancellationToken);
+
             var problemDetails = exception switch
             {
                 FluentValidation.ValidationException validationException =>
@@ -53,7 +57,14 @@ namespace Entrenate.Api.ExceptionHandling
                     {
                         Status = StatusCodes.Status502BadGateway,
                         Title = "Servicio externo no disponible",
-                        Detail = exception.Message
+                        Detail = "No se pudo completar la operación. Intentá nuevamente."
+                    },
+
+                BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
+                    new ProblemDetails
+                    {
+                        Status = StatusCodes.Status413PayloadTooLarge,
+                        Title = "El cuerpo de la solicitud supera el tamaño permitido."
                     },
 
                 _ =>
@@ -70,8 +81,9 @@ namespace Entrenate.Api.ExceptionHandling
                 StatusCodes.Status502BadGateway)
             {
                 _logger.LogError(
-                    exception,
-                    "Ocurrió una excepción no controlada.");
+                    "Request failed. Route: {Route}, Status: {Status}, ErrorType: {ErrorType}, TraceId: {TraceId}",
+                    PrivacySafeDiagnostics.GetRouteTemplate(httpContext), problemDetails.Status,
+                    exception.GetBaseException().GetType().Name, httpContext.TraceIdentifier);
             }
 
             httpContext.Response.StatusCode =
@@ -82,6 +94,33 @@ namespace Entrenate.Api.ExceptionHandling
                 problemDetails,
                 cancellationToken);
 
+            return true;
+        }
+
+        private static async Task<bool> WriteAiProviderErrorAsync(HttpContext context,
+            AiProviderException error, CancellationToken cancellationToken)
+        {
+            var (status, title, code) = error.Failure switch
+            {
+                AiProviderFailure.LocalLimit => (429, "Límite temporal de Coach", "CoachRateLimited"),
+                AiProviderFailure.ProviderRateLimited => (503, "Coach está ocupado", "ProviderRateLimited"),
+                AiProviderFailure.ProviderAuthorizationFailed => (503, "Coach no está disponible", "ProviderAuthorizationFailed"),
+                AiProviderFailure.Timeout => (504, "Coach no respondió a tiempo", "ProviderTimeout"),
+                _ => (503, "Coach no está disponible", "ProviderUnavailable")
+            };
+
+            context.Response.StatusCode = status;
+            context.Response.Headers.CacheControl = "no-store";
+            if (error.RetryAfter is { } retryAfter)
+                context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds))
+                    .ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            await context.Response.WriteAsJsonAsync(new ProblemDetails
+            {
+                Status = status,
+                Title = title,
+                Extensions = { ["code"] = code }
+            }, options: null, contentType: "application/problem+json", cancellationToken: cancellationToken);
             return true;
         }
 

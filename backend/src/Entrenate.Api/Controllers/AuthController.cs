@@ -4,9 +4,11 @@ using Entrenate.Application.Auth.Commands.Login;
 using Entrenate.Application.Auth.Commands.Register;
 using Entrenate.Application.Auth.Commands.ResetPassword;
 using Entrenate.Application.Auth.Queries.GetCurrentUser;
+using Entrenate.Api.Configuration;
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace Entrenate.Api.Controllers
 {
@@ -22,6 +24,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpPost("register")]
+        [EnableRateLimiting(AuthRateLimitingConfiguration.Register)]
         public async Task<IActionResult> Register(
             RegisterCommand command,
             CancellationToken cancellationToken)
@@ -34,6 +37,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpPost("login")]
+        [EnableRateLimiting(AuthRateLimitingConfiguration.Login)]
         public async Task<IActionResult> Login(
             LoginCommand command,
             CancellationToken cancellationToken)
@@ -59,6 +63,7 @@ namespace Entrenate.Api.Controllers
 
         [Authorize]
         [HttpPut("change-password")]
+        [EnableRateLimiting(AuthRateLimitingConfiguration.ChangePassword)]
         public async Task<IActionResult> ChangePassword(
             ChangePasswordCommand command,
             CancellationToken cancellationToken)
@@ -69,6 +74,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpPost("forgot-password")]
+        [EnableRateLimiting(AuthRateLimitingConfiguration.ForgotPassword)]
         public async Task<IActionResult> ForgotPassword(
             ForgotPasswordCommand command,
             CancellationToken cancellationToken)
@@ -84,6 +90,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpPost("reset-password")]
+        [EnableRateLimiting(AuthRateLimitingConfiguration.ResetPassword)]
         public async Task<IActionResult> ResetPassword(
             ResetPasswordCommand command,
             CancellationToken cancellationToken)

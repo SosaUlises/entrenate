@@ -5,7 +5,6 @@ using Entrenate.Application.Coach.Progress.Recommendations;
 namespace Entrenate.Application.Coach.Progress.Conversation
 {
     public record ProgressConversationContext(
-        Guid ExerciseId,
         int ValidExposureCount,
         int DistinctSessionCount,
         int ComparableExposureCount,

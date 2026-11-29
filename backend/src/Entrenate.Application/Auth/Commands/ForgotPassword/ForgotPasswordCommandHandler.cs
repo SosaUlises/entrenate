@@ -2,6 +2,7 @@
 using Entrenate.Application.Common.Settings;
 using MediatR;
 using System.Net;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
 namespace Entrenate.Application.Auth.Commands.ForgotPassword
@@ -12,15 +13,18 @@ namespace Entrenate.Application.Auth.Commands.ForgotPassword
         private readonly IIdentityService _identityService;
         private readonly IEmailService _emailService;
         private readonly FrontendSettings _frontendSettings;
+        private readonly ILogger<ForgotPasswordCommandHandler> _logger;
 
         public ForgotPasswordCommandHandler(
             IIdentityService identityService,
             IEmailService emailService,
-            IOptions<FrontendSettings> frontendOptions)
+            IOptions<FrontendSettings> frontendOptions,
+            ILogger<ForgotPasswordCommandHandler> logger)
         {
             _identityService = identityService;
             _emailService = emailService;
             _frontendSettings = frontendOptions.Value;
+            _logger = logger;
         }
 
         public async Task Handle(
@@ -70,11 +74,19 @@ namespace Entrenate.Application.Auth.Commands.ForgotPassword
             </p>
             """;
 
-            await _emailService.SendAsync(
-                request.Email,
-                subject,
-                body,
-                cancellationToken);
+            try
+            {
+                await _emailService.SendAsync(request.Email, subject, body, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                // Keep the same public response for unknown accounts and delivery failures.
+                _logger.LogWarning("Password reset email delivery failed. ErrorType: {ErrorType}", ex.GetType().Name);
+            }
         }
     }
 }

@@ -21,6 +21,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
 using System.Net.Http.Headers;
+using Entrenate.Infrastructure.Coach.Protection;
 using System.Text;
 
 
@@ -216,7 +217,9 @@ namespace Entrenate.Infrastructure
             // Infrastructure Services
             services.AddScoped<ITokenService, TokenService>();
             services.AddScoped<IIdentityService, IdentityService>();
-            services.AddHttpClient<IEmailService, BrevoEmailService>();
+            services.AddHttpClient<IEmailService, BrevoEmailService>()
+                .RedactLoggedHeaders(_ => true);
+            services.AddAiProviderProtection(configuration);
             services.AddHttpClient<
                 ICoachConversationProvider,
                 GroqCoachConversationProvider>((serviceProvider, client) =>
@@ -234,7 +237,7 @@ namespace Entrenate.Infrastructure
                         new AuthenticationHeaderValue(
                             "Bearer",
                             settings.ApiKey);
-                });
+                }).ProtectAiProvider(AiProviderOperation.Conversation);
             services.AddHttpClient<
                 ILiveCoachSpeechToText,
                 GroqLiveCoachSpeechToTextAdapter>((serviceProvider, client) =>
@@ -254,7 +257,7 @@ namespace Entrenate.Infrastructure
                         new AuthenticationHeaderValue(
                             "Bearer",
                             settings.ApiKey);
-                });
+                }).ProtectAiProvider(AiProviderOperation.SpeechToText);
 
             services.AddOptions<ElevenLabsSettings>()
                 .Bind(configuration.GetSection("ElevenLabs"))
@@ -306,7 +309,7 @@ namespace Entrenate.Infrastructure
                         ? settings.TimeoutSeconds
                         : 15;
                     client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
-                });
+                }).ProtectAiProvider(AiProviderOperation.TextToSpeech);
 
             services.AddScoped<DatabaseSeeder>();
 
@@ -315,10 +318,15 @@ namespace Entrenate.Infrastructure
             services.AddScoped<IExerciseRepository, ExerciseRepository>();
             services.AddScoped<IRoutineRepository, RoutineRepository>();
             services.AddScoped<ITrainingSessionRepository, TrainingSessionRepository>();
-            services.AddSingleton<ILiveCoachResponseCache, MemoryLiveCoachResponseCache>();
-            services.AddSingleton<ILiveCoachPendingActionStore, MemoryLiveCoachPendingActionStore>();
-            services.AddSingleton<ILiveCoachClarificationStore, MemoryLiveCoachClarificationStore>();
-            services.AddSingleton<ILiveCoachSessionConversationStore, MemoryLiveCoachSessionConversationStore>();
+            services.AddSingleton<MemoryLiveCoachResponseCache>();
+            services.AddSingleton<ILiveCoachResponseCache>(services => services.GetRequiredService<MemoryLiveCoachResponseCache>());
+            services.AddSingleton<MemoryLiveCoachPendingActionStore>();
+            services.AddSingleton<ILiveCoachPendingActionStore>(services => services.GetRequiredService<MemoryLiveCoachPendingActionStore>());
+            services.AddSingleton<MemoryLiveCoachClarificationStore>();
+            services.AddSingleton<ILiveCoachClarificationStore>(services => services.GetRequiredService<MemoryLiveCoachClarificationStore>());
+            services.AddSingleton<MemoryLiveCoachSessionConversationStore>();
+            services.AddSingleton<ILiveCoachSessionConversationStore>(services => services.GetRequiredService<MemoryLiveCoachSessionConversationStore>());
+            services.AddHostedService<LiveCoachExpiredEntryCleanup>();
 
 
 

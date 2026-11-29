@@ -74,7 +74,9 @@ export async function changePasswordAction(
 
     return {
       kind: "error",
-      message: "No pudimos actualizar la contraseña. Intentá nuevamente.",
+      message: error instanceof ApiClientError && error.status === 429
+        ? error.message
+        : "No pudimos actualizar la contraseña. Intentá nuevamente.",
       ok: false,
     };
   }

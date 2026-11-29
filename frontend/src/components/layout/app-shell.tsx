@@ -143,7 +143,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const initial = nombre.charAt(0).toLocaleUpperCase("es-AR") || "?";
 
   return (
-    <AuthenticatedUserProvider user={userState.user}>
+    <AuthenticatedUserProvider key={userState.user.userId} user={userState.user}>
     <div className={`min-h-dvh w-full bg-background ${isTrainingPage ? "overflow-x-clip" : ""}`}>
       <div className="mx-auto min-w-0 w-full max-w-2xl px-4 sm:px-12">
         {!isContextualPage ? (

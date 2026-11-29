@@ -4,11 +4,17 @@ import {
   createContext,
   useCallback,
   useContext,
+  useEffect,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { diasEntrenamientoPorSemanaValues } from "../types/onboarding.types";
+import {
+  clearLegacyTrainingDays,
+  clearTrainingDays,
+  readTrainingDays,
+  writeTrainingDays,
+} from "./onboarding-training-days-storage";
 import type {
   DiaSemana,
   DiasEntrenamientoPorSemana,
@@ -20,10 +26,7 @@ import type {
   Sexo,
 } from "../types/onboarding.types";
 
-const trainingDaysStorageKey = "entrenate:onboarding:training-days";
 const trainingDaysListeners = new Set<() => void>();
-let cachedTrainingDaysRaw: string | null | undefined;
-let cachedTrainingDays: DiasEntrenamientoPorSemana | undefined;
 
 function subscribeToStoredTrainingDays(listener: () => void) {
   trainingDaysListeners.add(listener);
@@ -32,47 +35,21 @@ function subscribeToStoredTrainingDays(listener: () => void) {
   };
 }
 
-function getStoredTrainingDays(): DiasEntrenamientoPorSemana | undefined {
-  if (typeof window === "undefined") {
+function getStoredTrainingDays(ownerId?: string): DiasEntrenamientoPorSemana | undefined {
+  if (!ownerId || typeof window === "undefined") {
     return undefined;
   }
 
   try {
-    const rawValue = window.sessionStorage.getItem(trainingDaysStorageKey);
-
-    if (rawValue === cachedTrainingDaysRaw) {
-      return cachedTrainingDays;
-    }
-
-    cachedTrainingDaysRaw = rawValue;
-    const parsedValue = Number(rawValue);
-    cachedTrainingDays = diasEntrenamientoPorSemanaValues.includes(
-      parsedValue as DiasEntrenamientoPorSemana,
-    )
-      ? (parsedValue as DiasEntrenamientoPorSemana)
-      : undefined;
-
-    return cachedTrainingDays;
+    return readTrainingDays(window.sessionStorage, ownerId);
   } catch {
     return undefined;
   }
-}
-
-function persistTrainingDays(value: DiasEntrenamientoPorSemana) {
-  cachedTrainingDaysRaw = String(value);
-  cachedTrainingDays = value;
-
-  try {
-    window.sessionStorage.setItem(trainingDaysStorageKey, String(value));
-  } catch {
-    // The in-memory onboarding flow remains available if storage is blocked.
-  }
-
-  trainingDaysListeners.forEach((listener) => listener());
 }
 
 type OnboardingContextValue = {
   draft: OnboardingDraft;
+  clearStoredTrainingDays: () => void;
   setDiasEntrenamientoPorSemana: (
     diasEntrenamientoPorSemana: DiasEntrenamientoPorSemana,
   ) => void;
@@ -93,11 +70,19 @@ type OnboardingContextValue = {
 
 const OnboardingContext = createContext<OnboardingContextValue | null>(null);
 
-export function OnboardingProvider({ children }: { children: ReactNode }) {
+export function OnboardingProvider({ children, ownerId }: { children: ReactNode; ownerId?: string }) {
   const [draft, setDraft] = useState<OnboardingDraft>({});
+  useEffect(() => {
+    try {
+      clearLegacyTrainingDays(window.sessionStorage);
+    } catch {
+      // Browser storage is optional.
+    }
+  }, []);
+
   const storedTrainingDays = useSyncExternalStore(
     subscribeToStoredTrainingDays,
-    getStoredTrainingDays,
+    () => getStoredTrainingDays(ownerId),
     () => undefined,
   );
   const resolvedDraft =
@@ -112,7 +97,14 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
   const setDiasEntrenamientoPorSemana = (
     diasEntrenamientoPorSemana: DiasEntrenamientoPorSemana,
   ) => {
-    persistTrainingDays(diasEntrenamientoPorSemana);
+    if (ownerId) {
+      try {
+        writeTrainingDays(window.sessionStorage, ownerId, diasEntrenamientoPorSemana);
+      } catch {
+        // The in-memory onboarding flow remains available if storage is blocked.
+      }
+      trainingDaysListeners.forEach((listener) => listener());
+    }
     setDraft((currentDraft) => ({
       ...currentDraft,
       diasEntrenamientoPorSemana,
@@ -171,6 +163,14 @@ export function OnboardingProvider({ children }: { children: ReactNode }) {
     <OnboardingContext
       value={{
         draft: resolvedDraft,
+        clearStoredTrainingDays: () => {
+          if (!ownerId) return;
+          try {
+            clearTrainingDays(window.sessionStorage, ownerId);
+          } catch {
+            // Browser storage is optional.
+          }
+        },
         setDiasEntrenamientoPorSemana,
         setDiasPreferidos,
         setDuracionSesionMinutos,

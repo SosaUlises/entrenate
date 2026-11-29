@@ -49,7 +49,8 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.LiveCoach
                         JsonSerializer.Serialize(new
                         {
                             text = "  ¿Cuántas repeticiones me tocan?  ",
-                            language = "es"
+                            language = "es",
+                            duration = 4.25
                         }),
                         Encoding.UTF8,
                         "application/json")
