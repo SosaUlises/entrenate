@@ -28,39 +28,34 @@
 
 ## Current work
 
-- **Security Hardening — Security 1.3 · Privacy & Sensitive Data — CLOSED locally.**
-  Progress prompts omit the internal exercise ID. API diagnostics omit raw
-  exceptions and model-binding values. Reset pages prohibit referrers and
-  caching. Browser onboarding frequency and Live Coach voice preferences are
-  account-scoped, and expired Live Coach entries are swept periodically.
-  Release build, 824 backend tests, EF model check, frontend `check:screen`
-  and the directed secret scan passed. The next engineering milestone is
-  Technology Upgrade. Provider retention, hosting settings and the beta data
-  request procedure still need operational verification.
-  See the [internal privacy reference](security/privacy-and-data-handling.md).
-- **Security Hardening — Security 1.2 · AI Provider Protection — CLOSED.**
-  Independent in-memory rate and concurrency limits protect conversation, STT
-  and TTS. Conversation shares one budget across Coach modules and charges
-  each outbound attempt, including retries. Live deterministic commands
-  retain their existing Training workflow. STT enforces multipart and file
-  limits plus provider-verified duration. Release build, 822 backend tests,
-  EF model check and frontend `check:screen` passed. Before rollout, verify
-  provider configuration and calibrate per-replica budgets in staging.
-  See the [deployment notes](../backend/DEPLOYMENT.md#protección-de-proveedores-de-coach).
-- **Security Hardening — Security 1.1 · Authentication Rate Limiting — CLOSED.**
-  Five independent, configurable policies protect login, registration, password
-  recovery, reset and change. The Release build, 817 backend tests, EF model
-  check and frontend `check:screen` passed. Local HTTP tests cover quota recovery, trusted
-  forwarding and generic recovery responses. Before rollout, validate
-  the configured Render proxy chain and Vercel signing setup in staging.
-  Counters remain in memory per replica. See the
-  [deployment notes](../backend/DEPLOYMENT.md#límites-de-autenticación-y-proxies).
-- **Security Hardening — Security 1.0 · Live Coach TTS ownership — CLOSED.**
-  Only the authenticated owner can synthesize a cached Coach response, with
-  replay available within the existing 60-second window. TTS diagnostics
-  retain status and failure category without credential fragments or provider
-  response bodies. Release build, all 811 backend tests and the EF Core model
-  check passed. TTS tests use simulated providers.
+- **Security Hardening — CLOSED (Local Validation).**
+  - **1.0 · Live Coach TTS ownership.** Only the authenticated owner can
+    synthesize a cached response within its 60-second window. Provider
+    diagnostics retain technical metadata with sensitive values redacted.
+  - **1.1 · Authentication Rate Limiting.** Five independent policies protect
+    Auth. Signed client IP and explicit proxy trust control partitioning.
+    Throttled requests return HTTP 429 before reaching the handler.
+  - **1.2 · AI Provider Protection.** Conversation, STT and TTS have separate
+    rate and concurrency budgets by user and replica. Conversation shares
+    quota across modules and counts retries. Deterministic Training actions
+    and text fallbacks remain available. STT limits upload size and checks
+    duration with provider metadata.
+  - **1.3 · Privacy & Sensitive Data.** Progress prompts omit internal exercise
+    IDs, API diagnostics redact raw failures and parse values, reset
+    responses apply no-referrer and no-store, browser preferences are scoped
+    by account, and expired Live Coach entries are periodically removed.
+  - **Final validation.** Backend Release build, 824 backend tests, EF Core
+    pending-model check, frontend `check:full`, `git diff --check` and the
+    directed scan of the four branch commits passed locally.
+  - **Limits and beta requirements.** Counters reset per replica, issued JWTs
+    expire on their original schedule, and compressed audio duration is
+    checked after the STT attempt. The
+    [pre-beta checklist](security/privacy-and-data-handling.md#requisitos-antes-de-beta)
+    tracks proxy trust and Vercel–Render signing, distributed abuse, quota
+    calibration, provider retention, hosting logs and backups, user-data
+    requests and shared-browser behavior. Deployment settings are in the
+    [runbook](../backend/DEPLOYMENT.md#verificación-operativa-de-seguridad).
+  - **Next milestone.** Technology Upgrade.
 - **Live Coach V1 — CLOSED.** The user completed the final manual E2E and
   reported that the fixes found during testing were implemented and verified.
   See the [final E2E checklist](coach/live-coach-v1-e2e-checklist.md).

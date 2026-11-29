@@ -92,11 +92,41 @@ procedimiento debe contemplar su eliminación explícita y verificar cascadas
 de días, ejercicios, series, adaptaciones y auditoría. Los catálogos
 compartidos de ejercicios y equipamiento quedan fuera de la solicitud.
 
-**Pendientes antes de beta.** Validar con Groq, ElevenLabs y Brevo las
-políticas y opciones de retención y eliminación que corresponden a los
-planes reales. Confirmar logs, permisos, backups y restauración en Render,
-Vercel y PostgreSQL. Definir ventanas de retención, respuesta a exportación y
-borrado, manejo de restauraciones y necesidad de revocación inmediata de
-sesiones. Ensayar el procedimiento con datos sintéticos y verificar voz,
-logout y cambio de cuenta en un navegador compartido. Estas decisiones
-requieren evidencia de staging y revisión operativa antes de producción.
+## Límites temporales
+
+- Los cupos de Auth y Coach viven en memoria por réplica y se reinician con
+  el proceso. Limitan el consumo por origen o usuario y la concurrencia local.
+  Un rechazo en el límite global de IA puede consumir el permiso individual
+  ya adquirido. Falta coordinar la protección ante abuso distribuido.
+- Los JWT emitidos conservan su vigencia hasta expirar, incluso después de
+  logout, cambio o recuperación de contraseña. El navegador compartido
+  conserva datos locales por cuenta según el TTL o el ciclo de vida de
+  cada dato.
+- STT admite 1 MiB de cuerpo en Next.js y 2 MiB por archivo en la API. La
+  duración de audio comprimido se valida después del intento externo. La
+  retención del proveedor requiere verificación independiente.
+
+## Requisitos antes de beta
+
+1. **Ingreso y Auth.** Configurar la lista de proxies confiables en Render y
+   el secreto compartido por ambiente entre Vercel y Render. En staging,
+   comprobar IP efectiva, HTTPS, aislamiento de cupos para distintos orígenes
+   y comportamiento para usuarios en una IP compartida.
+2. **Cupos y abuso.** Calibrar Auth, conversación, STT y TTS con el tráfico
+   previsto y la capacidad externa. Comprobar el efecto de reinicios y del
+   número de réplicas. Definir y ensayar la protección operativa para abuso
+   distribuido, incluidos criterios de alerta y respuesta.
+3. **Terceros y hosting.** Verificar retención y eliminación con Groq,
+   ElevenLabs y Brevo según el plan contratado. Revisar acceso, redacción y
+   retención de logs, incluidos los de ingreso y las URLs de reset. Confirmar
+   permisos, backups y restauración en Render, Vercel y PostgreSQL.
+4. **Ciclo de vida.** Acordar plazos de retención y un responsable para
+   solicitudes. Ensayar exportación y eliminación con datos sintéticos y
+   revisar qué ocurre al restaurar un backup. Validar la vigencia real de
+   JWT emitidos y decidir si beta necesita revocación inmediata.
+5. **Navegador y voz.** Verificar logout y cambio de cuenta en un navegador
+   compartido. Probar ambos límites de carga, el fallback por texto y la
+   respuesta escrita en staging sin exponer datos de usuarios.
+
+El [runbook de despliegue](../../backend/DEPLOYMENT.md#límites-de-autenticación-y-proxies)
+contiene las variables y los valores para el ensayo.

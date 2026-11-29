@@ -4,15 +4,14 @@ Esta guía despliega la API como un **Web Service Docker** en Render y usa
 Neon PostgreSQL como base de datos de producción. Las credenciales se cargan
 exclusivamente como variables de entorno de Render.
 
-## Estado actual
+## Configuración documentada
 
 - Backend: `https://entrenate.onrender.com`
 - Frontend: `https://entrenate-three.vercel.app`
 - Base de datos: PostgreSQL en Neon.
-- EF Core: las 9 migrations existentes ya están aplicadas en producción.
+- EF Core: comprobar el historial de migrations por entorno antes del release.
 - Catálogo inicial: 37 ejercicios y 24 equipamientos.
-- Health check: `GET https://entrenate.onrender.com/health` responde `200`
-  con `Healthy`.
+- Health check: la respuesta esperada de liveness es `200` con `Healthy`.
 
 ## Comportamiento de producción
 
@@ -243,16 +242,24 @@ En formatos comprimidos, la duración medida por Groq se valida al recibir
 la respuesta. Un audio subdeclarado que entra por tamaño puede consumir un
 intento antes de rechazarse por duración.
 
+## Verificación operativa de seguridad
+
+El [checklist antes de beta](../docs/security/privacy-and-data-handling.md#requisitos-antes-de-beta)
+reúne los ensayos pendientes de ingreso, cupos por réplica, protección ante
+abuso distribuido, logs y backups, retención externa, manejo de JWT,
+solicitudes de datos y navegador compartido. Registrar la evidencia en
+staging antes de aprobar el ingreso de usuarios.
+
 ## Migrations de EF Core en Neon
 
 No configurar `dotnet ef database update` como comando de inicio de la API. Una
 migration fallida no debe mezclarse con el arranque ni repetirse en cada
 instancia.
 
-Las 9 migrations actuales ya están registradas en `__EFMigrationsHistory` de
-producción. No volver a aplicarlas manualmente: EF Core sólo debe ejecutar una
-actualización cuando `dotnet ef migrations list` muestre migrations nuevas como
-pendientes.
+Consultar `__EFMigrationsHistory` en el entorno correspondiente. EF Core solo
+debe ejecutar una actualización cuando `dotnet ef migrations list` muestre
+migrations pendientes. El chequeo local de modelo compara el código con el
+snapshot de EF y la verificación del esquema desplegado se realiza por separado.
 
 Procedimiento para futuras migrations:
 
