@@ -28,6 +28,22 @@
 
 ## Current work
 
+- **Technology Upgrade — Technology 2.0 · Frontend Dependency Security — CLOSED locally.**
+  Next.js and its ESLint config moved from 16.3.4 to 16.4.6. Zod moved from
+  4.5.4 to 4.6.7. Targeted lockfile updates cover Sharp, source-map-js and
+  the TypeScript ESLint dependency chain. The frontend declares Node.js
+  24 LTS and uses matching Node types.
+  - **Validation.** `npm ci`, `check:full` and dependency inspection passed.
+    npm audit went from 12 affected packages to zero across the full tree
+    and from four to zero with development dependencies omitted. A local
+    Chrome smoke with a simulated API covered login, signed client IP,
+    rate limiting, onboarding navigation, password reset headers and the
+    speech proxy.
+  - **Remaining.** Test the training and Coach flows end to end on staging
+    and verify Vercel uses Node.js 24.x. ESLint 9 is out of support and
+    remains for compatibility with the peer ranges of the current plugins.
+    Security Hardening's pre-beta operational checklist still applies.
+  - **Next milestone.** Technology 2.1, backend runtime and dependency support.
 - **Security Hardening — CLOSED (Local Validation).**
   - **1.0 · Live Coach TTS ownership.** Only the authenticated owner can
     synthesize a cached response within its 60-second window. Provider
@@ -55,7 +71,6 @@
     calibration, provider retention, hosting logs and backups, user-data
     requests and shared-browser behavior. Deployment settings are in the
     [runbook](../backend/DEPLOYMENT.md#verificación-operativa-de-seguridad).
-  - **Next milestone.** Technology Upgrade.
 - **Live Coach V1 — CLOSED.** The user completed the final manual E2E and
   reported that the fixes found during testing were implemented and verified.
   See the [final E2E checklist](coach/live-coach-v1-e2e-checklist.md).

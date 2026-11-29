@@ -320,9 +320,14 @@ Crear el proyecto de Vercel desde el mismo repositorio y usar esta configuració
 | --- | --- |
 | Framework Preset | `Next.js` |
 | Root Directory | `frontend` |
+| Node.js | `24.x`, declarado en `frontend/package.json` |
 | Install Command | automático (`npm install`) |
 | Build Command | automático (`npm run build`) |
 | Output Directory | default de Next.js |
+
+Verificar en el log del build de Preview o staging que Vercel resuelve
+Node.js 24.x y usa el lockfile de `frontend`. Para reproducir localmente,
+usar Node.js 24 LTS y ejecutar `npm ci` desde `frontend`.
 
 El frontend lee la URL del backend desde `NEXT_PUBLIC_API_URL`, definida en
 `frontend/src/lib/env.ts`. Configurar en Vercel, al menos para Production:
