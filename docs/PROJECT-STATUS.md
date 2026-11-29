@@ -28,6 +28,19 @@
 
 ## Current work
 
+- **Technology Upgrade — Technology 2.1 · .NET 10 LTS — CLOSED locally.**
+  All six backend projects target `net10.0`. The repository pins SDK
+  10.0.404 and `dotnet-ef` 10.0.15. The Dockerfile uses ASP.NET Core Runtime
+  10.0.15. JWT Bearer, Identity and EF Core resolve to 10.0.15, with the
+  Npgsql provider and driver at 10.0.4.
+  - **Validation.** Restore, Release build and API publish passed. All 824
+    tests passed, including the Security Hardening HTTP tests. EF Core found
+    no pending model changes. The direct and transitive NuGet audit found no
+    vulnerable packages.
+  - **Remaining.** The local environment had no container engine. Verify the
+    Docker image build and runtime startup on a container-enabled host.
+  - **Next milestone.** Technology 2.2, migration and persistence validation
+    against a real PostgreSQL instance.
 - **Technology Upgrade — Technology 2.0 · Frontend Dependency Security — CLOSED locally.**
   Next.js and its ESLint config moved from 16.3.4 to 16.4.6. Zod moved from
   4.5.4 to 4.6.7. Targeted lockfile updates cover Sharp, source-map-js and
@@ -43,7 +56,6 @@
     and verify Vercel uses Node.js 24.x. ESLint 9 is out of support and
     remains for compatibility with the peer ranges of the current plugins.
     Security Hardening's pre-beta operational checklist still applies.
-  - **Next milestone.** Technology 2.1, backend runtime and dependency support.
 - **Security Hardening — CLOSED (Local Validation).**
   - **1.0 · Live Coach TTS ownership.** Only the authenticated owner can
     synthesize a cached response within its 60-second window. Provider

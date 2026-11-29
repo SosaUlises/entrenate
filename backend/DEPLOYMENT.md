@@ -65,6 +65,16 @@ Crear un **Web Service** conectado al repositorio:
 | Docker Build Context Directory | `.` (raíz del repositorio) |
 | Docker Command | dejar vacío; se usa el `ENTRYPOINT` |
 | Health Check Path | `/health` |
+
+El Dockerfile usa el SDK .NET `10.0.404` para restaurar y publicar, y
+ASP.NET Core Runtime `10.0.15` para ejecutar la API. Ambas imágenes Linux
+oficiales usan Ubuntu 24.04. La etapa final ejecuta la aplicación con el
+usuario `app`.
+
+Para compilar localmente, usar el SDK .NET 10 LTS de `global.json`
+(`10.0.404` o un patch posterior de la banda `10.0.4xx`). Para ejecutar la
+publicación fuera del contenedor, instalar ASP.NET Core Runtime 10 LTS con
+el parche de seguridad vigente.
 | Region | la más cercana posible a la región de Neon |
 | Auto-Deploy | según la política del proyecto |
 
@@ -276,6 +286,9 @@ Procedimiento para futuras migrations:
 Desde la raíz del repositorio, en PowerShell:
 
 ```powershell
+dotnet tool restore
+dotnet tool run dotnet-ef --version
+
 $env:ASPNETCORE_ENVIRONMENT = "Production"
 $env:ConnectionStrings__PostgreConnectionString = "<NEON_DIRECT_CONNECTION_STRING>"
 $env:Jwt__Key = "<TEMP_VALID_KEY_OF_AT_LEAST_32_BYTES>"
@@ -285,20 +298,24 @@ $env:Cors__AllowedOrigins__0 = "https://entrenate-three.vercel.app"
 $env:Email__ApiKey = "<BREVO_API_KEY>"
 $env:Frontend__BaseUrl = "https://entrenate-three.vercel.app"
 
-dotnet ef migrations list `
+dotnet tool run dotnet-ef migrations list `
   --project backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj `
   --startup-project backend/src/Entrenate.Api/Entrenate.Api.csproj
 
-dotnet ef migrations script --idempotent `
+dotnet tool run dotnet-ef migrations script --idempotent `
   --project backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj `
   --startup-project backend/src/Entrenate.Api/Entrenate.Api.csproj `
   --output "$env:TEMP\entrenate-migrations.sql"
 
-dotnet ef database update `
+dotnet tool run dotnet-ef database update `
   --project backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj `
   --startup-project backend/src/Entrenate.Api/Entrenate.Api.csproj `
   --connection $env:ConnectionStrings__PostgreConnectionString
 ```
+
+`dotnet tool restore` restaura `dotnet-ef` 10.0.15 desde el manifiesto del
+repositorio. `dotnet tool run` usa esa versión aunque exista otra instalada
+globalmente.
 
 `$env:TEMP\entrenate-migrations.sql` es un artefacto temporal para revisión; no
 contiene credenciales y queda fuera del repositorio. El comando de
