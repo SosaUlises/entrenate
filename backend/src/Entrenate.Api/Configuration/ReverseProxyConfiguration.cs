@@ -1,6 +1,5 @@
 using System.Net;
 using Microsoft.AspNetCore.HttpOverrides;
-using ProxyNetwork = Microsoft.AspNetCore.HttpOverrides.IPNetwork;
 
 namespace Entrenate.Api.Configuration
 {
@@ -19,7 +18,7 @@ namespace Entrenate.Api.Configuration
             return services.Configure<ForwardedHeadersOptions>(options =>
             {
                 options.KnownProxies.Clear();
-                options.KnownNetworks.Clear();
+                options.KnownIPNetworks.Clear();
                 foreach (var proxy in proxies)
                 {
                     if (!IPAddress.TryParse(proxy, out var address))
@@ -28,9 +27,9 @@ namespace Entrenate.Api.Configuration
                 }
                 foreach (var network in networks)
                 {
-                    if (!ProxyNetwork.TryParse(network, out var range) || range.PrefixLength == 0)
+                    if (!System.Net.IPNetwork.TryParse(network, out var range) || range.PrefixLength == 0)
                         throw new InvalidOperationException("ReverseProxy:KnownNetworks requires explicit CIDR ranges.");
-                    options.KnownNetworks.Add(range);
+                    options.KnownIPNetworks.Add(range);
                 }
 
                 // An empty allowlist with forwarding enabled trusts every peer.

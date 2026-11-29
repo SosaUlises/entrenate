@@ -1,8 +1,9 @@
 # syntax=docker/dockerfile:1
 
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS restore
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404 AS restore
 WORKDIR /source
 
+COPY global.json ./
 COPY backend/src/Entrenate.Domain/Entrenate.Domain.csproj backend/src/Entrenate.Domain/
 COPY backend/src/Entrenate.Application/Entrenate.Application.csproj backend/src/Entrenate.Application/
 COPY backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj backend/src/Entrenate.Infrastructure/
@@ -18,7 +19,7 @@ RUN dotnet publish backend/src/Entrenate.Api/Entrenate.Api.csproj \
     --no-restore \
     /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15 AS final
 WORKDIR /app
 
 ENV ASPNETCORE_ENVIRONMENT=Production \

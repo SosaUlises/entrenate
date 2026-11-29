@@ -9,7 +9,8 @@ exclusivamente como variables de entorno de Render.
 - Backend: `https://entrenate.onrender.com`
 - Frontend: `https://entrenate-three.vercel.app`
 - Base de datos: PostgreSQL en Neon.
-- EF Core: comprobar el historial de migrations por entorno antes del release.
+- EF Core: el repo contiene 14 migraciones. Verificar cuáles se aplicaron en
+  cada entorno antes del release.
 - Catálogo inicial: 37 ejercicios y 24 equipamientos.
 - Health check: la respuesta esperada de liveness es `200` con `Healthy`.
 
@@ -65,6 +66,16 @@ Crear un **Web Service** conectado al repositorio:
 | Docker Build Context Directory | `.` (raíz del repositorio) |
 | Docker Command | dejar vacío; se usa el `ENTRYPOINT` |
 | Health Check Path | `/health` |
+
+El Dockerfile usa el SDK .NET `10.0.404` para restaurar y publicar, y
+ASP.NET Core Runtime `10.0.15` para ejecutar la API. Ambas imágenes Linux
+oficiales usan Ubuntu 24.04. La etapa final ejecuta la aplicación con el
+usuario `app`.
+
+Para compilar localmente, usar el SDK .NET 10 LTS de `global.json`
+(`10.0.404` o un patch posterior de la banda `10.0.4xx`). Para ejecutar la
+publicación fuera del contenedor, instalar ASP.NET Core Runtime 10 LTS con
+el parche de seguridad vigente.
 | Region | la más cercana posible a la región de Neon |
 | Auto-Deploy | según la política del proyecto |
 
@@ -276,6 +287,9 @@ Procedimiento para futuras migrations:
 Desde la raíz del repositorio, en PowerShell:
 
 ```powershell
+dotnet tool restore
+dotnet tool run dotnet-ef --version
+
 $env:ASPNETCORE_ENVIRONMENT = "Production"
 $env:ConnectionStrings__PostgreConnectionString = "<NEON_DIRECT_CONNECTION_STRING>"
 $env:Jwt__Key = "<TEMP_VALID_KEY_OF_AT_LEAST_32_BYTES>"
@@ -285,20 +299,24 @@ $env:Cors__AllowedOrigins__0 = "https://entrenate-three.vercel.app"
 $env:Email__ApiKey = "<BREVO_API_KEY>"
 $env:Frontend__BaseUrl = "https://entrenate-three.vercel.app"
 
-dotnet ef migrations list `
+dotnet tool run dotnet-ef migrations list `
   --project backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj `
   --startup-project backend/src/Entrenate.Api/Entrenate.Api.csproj
 
-dotnet ef migrations script --idempotent `
+dotnet tool run dotnet-ef migrations script --idempotent `
   --project backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj `
   --startup-project backend/src/Entrenate.Api/Entrenate.Api.csproj `
   --output "$env:TEMP\entrenate-migrations.sql"
 
-dotnet ef database update `
+dotnet tool run dotnet-ef database update `
   --project backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj `
   --startup-project backend/src/Entrenate.Api/Entrenate.Api.csproj `
   --connection $env:ConnectionStrings__PostgreConnectionString
 ```
+
+`dotnet tool restore` restaura `dotnet-ef` 10.0.15 desde el manifiesto del
+repositorio. `dotnet tool run` usa esa versión aunque exista otra instalada
+globalmente.
 
 `$env:TEMP\entrenate-migrations.sql` es un artefacto temporal para revisión; no
 contiene credenciales y queda fuera del repositorio. El comando de
@@ -320,9 +338,14 @@ Crear el proyecto de Vercel desde el mismo repositorio y usar esta configuració
 | --- | --- |
 | Framework Preset | `Next.js` |
 | Root Directory | `frontend` |
+| Node.js | `24.x`, declarado en `frontend/package.json` |
 | Install Command | automático (`npm install`) |
 | Build Command | automático (`npm run build`) |
 | Output Directory | default de Next.js |
+
+Verificar en el log del build de Preview o staging que Vercel resuelve
+Node.js 24.x y usa el lockfile de `frontend`. Para reproducir localmente,
+usar Node.js 24 LTS y ejecutar `npm ci` desde `frontend`.
 
 El frontend lee la URL del backend desde `NEXT_PUBLIC_API_URL`, definida en
 `frontend/src/lib/env.ts`. Configurar en Vercel, al menos para Production:
@@ -348,7 +371,190 @@ dotnet test backend/Entrenate.sln --configuration Release
 docker build --file backend/Dockerfile --tag entrenate-api:local .
 ```
 
-Una vez desplegado:
+### Ensayo local de PostgreSQL y Docker
+
+Usar una instancia PostgreSQL aislada y dos bases descartables. El último
+ensayo de persistencia usó PostgreSQL 18.1. Cargar sólo configuración sintética
+en una terminal dedicada y apuntar `ConnectionStrings__PostgreConnectionString`
+a la base local del ensayo. Usar `Staging` para la API nativa de loopback y
+`Production` con TLS para el ensayo final del contenedor.
+
+```powershell
+dotnet tool restore
+dotnet build backend/Entrenate.sln --configuration Release
+$efArgs = @(
+  '--project', 'backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj',
+  '--startup-project', 'backend/src/Entrenate.Api/Entrenate.Api.csproj',
+  '--configuration', 'Release', '--no-build'
+)
+$sql = New-TemporaryFile
+try {
+  dotnet tool run dotnet-ef migrations script --idempotent @efArgs --output $sql.FullName
+  if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar el SQL de migraciones.' }
+  Get-Content -LiteralPath $sql.FullName |
+    Select-String 'DROP COLUMN|CREATE UNIQUE INDEX|ALTER COLUMN|FOREIGN KEY'
+} finally {
+  Remove-Item -LiteralPath $sql.FullName
+}
+dotnet tool run dotnet-ef migrations has-pending-model-changes @efArgs
+if ($LASTEXITCODE -ne 0) { throw 'El modelo no coincide con el snapshot.' }
+dotnet tool run dotnet-ef database update @efArgs
+if ($LASTEXITCODE -ne 0) { throw 'Falló la aplicación de migraciones.' }
+dotnet tool run dotnet-ef migrations list @efArgs
+```
+
+- **Base vacía.** Aplicar las 14 migraciones y comprobar `__EFMigrationsHistory`.
+  Arrancar la API dos veces. Comparar las filas del catálogo y sus relaciones
+  entre reinicios. El catálogo esperado contiene 37 ejercicios y 24
+  equipamientos.
+- **Base existente.** Exportar el backend del commit `93ce0d7` a una carpeta
+  temporal mediante `git archive`. Compilar esa copia con un SDK .NET 9 y usar
+  `dotnet-ef` 9.0.19 para preparar la segunda base. Crear datos sintéticos vía
+  la API anterior y conservar un inventario de filas y un `pg_dump --schema-only`.
+  Arrancar .NET 10 contra esa base. Comparar esquema, historial de EF, claves
+  y filas originales después de las lecturas y de nuevas escrituras.
+- **Persistencia.** Ejercitar registro y autenticación, perfil y rutina,
+  sesiones activas, completadas y canceladas, edición de series con RIR nulo,
+  snapshots, omisiones y reactivación, historial y progreso. Confirmar una
+  adaptación Live Coach y comprobar su auditoría en PostgreSQL. Repetir las
+  confirmaciones de Adaptive Training y Routine Planner y verificar que
+  recuperen los mismos IDs. Usar proveedores simulados para pruebas HTTP de
+  proveedores y consultas determinísticas para el ensayo de persistencia.
+
+En un host con Docker Linux operativo, construir e inspeccionar la imagen local:
+
+```powershell
+docker version
+docker info
+docker build -f backend/Dockerfile -t entrenate-api:technology-2.2 .
+docker image inspect entrenate-api:technology-2.2 --format '{{.Size}} {{.Os}} {{.Config.User}}'
+docker run --rm --entrypoint sh entrenate-api:technology-2.2 -c 'id && cat /etc/os-release && dotnet --list-runtimes && dotnet --list-sdks && test -s /etc/ssl/certs/ca-certificates.crt'
+```
+
+Para el smoke del contenedor, usar una red de prueba con PostgreSQL aislado
+y TLS habilitado. Montar la CA del ensayo en sólo lectura y configurar
+`SSL Mode=VerifyFull` con el nombre DNS del certificado. Cargar un archivo de
+variables sintético fuera del repositorio con las opciones requeridas por
+`Production`. Configurar un `PORT` distinto de 8080 para verificar el
+`ENTRYPOINT`. Comprobar `/health` y ejecutar una operación autenticada que
+consulte PostgreSQL. Reiniciar el contenedor y confirmar que los datos y el
+historial de migraciones se conservan. `/health` verifica el proceso. La
+operación autenticada y la inspección de EF comprueban la base y el esquema.
+
+### Validación automatizada del contenedor en GitHub Actions
+
+El workflow [`.github/workflows/backend-container-validation.yml`](../.github/workflows/backend-container-validation.yml)
+y sus scripts auxiliares (`scripts/ci/postgres-tls-init.sh` y
+`scripts/ci/backend-container-smoke.sh`) validan de forma reproducible el
+contenedor Linux de la API cuando Docker no está disponible localmente y sirven
+como base reutilizable antes de Production Readiness.
+
+- **Propósito:** construir la imagen real definida en `backend/Dockerfile`,
+  aplicar explícitamente las 14 migraciones de EF Core sobre una instancia
+  aislada de PostgreSQL 18.1 con TLS y ejecutar un smoke test en
+  `ASPNETCORE_ENVIRONMENT=Production` sin credenciales reales ni acceso a
+  servicios productivos.
+- **Requisitos:** runner Linux hospedado por GitHub (`ubuntu-latest`) con
+  Docker, `openssl`, `curl` y `jq`. El workflow fija las acciones oficiales a
+  commits SHA verificados con soporte nativo para Node.js 24
+  (`actions/checkout` `v7.0.1` y `actions/setup-dotnet` `v6.0.0`), instala el
+  SDK fijado en `global.json` (`10.0.404`) y restaura `dotnet-ef` (`10.0.15`)
+  desde `.config/dotnet-tools.json`. Opera con permiso mínimo `contents: read`
+  y no requiere secretos del repositorio.
+- **Triggers y ejecución:**
+  - Automático en `push` y `pull_request` cuando cambian `backend/**`,
+    `global.json`, `.config/dotnet-tools.json`, `scripts/ci/**` o el propio
+    workflow. Esto permite ejecutarlo desde una rama de trabajo (por ejemplo,
+    `chore/technology-upgrade`) sin mergear previamente a `main`.
+  - Manual mediante `workflow_dispatch` desde la pestaña **Actions** (una vez
+    que el workflow exista en la rama por defecto).
+  - No realiza deploys, no publica imágenes ni accede a Render, Vercel, Neon ni
+    proveedores externos (Groq, ElevenLabs, Brevo).
+- **Configuración aislada:** crea una red Docker dedicada (`entrenate-ci-net`),
+  un volumen temporal (`entrenate-ci-pgdata`) y certificados X.509 efímeros
+  (CA + certificado de servidor con SANs `postgres-ci`, `localhost` y
+  `127.0.0.1`). PostgreSQL 18.1 exige `ssl = on` (`TLSv1.2+`) y `hostssl` en
+  `pg_hba.conf`. Las credenciales de prueba (`PG_PASSWORD`, `Jwt__Key`,
+  `Email__ApiKey`, `Groq__ApiKey` y tokens de sesión) se generan al vuelo, se
+  enmascaran con `::add-mask::` y se pasan al contenedor mediante un archivo
+  temporal con permisos `0600`.
+- **Comprobaciones ejecutadas:**
+  1. Build multistage de `backend/Dockerfile`, tamaño, arquitectura, SO base,
+     runtime efectivo `.NET 10`, ausencia de SDK en la imagen final, usuario no
+     privilegiado (`app`), `ENTRYPOINT` y ausencia de secretos en variables de
+     la imagen.
+  2. Arranque de PostgreSQL 18.1 con TLS activo y rechazo verificado de
+     conexiones TCP sin TLS.
+  3. Chequeo de `migrations has-pending-model-changes`, aplicación explícita de
+     las 14 migraciones con `dotnet-ef database update` sobre TLS
+     (`SSL Mode=VerifyFull`) y verificación de 0 migraciones pendientes y 26
+     tablas.
+  4. Arranque del contenedor en `Production` con puerto no estándar
+     (`PORT=18080`) y `GET /health` (`200 Healthy`).
+  5. Swagger deshabilitado en `Production` (`404`), validación CORS (rechazo de
+     origen no declarado y permiso al origen HTTPS configurado) y usuario
+     efectivo no privilegiado (`app`, `uid != 0`).
+  6. Registro y login de un usuario sintético, consultas autenticadas
+     (`/api/auth/me`, `/api/exercises`, `/api/equipment`), verificación real de
+     sesión TLS activa en `pg_stat_ssl`, escritura y lectura de perfil
+     (`/api/training-profile`), reinicio controlado del contenedor,
+     verificación de persistencia post-reinicio e idempotencia del
+     `DatabaseSeeder` (37 ejercicios, 24 equipamientos, 45 relaciones
+     ejercicio-equipamiento, 28 relaciones musculares secundarias).
+  7. Auditoría segura de logs del contenedor (sin secretos filtrados ni
+     excepciones no controladas) y limpieza garantizada (`if: always()`) de
+     contenedores, red, volumen, imagen temporal y archivos efímeros.
+- **Mantenimiento de conteos:** las aserciones de 14 migraciones, 26 tablas,
+  37 ejercicios, 24 equipamientos, 45 relaciones ejercicio-equipamiento y 28
+  relaciones musculares secundarias reflejan el estado actual del esquema y
+  del catálogo; deberán actualizarse cuando evolucionen las migraciones o el
+  `DatabaseSeeder`.
+- **Evidencia real aprobada (entorno aislado de GitHub Actions, no Render ni
+  Neon de producción):**
+  - Workflow: `Backend Container Validation #1` —
+    [Run 46300967868](https://github.com/SosaUlises/entrenate/actions/runs/46300967868)
+    / [Job 141465546243](https://github.com/SosaUlises/entrenate/actions/runs/46300967868/job/141465546243).
+  - Commit validado: `06aec25` (`SUCCESS`, duración `1m 31s`).
+  - Versiones efectivas: SDK `10.0.404`, `dotnet-ef` `10.0.15`, runtime
+    `Microsoft.AspNetCore.App 10.0.15` (0 SDKs en la imagen final) y
+    `PostgreSQL 18.1`.
+  - Imagen Linux: `97.8 MiB` (`102530563 bytes`), `Ubuntu 24.04.5 LTS`,
+    `linux/amd64`, usuario no privilegiado `app` (`uid=1654`).
+  - TLS y migraciones: `hostssl` verificado (TCP sin TLS rechazado), sesión
+    activa de la API sobre `TLSv1.3 (TLS_AES_256_GCM_SHA384)`, `14`
+    migraciones aplicadas, `0` pendientes y `26` tablas.
+  - Smoke test y reinicio: `200 Healthy` en `PORT=18080`, Swagger
+    deshabilitado (`HTTP 404`), CORS verificado, `Register`/`Login` (`200`),
+    `POST /api/training-profile` (`201`) + `GET /api/training-profile/me`
+    (`200`), reinicio limpio con preservación de identidad y perfil,
+    idempotencia del `DatabaseSeeder` (37/24/45/28 sin cambios), cero secretos
+    filtrados, cero excepciones no controladas y limpieza completa.
+  - **Validación definitiva con acciones Node.js 24 fijadas por SHA:**
+    - Workflow: `Backend Container Validation #2` —
+      [Run 46304863123](https://github.com/SosaUlises/entrenate/actions/runs/46304863123)
+      / [Job 141477780693](https://github.com/SosaUlises/entrenate/actions/runs/46304863123/job/141477780693).
+    - Commit validado: `1dbfa82` (`SUCCESS`, duración `1m 28s`).
+    - Resultado: todos los pasos aprobados (build e inspección de imagen,
+      PostgreSQL 18.1 con TLS, 14 migraciones explícitas, smoke test en
+      `Production` con reinicio y limpieza de recursos) y `0` anotaciones de
+      advertencia (advertencia `Node.js 20 is deprecated` eliminada).
+- **Interpretación de resultados:** al finalizar, el workflow publica una tabla
+  en **GitHub Actions Step Summary** con evidencia no sensible de cada etapa.
+  Cualquier comprobación obligatoria incumplida hace fallar el job de forma
+  explícita (sin `continue-on-error`).
+- **Diagnóstico básico:**
+  - Si falla `Build and inspect Docker image`, revisar compatibilidad de
+    `backend/Dockerfile` con `global.json` y el restore/publish en Linux.
+  - Si falla `Start isolated PostgreSQL 18.1 with TLS`, revisar la creación de
+    certificados o `scripts/ci/postgres-tls-init.sh`.
+  - Si falla `Apply EF Core migrations explicitly over TLS`, revisar el paso de
+    `has-pending-model-changes`, la cadena TLS (`VerifyFull`) o el manifiesto
+    `.config/dotnet-tools.json`.
+  - Si falla `Start API container in Production mode` o el smoke test, revisar
+    el código de salida del contenedor, la validación de variables obligatorias
+    en `Production` o el contrato HTTP del paso fallido.
+
+### Verificación posterior al deploy
 
 ```text
 GET https://entrenate.onrender.com/health

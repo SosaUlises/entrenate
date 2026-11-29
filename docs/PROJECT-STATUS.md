@@ -28,6 +28,90 @@
 
 ## Current work
 
+- **Next milestone: Production Readiness — PENDING (not started; Entrenate is not yet ready for production or beta).**
+  - **Pending operational items.** Verify Node.js 24 configuration in Vercel;
+    verify Render service configuration; audit Neon migration state; provision
+    isolated staging; establish general CI/CD; implement PostgreSQL and schema
+    readiness checks; define release gates; verify backups and restoration;
+    document and test rollback; configure observability; configure trusted
+    reverse proxies in Render; configure the Vercel–Render shared IP-signing
+    secret; verify effective client IP resolution; calibrate Auth and AI
+    rate/concurrency limits; verify provider privacy and retention policies
+    (Groq, ElevenLabs, Brevo); operationalize user data export and deletion
+    procedures; run E2E validation against real services; complete pending
+    mobile validation.
+- **Technology Upgrade — CLOSED (Technology 2.0, 2.1, 2.2 and 2.3 validated).**
+  - **Technology 2.3 · Final Validation & Closure — CLOSED.**
+    - **GitHub Actions Node.js 24 verification.** Replaced deprecated Node.js
+      20 action tags in `.github/workflows/backend-container-validation.yml`
+      with verified Node.js 24 commit SHAs (`actions/checkout` `v7.0.1` and
+      `actions/setup-dotnet` `v6.0.0`). Verified remotely on GitHub Actions
+      (`Backend Container Validation #2`, run `46304863123`, job
+      `141477780693`, commit `1dbfa82`, `SUCCESS` in `1m 28s`, all steps
+      passed, `0` annotations — Node.js 20 deprecation warning eliminated;
+      isolated Linux runner, not Render or production Neon).
+    - **Integral local validation.** Backend Release build (0 errors, 0
+      warnings), all 824 backend tests (778 Application + 46 Infrastructure,
+      preserving all Security Hardening guarantees), Release publish, EF Core
+      pending-model check (0 changes) and transitive NuGet audit (0
+      vulnerabilities) passed on .NET SDK `10.0.404` / `dotnet-ef` `10.0.15`.
+      Frontend `npm ci`, `check:full` (33/33 routes compiled), `npm ls`,
+      `npm audit` (0 findings) and `npm audit --omit=dev` (0 findings) passed
+      on Node.js `24.14.1` (ESLint 9 deprecation remains documented for plugin
+      peer compatibility). Directed secret scanning across all commits on
+      `chore/technology-upgrade` and the working diff reported 0 new findings
+      (separate from the previously documented historical GitGuardian
+      incident).
+- **Technology Upgrade — Technology 2.2 · Persistence & Docker Compatibility — VALIDATED (isolated PostgreSQL 18.1 local + Linux Docker on GitHub Actions, commit `06aec25`).**
+  PostgreSQL 18.1 persistence passed on two isolated local databases. EF Core
+  10 applied all 14 migrations to an empty database. EF Core 9 applied the
+  same history to the database used for the forward-compatibility trial.
+  - **Persistence evidence (Technology 2.2a).** Both databases had 26 tables,
+    67 indexes and 29 foreign keys. Their schema dumps matched, EF Core 10
+    reported no pending model changes or migrations, and the idempotent script
+    ran against both. On restart, the seeder preserved 37 exercises, 24
+    equipment items, 45 exercise-equipment links and 28 secondary muscle
+    links. The .NET 10 API read EF 9 data and wrote new data without changing
+    existing rows across Training history, set snapshots, nullable RIR, skips
+    and reactivation, Live Coach adaptation audit, user isolation and
+    idempotent confirmations in Adaptive Training and Routine Planner.
+  - **Docker runtime evidence (Technology 2.2b).** Executed in an isolated
+    GitHub Actions Linux runner (`Backend Container Validation #1`, run
+    `46300967868`, job `141465546243`, commit `06aec25`, `SUCCESS` in `1m 31s`;
+    not Render or production Neon). Built `backend/Dockerfile` (`97.8 MiB`,
+    `Ubuntu 24.04.5 LTS`, `linux/amd64`, `Microsoft.AspNetCore.App 10.0.15`,
+    0 SDKs, non-privileged user `app` `uid=1654`), enforced `hostssl` on
+    PostgreSQL `18.1` (`TLSv1.3` / `TLS_AES_256_GCM_SHA384`), applied 14 EF
+    Core migrations explicitly (0 pending, 26 tables), verified `200 Healthy`
+    on `PORT=18080`, Swagger disabled (`404`), Production CORS, synthetic
+    register/login, training-profile write/read, clean container restart with
+    data persistence, seeder idempotency (37/24/45/28), zero leaked secrets,
+    zero unhandled exceptions and full resource cleanup. See the
+    [GitHub Actions container validation procedure](../backend/DEPLOYMENT.md#validación-automatizada-del-contenedor-en-github-actions).
+- **Technology Upgrade — Technology 2.1 · .NET 10 LTS — CLOSED locally.**
+  All six backend projects target `net10.0`. The repository pins SDK
+  10.0.404 and `dotnet-ef` 10.0.15. The Dockerfile uses ASP.NET Core Runtime
+  10.0.15. JWT Bearer, Identity and EF Core resolve to 10.0.15, with the
+  Npgsql provider and driver at 10.0.4.
+  - **Validation.** Restore, Release build and API publish passed. All 824
+    tests passed, including the Security Hardening HTTP tests. EF Core found
+    no pending model changes. The direct and transitive NuGet audit found no
+    vulnerable packages.
+- **Technology Upgrade — Technology 2.0 · Frontend Dependency Security — CLOSED locally.**
+  Next.js and its ESLint config moved from 16.3.4 to 16.4.6. Zod moved from
+  4.5.4 to 4.6.7. Targeted lockfile updates cover Sharp, source-map-js and
+  the TypeScript ESLint dependency chain. The frontend declares Node.js
+  24 LTS and uses matching Node types.
+  - **Validation.** `npm ci`, `check:full` and dependency inspection passed.
+    npm audit went from 12 affected packages to zero across the full tree
+    and from four to zero with development dependencies omitted. A local
+    Chrome smoke with a simulated API covered login, signed client IP,
+    rate limiting, onboarding navigation, password reset headers and the
+    speech proxy.
+  - **Remaining.** Test the training and Coach flows end to end on staging
+    and verify Vercel uses Node.js 24.x. ESLint 9 is out of support and
+    remains for compatibility with the peer ranges of the current plugins.
+    Security Hardening's pre-beta operational checklist still applies.
 - **Security Hardening — CLOSED (Local Validation).**
   - **1.0 · Live Coach TTS ownership.** Only the authenticated owner can
     synthesize a cached response within its 60-second window. Provider
@@ -55,7 +139,6 @@
     calibration, provider retention, hosting logs and backups, user-data
     requests and shared-browser behavior. Deployment settings are in the
     [runbook](../backend/DEPLOYMENT.md#verificación-operativa-de-seguridad).
-  - **Next milestone.** Technology Upgrade.
 - **Live Coach V1 — CLOSED.** The user completed the final manual E2E and
   reported that the fixes found during testing were implemented and verified.
   See the [final E2E checklist](coach/live-coach-v1-e2e-checklist.md).
