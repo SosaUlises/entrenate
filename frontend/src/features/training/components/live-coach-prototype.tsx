@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { useAuthenticatedUser } from "@/features/auth/context/authenticated-user-context";
 import { respondLiveCoachAction } from "@/features/coach/actions/respond-live-coach.action";
 import { evaluateLiveCoachProactiveAction } from "@/features/coach/actions/evaluate-live-coach-proactive.action";
 import {
@@ -259,6 +260,8 @@ type LiveCoachPrototypeProps = {
 };
 
 export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientAction, onSessionUpdated, restTimer, session, visibleExerciseSessionId }: LiveCoachPrototypeProps) {
+  const { userId } = useAuthenticatedUser();
+  const voicePreferenceKey = `entrenate.live_coach.voice_enabled:${userId}`;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<LiveCoachState>("idle");
   const [transcript, setTranscript] = useState<string | null>(null);
@@ -279,12 +282,20 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
   const [voiceEnabled, setVoiceEnabled] = useState(() => {
     if (typeof window === "undefined") return true;
     try {
-      const saved = localStorage.getItem("entrenate.live_coach.voice_enabled");
+      const saved = localStorage.getItem(voicePreferenceKey);
       return saved !== null ? saved === "true" : true;
     } catch {
       return true;
     }
   });
+
+  useEffect(() => {
+    try {
+      localStorage.removeItem("entrenate.live_coach.voice_enabled");
+    } catch {
+      // Browser storage is optional.
+    }
+  }, []);
 
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -436,7 +447,7 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
     const next = !voiceEnabled;
     setVoiceEnabled(next);
     try {
-      localStorage.setItem("entrenate.live_coach.voice_enabled", String(next));
+      localStorage.setItem(voicePreferenceKey, String(next));
     } catch {
       // Ignore
     }

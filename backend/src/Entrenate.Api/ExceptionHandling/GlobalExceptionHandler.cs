@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
 using Entrenate.Application.Common.Exceptions;
+using Entrenate.Api.Configuration;
 
 namespace Entrenate.Api.ExceptionHandling
 {
@@ -56,7 +57,7 @@ namespace Entrenate.Api.ExceptionHandling
                     {
                         Status = StatusCodes.Status502BadGateway,
                         Title = "Servicio externo no disponible",
-                        Detail = exception.Message
+                        Detail = "No se pudo completar la operación. Intentá nuevamente."
                     },
 
                 BadHttpRequestException { StatusCode: StatusCodes.Status413PayloadTooLarge } =>
@@ -80,8 +81,9 @@ namespace Entrenate.Api.ExceptionHandling
                 StatusCodes.Status502BadGateway)
             {
                 _logger.LogError(
-                    exception,
-                    "Ocurrió una excepción no controlada.");
+                    "Request failed. Route: {Route}, Status: {Status}, ErrorType: {ErrorType}, TraceId: {TraceId}",
+                    PrivacySafeDiagnostics.GetRouteTemplate(httpContext), problemDetails.Status,
+                    exception.GetBaseException().GetType().Name, httpContext.TraceIdentifier);
             }
 
             httpContext.Response.StatusCode =

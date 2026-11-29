@@ -39,7 +39,7 @@ export function OnboardingSummary({
   nombre,
 }: OnboardingSummaryProps) {
   const router = useRouter();
-  const { draft } = useOnboarding();
+  const { clearStoredTrainingDays, draft } = useOnboarding();
   const { invalidateSession, markProfileCreated } = useTrainingProfileGate();
   const isSubmittingRef = useRef(false);
   const [submitState, setSubmitState] = useState<SubmitState>("idle");
@@ -86,12 +86,14 @@ export function OnboardingSummary({
       const result = await createTrainingProfileAction(request);
 
       if (result.ok) {
+        clearStoredTrainingDays();
         markProfileCreated();
         router.replace("/home");
         return;
       }
 
       if (result.kind === "already_exists") {
+        clearStoredTrainingDays();
         markProfileCreated();
         setSubmitState("already-exists");
         return;

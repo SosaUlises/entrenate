@@ -50,7 +50,7 @@ export async function respondLiveCoachAction(
     }
 
     return {
-      message: error instanceof Error ? error.message : "Ocurrió un error al procesar la respuesta del Coach.",
+      message: "Ocurrió un error al procesar la respuesta del Coach.",
       status: "error",
     };
   }

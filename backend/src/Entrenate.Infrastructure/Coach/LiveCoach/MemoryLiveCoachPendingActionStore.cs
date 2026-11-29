@@ -19,7 +19,7 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
             }
 
             _actions[action.ActionId] = action;
-            CleanupExpired(DateTime.UtcNow, action.ActionId);
+            PruneExpired(DateTime.UtcNow, action.ActionId);
         }
 
         public PendingLiveCoachActionLookupResult FindActive(
@@ -104,11 +104,11 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
                 : new(PendingLiveCoachActionTakeStatus.NotFound);
         }
 
-        private void CleanupExpired(DateTime nowUtc, Guid exceptActionId)
+        internal void PruneExpired(DateTime nowUtc, Guid? exceptActionId = null)
         {
             foreach (var entry in _actions)
                 if (entry.Key != exceptActionId && nowUtc > entry.Value.ExpiresAtUtc)
-                    _actions.TryRemove(entry.Key, out _);
+                    _actions.TryRemove(entry);
         }
     }
 }

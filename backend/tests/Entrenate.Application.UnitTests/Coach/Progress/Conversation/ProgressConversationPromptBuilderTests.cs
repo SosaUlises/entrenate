@@ -14,7 +14,6 @@ namespace Entrenate.Application.UnitTests.Coach.Progress.Conversation
             var exerciseId = Guid.Parse(
                 "10000000-0000-0000-0000-000000000001");
             var context = new ProgressConversationContext(
-                exerciseId,
                 1,
                 1,
                 1,
@@ -70,11 +69,10 @@ namespace Entrenate.Application.UnitTests.Coach.Progress.Conversation
             Assert.Equal(
                 "¿Conviene subir peso?",
                 root.GetProperty("question").GetString());
-            Assert.Equal(
-                exerciseId,
-                root.GetProperty("context")
-                    .GetProperty("exerciseId")
-                    .GetGuid());
+            Assert.False(root.GetProperty("context").TryGetProperty("exerciseId", out _));
+            Assert.DoesNotContain(exerciseId.ToString(), prompt.Input);
+            Assert.Equal(3, root.GetProperty("context").GetProperty("currentPrescription")
+                .GetProperty("plannedSets").GetInt32());
             Assert.Equal(
                 "Maintain",
                 root.GetProperty("context")
@@ -91,7 +89,6 @@ namespace Entrenate.Application.UnitTests.Coach.Progress.Conversation
         public void Build_RejectsEmptyQuestion()
         {
             var context = new ProgressConversationContext(
-                Guid.NewGuid(),
                 0,
                 0,
                 0,

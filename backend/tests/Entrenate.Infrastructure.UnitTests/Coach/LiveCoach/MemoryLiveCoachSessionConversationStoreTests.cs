@@ -39,6 +39,32 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.LiveCoach
         }
 
         [Fact]
+        public void PruneExpired_ReleasesAbandonedContextAndResponsesWithoutTouchingActiveEntries()
+        {
+            var responses = new MemoryLiveCoachResponseCache();
+            var conversations = new MemoryLiveCoachSessionConversationStore(TimeSpan.FromMinutes(15));
+            var sweep = new LiveCoachExpiredEntryCleanup(responses, new(), new(), conversations);
+            var now = DateTimeOffset.UtcNow;
+            var expiredSession = Guid.NewGuid();
+            var activeSession = Guid.NewGuid();
+            var expiredResponse = Guid.NewGuid();
+            var activeResponse = Guid.NewGuid();
+            conversations.Set(new("owner", expiredSession), now.AddMinutes(-16).UtcDateTime);
+            conversations.Set(new("owner", activeSession), now.UtcDateTime);
+            responses.Set("owner", expiredResponse, "Expired response", TimeSpan.FromSeconds(60));
+            responses.Set("owner", activeResponse, "Active response", TimeSpan.FromMinutes(2));
+
+            sweep.PruneExpired(now.AddSeconds(90));
+
+            // Look back before expiration to prove removal, rather than only a logical expiry check.
+            Assert.Null(conversations.Get("owner", expiredSession, now.AddMinutes(-16).UtcDateTime));
+            Assert.NotNull(conversations.Get("owner", activeSession, now.UtcDateTime));
+            Assert.False(responses.TryGet("owner", expiredResponse, out _));
+            Assert.True(responses.TryGet("owner", activeResponse, out _));
+            Assert.False(responses.TryGet("other", activeResponse, out _));
+        }
+
+        [Fact]
         public void Clear_RemovesOnlyRequestedSessionContext()
         {
             var store = new MemoryLiveCoachSessionConversationStore();

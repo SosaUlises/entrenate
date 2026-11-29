@@ -15,7 +15,7 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
         {
             var expiresAtUtc = _timeProvider.GetUtcNow().Add(ttl);
             _cache[(userId, responseId)] = new CachedEntry(text, expiresAtUtc);
-            CleanupExpired();
+            PruneExpired(_timeProvider.GetUtcNow());
         }
 
         public bool TryGet(string userId, Guid responseId, out string? text)
@@ -30,20 +30,19 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
                     return true;
                 }
 
-                _cache.TryRemove(key, out _);
+                _cache.TryRemove(new KeyValuePair<(string, Guid), CachedEntry>(key, entry));
             }
 
             return false;
         }
 
-        private void CleanupExpired()
+        internal void PruneExpired(DateTimeOffset now)
         {
-            var now = _timeProvider.GetUtcNow();
             foreach (var kvp in _cache)
             {
                 if (now > kvp.Value.ExpiresAtUtc)
                 {
-                    _cache.TryRemove(kvp.Key, out _);
+                    _cache.TryRemove(kvp);
                 }
             }
         }

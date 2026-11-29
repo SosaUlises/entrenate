@@ -11,7 +11,7 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
         {
             Clear(clarification.UserId, clarification.SessionId);
             _clarifications[clarification.ClarificationId] = clarification;
-            CleanupExpired(DateTime.UtcNow, clarification.ClarificationId);
+            PruneExpired(DateTime.UtcNow, clarification.ClarificationId);
         }
 
         public PendingLiveCoachClarificationLookupResult FindActive(
@@ -66,12 +66,12 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
                 .FirstOrDefault();
         }
 
-        private void CleanupExpired(DateTime nowUtc, Guid exceptClarificationId)
+        internal void PruneExpired(DateTime nowUtc, Guid? exceptClarificationId = null)
         {
             foreach (var entry in _clarifications)
             {
                 if (entry.Key != exceptClarificationId && nowUtc > entry.Value.ExpiresAtUtc)
-                    _clarifications.TryRemove(entry.Key, out _);
+                    _clarifications.TryRemove(entry);
             }
         }
     }

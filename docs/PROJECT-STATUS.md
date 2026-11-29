@@ -28,6 +28,16 @@
 
 ## Current work
 
+- **Security Hardening — Security 1.3 · Privacy & Sensitive Data — CLOSED locally.**
+  Progress prompts omit the internal exercise ID. API diagnostics omit raw
+  exceptions and model-binding values. Reset pages prohibit referrers and
+  caching. Browser onboarding frequency and Live Coach voice preferences are
+  account-scoped, and expired Live Coach entries are swept periodically.
+  Release build, 824 backend tests, EF model check, frontend `check:screen`
+  and the directed secret scan passed. The next engineering milestone is
+  Technology Upgrade. Provider retention, hosting settings and the beta data
+  request procedure still need operational verification.
+  See the [internal privacy reference](security/privacy-and-data-handling.md).
 - **Security Hardening — Security 1.2 · AI Provider Protection — CLOSED.**
   Independent in-memory rate and concurrency limits protect conversation, STT
   and TTS. Conversation shares one budget across Coach modules and charges

@@ -26,7 +26,6 @@ namespace Entrenate.Application.Coach.Progress.Conversation
             var latest = analysis.LatestExposure;
 
             return new ProgressConversationContext(
-                analysis.ExerciseId,
                 analysis.ValidExposureCount,
                 analysis.DistinctSessionCount,
                 analysis.ComparableExposureCount,

@@ -133,14 +133,23 @@ async function parseResponsePayload(response: Response): Promise<unknown> {
     return undefined;
   }
 
-  return response.json();
+  try {
+    return await response.json();
+  } catch {
+    if (response.ok) {
+      throw new ApiClientError("La API devolvió una respuesta inválida.", {
+        code: "invalid_response",
+        status: response.status,
+      });
+    }
+    return undefined;
+  }
 }
 
 function createApiError(response: Response, payload: unknown): ApiClientError {
   const problemDetails = getProblemDetails(payload);
   const message =
     statusMessages[response.status] ??
-    problemDetails?.title ??
     "No se pudo completar la solicitud.";
 
   return new ApiClientError(message, {

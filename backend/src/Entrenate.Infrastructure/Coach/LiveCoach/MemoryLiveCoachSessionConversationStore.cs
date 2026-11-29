@@ -56,5 +56,14 @@ namespace Entrenate.Infrastructure.Coach.LiveCoach
 
         public void Clear(string userId, Guid sessionId)
             => _entries.TryRemove((userId, sessionId), out _);
+
+        internal void PruneExpired(DateTime nowUtc)
+        {
+            foreach (var entry in _entries)
+            {
+                if (nowUtc > entry.Value.ExpiresAtUtc)
+                    _entries.TryRemove(entry);
+            }
+        }
     }
 }

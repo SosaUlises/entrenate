@@ -217,7 +217,8 @@ namespace Entrenate.Infrastructure
             // Infrastructure Services
             services.AddScoped<ITokenService, TokenService>();
             services.AddScoped<IIdentityService, IdentityService>();
-            services.AddHttpClient<IEmailService, BrevoEmailService>();
+            services.AddHttpClient<IEmailService, BrevoEmailService>()
+                .RedactLoggedHeaders(_ => true);
             services.AddAiProviderProtection(configuration);
             services.AddHttpClient<
                 ICoachConversationProvider,
@@ -317,10 +318,15 @@ namespace Entrenate.Infrastructure
             services.AddScoped<IExerciseRepository, ExerciseRepository>();
             services.AddScoped<IRoutineRepository, RoutineRepository>();
             services.AddScoped<ITrainingSessionRepository, TrainingSessionRepository>();
-            services.AddSingleton<ILiveCoachResponseCache, MemoryLiveCoachResponseCache>();
-            services.AddSingleton<ILiveCoachPendingActionStore, MemoryLiveCoachPendingActionStore>();
-            services.AddSingleton<ILiveCoachClarificationStore, MemoryLiveCoachClarificationStore>();
-            services.AddSingleton<ILiveCoachSessionConversationStore, MemoryLiveCoachSessionConversationStore>();
+            services.AddSingleton<MemoryLiveCoachResponseCache>();
+            services.AddSingleton<ILiveCoachResponseCache>(services => services.GetRequiredService<MemoryLiveCoachResponseCache>());
+            services.AddSingleton<MemoryLiveCoachPendingActionStore>();
+            services.AddSingleton<ILiveCoachPendingActionStore>(services => services.GetRequiredService<MemoryLiveCoachPendingActionStore>());
+            services.AddSingleton<MemoryLiveCoachClarificationStore>();
+            services.AddSingleton<ILiveCoachClarificationStore>(services => services.GetRequiredService<MemoryLiveCoachClarificationStore>());
+            services.AddSingleton<MemoryLiveCoachSessionConversationStore>();
+            services.AddSingleton<ILiveCoachSessionConversationStore>(services => services.GetRequiredService<MemoryLiveCoachSessionConversationStore>());
+            services.AddHostedService<LiveCoachExpiredEntryCleanup>();
 
 
 
