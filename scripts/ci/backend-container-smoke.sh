@@ -55,6 +55,9 @@ wait_for_health() {
   fail "GET /health did not return 200 Healthy within ${attempts}s (last status: ${code:-none})."
 }
 
+# Note: Expected migration (14), table (26), and catalog counts (37 exercises,
+# 24 equipment, 45 links, 28 secondary muscles) reflect the current schema and
+# DatabaseSeeder catalog and must be updated when migrations or seed data evolve.
 assert_catalog_and_migrations() {
   local phase="$1"
   local migrations ejercicios equipamientos ej_eq sec_musc

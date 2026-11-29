@@ -455,10 +455,12 @@ como base reutilizable antes de Production Readiness.
   `ASPNETCORE_ENVIRONMENT=Production` sin credenciales reales ni acceso a
   servicios productivos.
 - **Requisitos:** runner Linux hospedado por GitHub (`ubuntu-latest`) con
-  Docker, `openssl`, `curl` y `jq`. El workflow instala el SDK fijado en
-  `global.json` (`10.0.404`) y restaura `dotnet-ef` (`10.0.15`) desde
-  `.config/dotnet-tools.json`. Opera con permiso mínimo `contents: read` y no
-  requiere secretos del repositorio.
+  Docker, `openssl`, `curl` y `jq`. El workflow fija las acciones oficiales a
+  commits SHA verificados con soporte nativo para Node.js 24
+  (`actions/checkout` `v7.0.1` y `actions/setup-dotnet` `v6.0.0`), instala el
+  SDK fijado en `global.json` (`10.0.404`) y restaura `dotnet-ef` (`10.0.15`)
+  desde `.config/dotnet-tools.json`. Opera con permiso mínimo `contents: read`
+  y no requiere secretos del repositorio.
 - **Triggers y ejecución:**
   - Automático en `push` y `pull_request` cuando cambian `backend/**`,
     `global.json`, `.config/dotnet-tools.json`, `scripts/ci/**` o el propio
@@ -502,6 +504,34 @@ como base reutilizable antes de Production Readiness.
   7. Auditoría segura de logs del contenedor (sin secretos filtrados ni
      excepciones no controladas) y limpieza garantizada (`if: always()`) de
      contenedores, red, volumen, imagen temporal y archivos efímeros.
+- **Mantenimiento de conteos:** las aserciones de 14 migraciones, 26 tablas,
+  37 ejercicios, 24 equipamientos, 45 relaciones ejercicio-equipamiento y 28
+  relaciones musculares secundarias reflejan el estado actual del esquema y
+  del catálogo; deberán actualizarse cuando evolucionen las migraciones o el
+  `DatabaseSeeder`.
+- **Evidencia real aprobada (entorno aislado de GitHub Actions, no Render ni
+  Neon de producción):**
+  - Workflow: `Backend Container Validation #1` —
+    [Run 46300967868](https://github.com/SosaUlises/entrenate/actions/runs/46300967868)
+    / [Job 141465546243](https://github.com/SosaUlises/entrenate/actions/runs/46300967868/job/141465546243).
+  - Commit validado: `06aec25` (`SUCCESS`, duración `1m 31s`).
+  - Versiones efectivas: SDK `10.0.404`, `dotnet-ef` `10.0.15`, runtime
+    `Microsoft.AspNetCore.App 10.0.15` (0 SDKs en la imagen final) y
+    `PostgreSQL 18.1`.
+  - Imagen Linux: `97.8 MiB` (`102530563 bytes`), `Ubuntu 24.04.5 LTS`,
+    `linux/amd64`, usuario no privilegiado `app` (`uid=1654`).
+  - TLS y migraciones: `hostssl` verificado (TCP sin TLS rechazado), sesión
+    activa de la API sobre `TLSv1.3 (TLS_AES_256_GCM_SHA384)`, `14`
+    migraciones aplicadas, `0` pendientes y `26` tablas.
+  - Smoke test y reinicio: `200 Healthy` en `PORT=18080`, Swagger
+    deshabilitado (`HTTP 404`), CORS verificado, `Register`/`Login` (`200`),
+    `POST /api/training-profile` (`201`) + `GET /api/training-profile/me`
+    (`200`), reinicio limpio con preservación de identidad y perfil,
+    idempotencia del `DatabaseSeeder` (37/24/45/28 sin cambios), cero secretos
+    filtrados, cero excepciones no controladas y limpieza completa.
+  - La actualización posterior del workflow a acciones fijadas por SHA con
+    Node.js 24 (`v7.0.1` / `v6.0.0`) queda pendiente de su nueva ejecución
+    remota tras el push.
 - **Interpretación de resultados:** al finalizar, el workflow publica una tabla
   en **GitHub Actions Step Summary** con evidencia no sensible de cada etapa.
   Cualquier comprobación obligatoria incumplida hace fallar el job de forma

@@ -28,32 +28,63 @@
 
 ## Current work
 
-- **Technology Upgrade — Technology 2.2 · Persistence & Docker Compatibility — PostgreSQL validated; Docker validation workflow prepared; GitHub Actions execution pending.**
+- **Technology Upgrade — Technology 2.3 · Final Validation & Closure — local validation passed; updated GitHub Actions workflow execution pending.**
+  - **GitHub Actions runtime fix.** Replaced deprecated Node.js 20 action
+    tags in `.github/workflows/backend-container-validation.yml` with verified
+    Node.js 24 commit SHAs (`actions/checkout` `v7.0.1` and
+    `actions/setup-dotnet` `v6.0.0`) while preserving `global-json-file`,
+    minimal `contents: read` permissions, triggers, isolation and cleanup.
+    The updated workflow requires a new remote GitHub Actions execution after
+    push before declaring Technology Upgrade fully closed.
+  - **Integral local validation.** Backend Release build (0 errors, 0
+    warnings), all 824 backend tests (778 Application + 46 Infrastructure,
+    preserving all Security Hardening guarantees), Release publish, EF Core
+    pending-model check (0 changes) and transitive NuGet audit (0
+    vulnerabilities) passed on .NET SDK `10.0.404` / `dotnet-ef` `10.0.15`.
+    Frontend `npm ci`, `check:full`, `npm ls`, `npm audit` (0 findings) and
+    `npm audit --omit=dev` (0 findings) passed on Node.js `24.14.1` (ESLint 9
+    deprecation remains documented for plugin peer compatibility). Directed
+    secret scanning across all commits on `chore/technology-upgrade` and the
+    working diff reported 0 new findings (separate from the previously
+    documented historical GitGuardian incident).
+  - **Pending for Production Readiness (not started; Entrenate is not yet
+    ready for production or beta).** Verify Node.js 24 configuration in
+    Vercel; verify Render service configuration; audit Neon migration state;
+    provision isolated staging; establish general CI/CD; implement PostgreSQL
+    and schema readiness checks; define release gates; verify backups and
+    restoration; document and test rollback; configure observability;
+    configure trusted reverse proxies in Render; configure the Vercel–Render
+    shared IP-signing secret; verify effective client IP resolution; calibrate
+    Auth and AI rate/concurrency limits; verify provider privacy and retention
+    policies (Groq, ElevenLabs, Brevo); operationalize user data export and
+    deletion procedures; run E2E validation against real services; complete
+    pending mobile validation.
+- **Technology Upgrade — Technology 2.2 · Persistence & Docker Compatibility — VALIDATED (isolated PostgreSQL 18.1 local + Linux Docker on GitHub Actions, commit `06aec25`).**
   PostgreSQL 18.1 persistence passed on two isolated local databases. EF Core
   10 applied all 14 migrations to an empty database. EF Core 9 applied the
   same history to the database used for the forward-compatibility trial.
-  - **Evidence.** Both databases had 26 tables, 67 indexes and 29 foreign
-    keys. Their schema dumps matched, EF Core 10 reported no pending model
-    changes or migrations, and the idempotent script ran against both.
-    On restart, the seeder preserved 37 exercises, 24 equipment items,
-    45 exercise-equipment links and 28 secondary muscle links.
-  - **Regression coverage.** The .NET 10 API read EF 9 data and wrote new
-    data without changing existing rows. The PostgreSQL trial covered
-    Training history, set snapshots, nullable RIR, skips and reactivation,
-    Live Coach adaptation audit, user isolation and idempotent confirmations
-    in Adaptive Training and Routine Planner. Release build, publish and
-    all 824 backend tests passed. The transitively scoped NuGet audit
-    reported zero vulnerable packages.
-  - **Docker validation workflow (Technology 2.2b).** Because Docker is
-    unavailable locally, an isolated Linux validation workflow
-    (`.github/workflows/backend-container-validation.yml`) and helper scripts
-    (`scripts/ci/postgres-tls-init.sh`, `scripts/ci/backend-container-smoke.sh`)
-    were prepared to build `backend/Dockerfile`, apply the 14 EF Core
-    migrations explicitly against isolated PostgreSQL 18.1 over TLS, and run
-    a Production runtime smoke test with restart persistence and seeder
-    idempotency checks. See the [GitHub Actions container validation procedure](../backend/DEPLOYMENT.md#validación-automatizada-del-contenedor-en-github-actions).
-  - **Remaining.** Commit and push `chore/technology-upgrade` and verify a
-    passing GitHub Actions execution before closing Technology 2.2.
+  - **Persistence evidence (Technology 2.2a).** Both databases had 26 tables,
+    67 indexes and 29 foreign keys. Their schema dumps matched, EF Core 10
+    reported no pending model changes or migrations, and the idempotent script
+    ran against both. On restart, the seeder preserved 37 exercises, 24
+    equipment items, 45 exercise-equipment links and 28 secondary muscle
+    links. The .NET 10 API read EF 9 data and wrote new data without changing
+    existing rows across Training history, set snapshots, nullable RIR, skips
+    and reactivation, Live Coach adaptation audit, user isolation and
+    idempotent confirmations in Adaptive Training and Routine Planner.
+  - **Docker runtime evidence (Technology 2.2b).** Executed in an isolated
+    GitHub Actions Linux runner (`Backend Container Validation #1`, run
+    `46300967868`, job `141465546243`, commit `06aec25`, `SUCCESS` in `1m 31s`;
+    not Render or production Neon). Built `backend/Dockerfile` (`97.8 MiB`,
+    `Ubuntu 24.04.5 LTS`, `linux/amd64`, `Microsoft.AspNetCore.App 10.0.15`,
+    0 SDKs, non-privileged user `app` `uid=1654`), enforced `hostssl` on
+    PostgreSQL `18.1` (`TLSv1.3` / `TLS_AES_256_GCM_SHA384`), applied 14 EF
+    Core migrations explicitly (0 pending, 26 tables), verified `200 Healthy`
+    on `PORT=18080`, Swagger disabled (`404`), Production CORS, synthetic
+    register/login, training-profile write/read, clean container restart with
+    data persistence, seeder idempotency (37/24/45/28), zero leaked secrets,
+    zero unhandled exceptions and full resource cleanup. See the
+    [GitHub Actions container validation procedure](../backend/DEPLOYMENT.md#validación-automatizada-del-contenedor-en-github-actions).
 - **Technology Upgrade — Technology 2.1 · .NET 10 LTS — CLOSED locally.**
   All six backend projects target `net10.0`. The repository pins SDK
   10.0.404 and `dotnet-ef` 10.0.15. The Dockerfile uses ASP.NET Core Runtime
