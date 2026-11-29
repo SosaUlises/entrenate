@@ -28,37 +28,40 @@
 
 ## Current work
 
-- **Technology Upgrade — Technology 2.3 · Final Validation & Closure — local validation passed; updated GitHub Actions workflow execution pending.**
-  - **GitHub Actions runtime fix.** Replaced deprecated Node.js 20 action
-    tags in `.github/workflows/backend-container-validation.yml` with verified
-    Node.js 24 commit SHAs (`actions/checkout` `v7.0.1` and
-    `actions/setup-dotnet` `v6.0.0`) while preserving `global-json-file`,
-    minimal `contents: read` permissions, triggers, isolation and cleanup.
-    The updated workflow requires a new remote GitHub Actions execution after
-    push before declaring Technology Upgrade fully closed.
-  - **Integral local validation.** Backend Release build (0 errors, 0
-    warnings), all 824 backend tests (778 Application + 46 Infrastructure,
-    preserving all Security Hardening guarantees), Release publish, EF Core
-    pending-model check (0 changes) and transitive NuGet audit (0
-    vulnerabilities) passed on .NET SDK `10.0.404` / `dotnet-ef` `10.0.15`.
-    Frontend `npm ci`, `check:full`, `npm ls`, `npm audit` (0 findings) and
-    `npm audit --omit=dev` (0 findings) passed on Node.js `24.14.1` (ESLint 9
-    deprecation remains documented for plugin peer compatibility). Directed
-    secret scanning across all commits on `chore/technology-upgrade` and the
-    working diff reported 0 new findings (separate from the previously
-    documented historical GitGuardian incident).
-  - **Pending for Production Readiness (not started; Entrenate is not yet
-    ready for production or beta).** Verify Node.js 24 configuration in
-    Vercel; verify Render service configuration; audit Neon migration state;
-    provision isolated staging; establish general CI/CD; implement PostgreSQL
-    and schema readiness checks; define release gates; verify backups and
-    restoration; document and test rollback; configure observability;
-    configure trusted reverse proxies in Render; configure the Vercel–Render
-    shared IP-signing secret; verify effective client IP resolution; calibrate
-    Auth and AI rate/concurrency limits; verify provider privacy and retention
-    policies (Groq, ElevenLabs, Brevo); operationalize user data export and
-    deletion procedures; run E2E validation against real services; complete
-    pending mobile validation.
+- **Next milestone: Production Readiness — PENDING (not started; Entrenate is not yet ready for production or beta).**
+  - **Pending operational items.** Verify Node.js 24 configuration in Vercel;
+    verify Render service configuration; audit Neon migration state; provision
+    isolated staging; establish general CI/CD; implement PostgreSQL and schema
+    readiness checks; define release gates; verify backups and restoration;
+    document and test rollback; configure observability; configure trusted
+    reverse proxies in Render; configure the Vercel–Render shared IP-signing
+    secret; verify effective client IP resolution; calibrate Auth and AI
+    rate/concurrency limits; verify provider privacy and retention policies
+    (Groq, ElevenLabs, Brevo); operationalize user data export and deletion
+    procedures; run E2E validation against real services; complete pending
+    mobile validation.
+- **Technology Upgrade — CLOSED (Technology 2.0, 2.1, 2.2 and 2.3 validated).**
+  - **Technology 2.3 · Final Validation & Closure — CLOSED.**
+    - **GitHub Actions Node.js 24 verification.** Replaced deprecated Node.js
+      20 action tags in `.github/workflows/backend-container-validation.yml`
+      with verified Node.js 24 commit SHAs (`actions/checkout` `v7.0.1` and
+      `actions/setup-dotnet` `v6.0.0`). Verified remotely on GitHub Actions
+      (`Backend Container Validation #2`, run `46304863123`, job
+      `141477780693`, commit `1dbfa82`, `SUCCESS` in `1m 28s`, all steps
+      passed, `0` annotations — Node.js 20 deprecation warning eliminated;
+      isolated Linux runner, not Render or production Neon).
+    - **Integral local validation.** Backend Release build (0 errors, 0
+      warnings), all 824 backend tests (778 Application + 46 Infrastructure,
+      preserving all Security Hardening guarantees), Release publish, EF Core
+      pending-model check (0 changes) and transitive NuGet audit (0
+      vulnerabilities) passed on .NET SDK `10.0.404` / `dotnet-ef` `10.0.15`.
+      Frontend `npm ci`, `check:full` (33/33 routes compiled), `npm ls`,
+      `npm audit` (0 findings) and `npm audit --omit=dev` (0 findings) passed
+      on Node.js `24.14.1` (ESLint 9 deprecation remains documented for plugin
+      peer compatibility). Directed secret scanning across all commits on
+      `chore/technology-upgrade` and the working diff reported 0 new findings
+      (separate from the previously documented historical GitGuardian
+      incident).
 - **Technology Upgrade — Technology 2.2 · Persistence & Docker Compatibility — VALIDATED (isolated PostgreSQL 18.1 local + Linux Docker on GitHub Actions, commit `06aec25`).**
   PostgreSQL 18.1 persistence passed on two isolated local databases. EF Core
   10 applied all 14 migrations to an empty database. EF Core 9 applied the

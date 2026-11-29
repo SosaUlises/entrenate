@@ -529,9 +529,15 @@ como base reutilizable antes de Production Readiness.
     (`200`), reinicio limpio con preservación de identidad y perfil,
     idempotencia del `DatabaseSeeder` (37/24/45/28 sin cambios), cero secretos
     filtrados, cero excepciones no controladas y limpieza completa.
-  - La actualización posterior del workflow a acciones fijadas por SHA con
-    Node.js 24 (`v7.0.1` / `v6.0.0`) queda pendiente de su nueva ejecución
-    remota tras el push.
+  - **Validación definitiva con acciones Node.js 24 fijadas por SHA:**
+    - Workflow: `Backend Container Validation #2` —
+      [Run 46304863123](https://github.com/SosaUlises/entrenate/actions/runs/46304863123)
+      / [Job 141477780693](https://github.com/SosaUlises/entrenate/actions/runs/46304863123/job/141477780693).
+    - Commit validado: `1dbfa82` (`SUCCESS`, duración `1m 28s`).
+    - Resultado: todos los pasos aprobados (build e inspección de imagen,
+      PostgreSQL 18.1 con TLS, 14 migraciones explícitas, smoke test en
+      `Production` con reinicio y limpieza de recursos) y `0` anotaciones de
+      advertencia (advertencia `Node.js 20 is deprecated` eliminada).
 - **Interpretación de resultados:** al finalizar, el workflow publica una tabla
   en **GitHub Actions Step Summary** con evidencia no sensible de cada etapa.
   Cualquier comprobación obligatoria incumplida hace fallar el job de forma
