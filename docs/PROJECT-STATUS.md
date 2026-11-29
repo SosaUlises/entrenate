@@ -28,7 +28,7 @@
 
 ## Current work
 
-- **Technology Upgrade — Technology 2.2 · Persistence & Docker Compatibility — pending Docker validation.**
+- **Technology Upgrade — Technology 2.2 · Persistence & Docker Compatibility — PostgreSQL validated; Docker validation workflow prepared; GitHub Actions execution pending.**
   PostgreSQL 18.1 persistence passed on two isolated local databases. EF Core
   10 applied all 14 migrations to an empty database. EF Core 9 applied the
   same history to the database used for the forward-compatibility trial.
@@ -44,9 +44,16 @@
     in Adaptive Training and Routine Planner. Release build, publish and
     all 824 backend tests passed. The transitively scoped NuGet audit
     reported zero vulnerable packages.
-  - **Remaining.** Docker is unavailable locally. Build and run the Linux
-    image against isolated PostgreSQL over TLS in Production mode before
-    closing this milestone. See the [local validation procedure](../backend/DEPLOYMENT.md#ensayo-local-de-postgresql-y-docker).
+  - **Docker validation workflow (Technology 2.2b).** Because Docker is
+    unavailable locally, an isolated Linux validation workflow
+    (`.github/workflows/backend-container-validation.yml`) and helper scripts
+    (`scripts/ci/postgres-tls-init.sh`, `scripts/ci/backend-container-smoke.sh`)
+    were prepared to build `backend/Dockerfile`, apply the 14 EF Core
+    migrations explicitly against isolated PostgreSQL 18.1 over TLS, and run
+    a Production runtime smoke test with restart persistence and seeder
+    idempotency checks. See the [GitHub Actions container validation procedure](../backend/DEPLOYMENT.md#validación-automatizada-del-contenedor-en-github-actions).
+  - **Remaining.** Commit and push `chore/technology-upgrade` and verify a
+    passing GitHub Actions execution before closing Technology 2.2.
 - **Technology Upgrade — Technology 2.1 · .NET 10 LTS — CLOSED locally.**
   All six backend projects target `net10.0`. The repository pins SDK
   10.0.404 and `dotnet-ef` 10.0.15. The Dockerfile uses ASP.NET Core Runtime

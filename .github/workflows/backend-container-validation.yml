@@ -1,0 +1,373 @@
+name: Backend Container Validation
+
+on:
+  push:
+    paths:
+      - 'backend/**'
+      - 'global.json'
+      - '.config/dotnet-tools.json'
+      - 'scripts/ci/**'
+      - '.github/workflows/backend-container-validation.yml'
+  pull_request:
+    paths:
+      - 'backend/**'
+      - 'global.json'
+      - '.config/dotnet-tools.json'
+      - 'scripts/ci/**'
+      - '.github/workflows/backend-container-validation.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-container-validation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate-linux-container:
+    name: Build and smoke-test Linux container
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    env:
+      IMAGE_TAG: entrenate-api:technology-2.2b
+      DOCKER_NETWORK: entrenate-ci-net
+      PG_VOLUME: entrenate-ci-pgdata
+      PG_CONTAINER: postgres-ci
+      PG_IMAGE: postgres:18.1
+      PG_HOST_PORT: '15432'
+      API_CONTAINER: entrenate-api-ci
+      API_PORT: '18080'
+      ALLOWED_ORIGIN: https://entrenate-web-ci.invalid
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET SDK from global.json
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Verify SDK and restore dotnet-ef
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          echo "WORK_DIR=${WORK_DIR}" >> "${GITHUB_ENV}"
+          echo "EVIDENCE_FILE=${WORK_DIR}/evidence.env" >> "${GITHUB_ENV}"
+          echo "MASKED_SECRETS_FILE=${WORK_DIR}/masked-secrets.txt" >> "${GITHUB_ENV}"
+          touch "${WORK_DIR}/evidence.env" "${WORK_DIR}/masked-secrets.txt"
+          chmod 600 "${WORK_DIR}/masked-secrets.txt"
+
+          SDK_VERSION="$(dotnet --version)"
+          dotnet tool restore
+          EF_VERSION="$(dotnet tool run dotnet-ef --version | tail -n 1)"
+
+          echo "Effective .NET SDK: ${SDK_VERSION}"
+          echo "Effective dotnet-ef: ${EF_VERSION}"
+          printf 'RUNNER_DOTNET_SDK=%s\n' "${SDK_VERSION}" >> "${WORK_DIR}/evidence.env"
+          printf 'RUNNER_DOTNET_EF=%s\n' "${EF_VERSION}" >> "${WORK_DIR}/evidence.env"
+
+      - name: Build and inspect Docker image
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker build \
+            -f backend/Dockerfile \
+            -t "${IMAGE_TAG}" \
+            .
+
+          IMAGE_SIZE_BYTES="$(docker image inspect "${IMAGE_TAG}" --format '{{.Size}}')"
+          IMAGE_SIZE_MB="$(awk "BEGIN { printf \"%.1f MiB\", ${IMAGE_SIZE_BYTES}/1048576 }")"
+          IMAGE_OS="$(docker image inspect "${IMAGE_TAG}" --format '{{.Os}}')"
+          IMAGE_ARCH="$(docker image inspect "${IMAGE_TAG}" --format '{{.Architecture}}')"
+          IMAGE_USER="$(docker image inspect "${IMAGE_TAG}" --format '{{.Config.User}}')"
+          IMAGE_ENTRYPOINT="$(docker image inspect "${IMAGE_TAG}" --format '{{json .Config.Entrypoint}}')"
+
+          [[ "${IMAGE_OS}" == "linux" ]] || { echo "::error::Expected Linux image, got ${IMAGE_OS}."; exit 1; }
+          [[ "${IMAGE_USER}" == "app" ]] || { echo "::error::Expected USER app in Dockerfile, got '${IMAGE_USER}'."; exit 1; }
+          [[ "${IMAGE_ENTRYPOINT}" == *'Entrenate.Api.dll'* && "${IMAGE_ENTRYPOINT}" == *'PORT:-8080'* ]] || {
+            echo "::error::Unexpected ENTRYPOINT: ${IMAGE_ENTRYPOINT}"
+            exit 1
+          }
+
+          # Verify image metadata contains no secrets or sensitive env vars
+          IMAGE_ENV_DUMP="$(docker image inspect "${IMAGE_TAG}" --format '{{range .Config.Env}}{{println .}}{{end}}')"
+          if echo "${IMAGE_ENV_DUMP}" | grep -Eiq 'ConnectionStrings|Jwt__Key|ApiKey|Password|Secret'; then
+            echo "::error::Sensitive configuration key found in Docker image environment."
+            exit 1
+          fi
+
+          # Inspect runtime container filesystem and .NET runtime without starting API
+          OS_PRETTY="$(docker run --rm --entrypoint sh "${IMAGE_TAG}" -c '. /etc/os-release && printf "%s" "${PRETTY_NAME}"')"
+          RUNTIMES="$(docker run --rm --entrypoint sh "${IMAGE_TAG}" -c 'dotnet --list-runtimes')"
+          SDKS="$(docker run --rm --entrypoint sh "${IMAGE_TAG}" -c 'dotnet --list-sdks')"
+          UID_CHECK="$(docker run --rm --entrypoint sh "${IMAGE_TAG}" -c 'id -u')"
+
+          [[ "${UID_CHECK}" != "0" ]] || { echo "::error::Image runs as root."; exit 1; }
+          [[ -z "${SDKS}" ]] || { echo "::error::SDK must not be present in final runtime image."; exit 1; }
+          echo "${RUNTIMES}" | grep -Fq 'Microsoft.AspNetCore.App 10.0.' || {
+            echo "::error::Expected ASP.NET Core 10.0 runtime in final image."
+            exit 1
+          }
+
+          docker run --rm --entrypoint sh "${IMAGE_TAG}" -c 'test -f /app/Entrenate.Api.dll && test -s /etc/ssl/certs/ca-certificates.crt'
+
+          ASPNET_RUNTIME="$(echo "${RUNTIMES}" | grep 'Microsoft.AspNetCore.App' | head -n 1)"
+          echo "Image built and inspected: size=${IMAGE_SIZE_MB}, os=${OS_PRETTY}, arch=${IMAGE_ARCH}, runtime=${ASPNET_RUNTIME}."
+
+          {
+            printf 'IMAGE_BUILD=Passed (%s)\n' "${IMAGE_TAG}"
+            printf 'IMAGE_SIZE=%s (%s bytes)\n' "${IMAGE_SIZE_MB}" "${IMAGE_SIZE_BYTES}"
+            printf 'IMAGE_OS=%s\n' "${OS_PRETTY}"
+            printf 'IMAGE_ARCH=%s/%s\n' "${IMAGE_OS}" "${IMAGE_ARCH}"
+            printf 'IMAGE_RUNTIME=%s\n' "${ASPNET_RUNTIME}"
+            printf 'IMAGE_SDK_ABSENT=Verified (0 SDKs)\n'
+            printf 'IMAGE_ENTRYPOINT=%s\n' "${IMAGE_ENTRYPOINT}"
+          } >> "${EVIDENCE_FILE}"
+
+      - name: Start isolated PostgreSQL 18.1 with TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          CERTS_DIR="${WORK_DIR}/certs"
+          mkdir -p "${CERTS_DIR}"
+          chmod 755 "${CERTS_DIR}"
+
+          # Generate ephemeral CA and server certificate with SANs for both container and host
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
+            -keyout "${CERTS_DIR}/ca.key" \
+            -out "${CERTS_DIR}/ca.crt" \
+            -subj "/CN=Entrenate-CI-Ephemeral-CA" \
+            2>/dev/null
+
+          cat <<'EOF' > "${CERTS_DIR}/server-ext.cnf"
+          basicConstraints=CA:FALSE
+          keyUsage=digitalSignature,keyEncipherment
+          extendedKeyUsage=serverAuth
+          subjectAltName=DNS:postgres-ci,DNS:localhost,IP:127.0.0.1
+          EOF
+
+          openssl req -newkey rsa:2048 -nodes \
+            -keyout "${CERTS_DIR}/server.key" \
+            -out "${CERTS_DIR}/server.csr" \
+            -subj "/CN=postgres-ci" \
+            2>/dev/null
+
+          openssl x509 -req -days 1 \
+            -in "${CERTS_DIR}/server.csr" \
+            -CA "${CERTS_DIR}/ca.crt" \
+            -CAkey "${CERTS_DIR}/ca.key" \
+            -CAcreateserial \
+            -out "${CERTS_DIR}/server.crt" \
+            -extfile "${CERTS_DIR}/server-ext.cnf" \
+            2>/dev/null
+
+          # Readable inside isolated temp dir so postgres user can copy into PGDATA with chmod 600
+          chmod 644 "${CERTS_DIR}/ca.crt" "${CERTS_DIR}/server.crt" "${CERTS_DIR}/server.key"
+          chmod 600 "${CERTS_DIR}/ca.key"
+
+          cp scripts/ci/postgres-tls-init.sh "${WORK_DIR}/01-setup-tls.sh"
+          chmod 755 "${WORK_DIR}/01-setup-tls.sh"
+
+          PG_USER="ci_entrenate_$(openssl rand -hex 4)"
+          PG_DB="entrenate_ci_$(openssl rand -hex 4)"
+          PG_PASSWORD="$(openssl rand -hex 24)"
+          echo "::add-mask::${PG_PASSWORD}"
+          printf '%s\n' "${PG_PASSWORD}" >> "${MASKED_SECRETS_FILE}"
+
+          {
+            echo "PG_USER=${PG_USER}"
+            echo "PG_DB=${PG_DB}"
+            echo "PG_PASSWORD=${PG_PASSWORD}"
+            echo "CERTS_DIR=${CERTS_DIR}"
+          } >> "${GITHUB_ENV}"
+
+          docker network create "${DOCKER_NETWORK}" >/dev/null
+          docker volume create "${PG_VOLUME}" >/dev/null
+
+          docker run -d \
+            --name "${PG_CONTAINER}" \
+            --network "${DOCKER_NETWORK}" \
+            --network-alias "${PG_CONTAINER}" \
+            -p "127.0.0.1:${PG_HOST_PORT}:5432" \
+            -e "POSTGRES_USER=${PG_USER}" \
+            -e "POSTGRES_PASSWORD=${PG_PASSWORD}" \
+            -e "POSTGRES_DB=${PG_DB}" \
+            -v "${PG_VOLUME}:/var/lib/postgresql" \
+            -v "${CERTS_DIR}:/ci-certs:ro" \
+            -v "${WORK_DIR}/01-setup-tls.sh:/docker-entrypoint-initdb.d/01-setup-tls.sh:ro" \
+            "${PG_IMAGE}" >/dev/null
+
+          # Wait for PostgreSQL readiness over local socket
+          READY=0
+          for _ in $(seq 1 30); do
+            if docker exec "${PG_CONTAINER}" pg_isready -U "${PG_USER}" -d "${PG_DB}" >/dev/null 2>&1; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          [[ "${READY}" == "1" ]] || { echo "::error::PostgreSQL container did not become ready."; exit 1; }
+
+          # Restrict host copy of server private key after initdb copied it into PGDATA
+          chmod 600 "${CERTS_DIR}/server.key"
+
+          PG_VERSION="$(docker exec "${PG_CONTAINER}" psql -U "${PG_USER}" -d "${PG_DB}" -tAc 'SHOW server_version;')"
+          PG_SSL="$(docker exec "${PG_CONTAINER}" psql -U "${PG_USER}" -d "${PG_DB}" -tAc 'SHOW ssl;')"
+          [[ "${PG_SSL}" == "on" ]] || { echo "::error::PostgreSQL TLS is not enabled (ssl=${PG_SSL})."; exit 1; }
+
+          # Verify non-TLS TCP connection is rejected by pg_hba.conf (hostssl)
+          if docker exec -e "PGPASSWORD=${PG_PASSWORD}" -e "PGSSLMODE=disable" "${PG_CONTAINER}" \
+            psql -h 127.0.0.1 -p 5432 -U "${PG_USER}" -d "${PG_DB}" -c 'SELECT 1;' >/dev/null 2>&1; then
+            echo "::error::Non-TLS TCP connection to PostgreSQL was unexpectedly accepted."
+            exit 1
+          fi
+
+          echo "Isolated PostgreSQL ${PG_VERSION} ready with TLS enforced (hostssl)."
+          printf 'PG_VERSION=%s\n' "${PG_VERSION}" >> "${EVIDENCE_FILE}"
+          printf 'PG_HOSTSSL=Verified (non-TLS TCP rejected)\n' >> "${EVIDENCE_FILE}"
+
+      - name: Apply EF Core migrations explicitly over TLS
+        shell: bash
+        run: |
+          set -euo pipefail
+          JWT_KEY="$(openssl rand -base64 48 | tr -d '\n')"
+          EMAIL_API_KEY="ci-synthetic-email-$(openssl rand -hex 12)"
+          GROQ_API_KEY="ci-synthetic-groq-$(openssl rand -hex 12)"
+
+          echo "::add-mask::${JWT_KEY}"
+          echo "::add-mask::${EMAIL_API_KEY}"
+          echo "::add-mask::${GROQ_API_KEY}"
+          printf '%s\n%s\n%s\n' "${JWT_KEY}" "${EMAIL_API_KEY}" "${GROQ_API_KEY}" >> "${MASKED_SECRETS_FILE}"
+
+          {
+            echo "JWT_KEY=${JWT_KEY}"
+            echo "EMAIL_API_KEY=${EMAIL_API_KEY}"
+            echo "GROQ_API_KEY=${GROQ_API_KEY}"
+          } >> "${GITHUB_ENV}"
+
+          MIGRATION_CONN="Host=localhost;Port=${PG_HOST_PORT};Database=${PG_DB};Username=${PG_USER};Password=${PG_PASSWORD};SSL Mode=VerifyFull;Root Certificate=${CERTS_DIR}/ca.crt;Pooling=false"
+          echo "::add-mask::${MIGRATION_CONN}"
+
+          export ASPNETCORE_ENVIRONMENT="Production"
+          export ConnectionStrings__PostgreConnectionString="${MIGRATION_CONN}"
+          export Jwt__Key="${JWT_KEY}"
+          export Jwt__Issuer="https://entrenate-api-ci.invalid"
+          export Jwt__Audience="${ALLOWED_ORIGIN}"
+          export Frontend__BaseUrl="${ALLOWED_ORIGIN}"
+          export Cors__AllowedOrigins__0="${ALLOWED_ORIGIN}"
+          export AllowedHosts="localhost;127.0.0.1;${API_CONTAINER}"
+          export Email__ApiKey="${EMAIL_API_KEY}"
+          export Groq__ApiKey="${GROQ_API_KEY}"
+
+          dotnet build backend/src/Entrenate.Api/Entrenate.Api.csproj --configuration Release
+
+          EF_ARGS=(
+            --project backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj
+            --startup-project backend/src/Entrenate.Api/Entrenate.Api.csproj
+            --configuration Release
+            --no-build
+          )
+
+          dotnet tool run dotnet-ef migrations has-pending-model-changes "${EF_ARGS[@]}"
+          dotnet tool run dotnet-ef database update "${EF_ARGS[@]}"
+
+          MIGRATIONS_LIST="$(dotnet tool run dotnet-ef migrations list "${EF_ARGS[@]}")"
+          if echo "${MIGRATIONS_LIST}" | grep -Fq '(Pending)'; then
+            echo "::error::Pending migrations remain after explicit database update."
+            exit 1
+          fi
+
+          APPLIED_COUNT="$(docker exec "${PG_CONTAINER}" psql -U "${PG_USER}" -d "${PG_DB}" -tAc 'SELECT COUNT(*) FROM "__EFMigrationsHistory";' | tr -d '[:space:]')"
+          TABLE_COUNT="$(docker exec "${PG_CONTAINER}" psql -U "${PG_USER}" -d "${PG_DB}" -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';" | tr -d '[:space:]')"
+
+          [[ "${APPLIED_COUNT}" == "14" ]] || { echo "::error::Expected 14 migrations in __EFMigrationsHistory, found ${APPLIED_COUNT}."; exit 1; }
+          [[ "${TABLE_COUNT}" == "26" ]] || { echo "::error::Expected 26 public tables, found ${TABLE_COUNT}."; exit 1; }
+
+          echo "Explicit EF Core migrations applied over TLS: ${APPLIED_COUNT} migrations, ${TABLE_COUNT} tables, 0 pending."
+          printf 'EF_MIGRATIONS=%s applied, 0 pending, %s tables\n' "${APPLIED_COUNT}" "${TABLE_COUNT}" >> "${EVIDENCE_FILE}"
+
+      - name: Start API container in Production mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          API_CONN="Host=${PG_CONTAINER};Port=5432;Database=${PG_DB};Username=${PG_USER};Password=${PG_PASSWORD};SSL Mode=VerifyFull;Root Certificate=/etc/entrenate-certs/ca.crt;Application Name=entrenate-api-ci"
+          echo "::add-mask::${API_CONN}"
+
+          ENV_FILE="${WORK_DIR}/api.env"
+          umask 077
+          cat <<EOF > "${ENV_FILE}"
+          ASPNETCORE_ENVIRONMENT=Production
+          PORT=${API_PORT}
+          ConnectionStrings__PostgreConnectionString=${API_CONN}
+          Jwt__Key=${JWT_KEY}
+          Jwt__Issuer=https://entrenate-api-ci.invalid
+          Jwt__Audience=${ALLOWED_ORIGIN}
+          Frontend__BaseUrl=${ALLOWED_ORIGIN}
+          Cors__AllowedOrigins__0=${ALLOWED_ORIGIN}
+          AllowedHosts=localhost;127.0.0.1;${API_CONTAINER}
+          Email__ApiKey=${EMAIL_API_KEY}
+          Groq__ApiKey=${GROQ_API_KEY}
+          EOF
+
+          docker run -d \
+            --name "${API_CONTAINER}" \
+            --network "${DOCKER_NETWORK}" \
+            -p "127.0.0.1:${API_PORT}:${API_PORT}" \
+            --env-file "${ENV_FILE}" \
+            -v "${CERTS_DIR}/ca.crt:/etc/entrenate-certs/ca.crt:ro" \
+            "${IMAGE_TAG}" >/dev/null
+
+          # Confirm container stays running
+          sleep 2
+          RUNNING="$(docker inspect -f '{{.State.Running}}' "${API_CONTAINER}")"
+          if [[ "${RUNNING}" != "true" ]]; then
+            EXIT_CODE="$(docker inspect -f '{{.State.ExitCode}}' "${API_CONTAINER}")"
+            echo "::error::API container exited prematurely during startup (exit code: ${EXIT_CODE})."
+            exit 1
+          fi
+          echo "API container started on isolated network with PORT=${API_PORT}."
+
+      - name: Run Production Docker runtime smoke test
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/ci/backend-container-smoke.sh
+
+      - name: Publish Step Summary
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## Backend Container Validation Summary"
+            echo ""
+            echo "| Check | Evidence |"
+            echo "| --- | --- |"
+            if [[ -n "${EVIDENCE_FILE:-}" && -f "${EVIDENCE_FILE}" ]]; then
+              while IFS='=' read -r key val; do
+                [[ -z "${key}" ]] && continue
+                echo "| \`${key}\` | ${val} |"
+              done < "${EVIDENCE_FILE}"
+            else
+              echo "| Status | Validation ended before evidence was recorded |"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Clean up isolated trial resources
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker rm -f "${API_CONTAINER}" >/dev/null 2>&1 || true
+          docker rm -f "${PG_CONTAINER}" >/dev/null 2>&1 || true
+          docker network rm "${DOCKER_NETWORK}" >/dev/null 2>&1 || true
+          docker volume rm "${PG_VOLUME}" >/dev/null 2>&1 || true
+          docker rmi -f "${IMAGE_TAG}" >/dev/null 2>&1 || true
+          if [[ -n "${WORK_DIR:-}" && -d "${WORK_DIR}" ]]; then
+            rm -rf "${WORK_DIR}"
+          fi
+          echo "Isolated container, network, volume, image, and temporary files cleaned up."

@@ -441,6 +441,83 @@ consulte PostgreSQL. Reiniciar el contenedor y confirmar que los datos y el
 historial de migraciones se conservan. `/health` verifica el proceso. La
 operación autenticada y la inspección de EF comprueban la base y el esquema.
 
+### Validación automatizada del contenedor en GitHub Actions
+
+El workflow [`.github/workflows/backend-container-validation.yml`](../.github/workflows/backend-container-validation.yml)
+y sus scripts auxiliares (`scripts/ci/postgres-tls-init.sh` y
+`scripts/ci/backend-container-smoke.sh`) validan de forma reproducible el
+contenedor Linux de la API cuando Docker no está disponible localmente y sirven
+como base reutilizable antes de Production Readiness.
+
+- **Propósito:** construir la imagen real definida en `backend/Dockerfile`,
+  aplicar explícitamente las 14 migraciones de EF Core sobre una instancia
+  aislada de PostgreSQL 18.1 con TLS y ejecutar un smoke test en
+  `ASPNETCORE_ENVIRONMENT=Production` sin credenciales reales ni acceso a
+  servicios productivos.
+- **Requisitos:** runner Linux hospedado por GitHub (`ubuntu-latest`) con
+  Docker, `openssl`, `curl` y `jq`. El workflow instala el SDK fijado en
+  `global.json` (`10.0.404`) y restaura `dotnet-ef` (`10.0.15`) desde
+  `.config/dotnet-tools.json`. Opera con permiso mínimo `contents: read` y no
+  requiere secretos del repositorio.
+- **Triggers y ejecución:**
+  - Automático en `push` y `pull_request` cuando cambian `backend/**`,
+    `global.json`, `.config/dotnet-tools.json`, `scripts/ci/**` o el propio
+    workflow. Esto permite ejecutarlo desde una rama de trabajo (por ejemplo,
+    `chore/technology-upgrade`) sin mergear previamente a `main`.
+  - Manual mediante `workflow_dispatch` desde la pestaña **Actions** (una vez
+    que el workflow exista en la rama por defecto).
+  - No realiza deploys, no publica imágenes ni accede a Render, Vercel, Neon ni
+    proveedores externos (Groq, ElevenLabs, Brevo).
+- **Configuración aislada:** crea una red Docker dedicada (`entrenate-ci-net`),
+  un volumen temporal (`entrenate-ci-pgdata`) y certificados X.509 efímeros
+  (CA + certificado de servidor con SANs `postgres-ci`, `localhost` y
+  `127.0.0.1`). PostgreSQL 18.1 exige `ssl = on` (`TLSv1.2+`) y `hostssl` en
+  `pg_hba.conf`. Las credenciales de prueba (`PG_PASSWORD`, `Jwt__Key`,
+  `Email__ApiKey`, `Groq__ApiKey` y tokens de sesión) se generan al vuelo, se
+  enmascaran con `::add-mask::` y se pasan al contenedor mediante un archivo
+  temporal con permisos `0600`.
+- **Comprobaciones ejecutadas:**
+  1. Build multistage de `backend/Dockerfile`, tamaño, arquitectura, SO base,
+     runtime efectivo `.NET 10`, ausencia de SDK en la imagen final, usuario no
+     privilegiado (`app`), `ENTRYPOINT` y ausencia de secretos en variables de
+     la imagen.
+  2. Arranque de PostgreSQL 18.1 con TLS activo y rechazo verificado de
+     conexiones TCP sin TLS.
+  3. Chequeo de `migrations has-pending-model-changes`, aplicación explícita de
+     las 14 migraciones con `dotnet-ef database update` sobre TLS
+     (`SSL Mode=VerifyFull`) y verificación de 0 migraciones pendientes y 26
+     tablas.
+  4. Arranque del contenedor en `Production` con puerto no estándar
+     (`PORT=18080`) y `GET /health` (`200 Healthy`).
+  5. Swagger deshabilitado en `Production` (`404`), validación CORS (rechazo de
+     origen no declarado y permiso al origen HTTPS configurado) y usuario
+     efectivo no privilegiado (`app`, `uid != 0`).
+  6. Registro y login de un usuario sintético, consultas autenticadas
+     (`/api/auth/me`, `/api/exercises`, `/api/equipment`), verificación real de
+     sesión TLS activa en `pg_stat_ssl`, escritura y lectura de perfil
+     (`/api/training-profile`), reinicio controlado del contenedor,
+     verificación de persistencia post-reinicio e idempotencia del
+     `DatabaseSeeder` (37 ejercicios, 24 equipamientos, 45 relaciones
+     ejercicio-equipamiento, 28 relaciones musculares secundarias).
+  7. Auditoría segura de logs del contenedor (sin secretos filtrados ni
+     excepciones no controladas) y limpieza garantizada (`if: always()`) de
+     contenedores, red, volumen, imagen temporal y archivos efímeros.
+- **Interpretación de resultados:** al finalizar, el workflow publica una tabla
+  en **GitHub Actions Step Summary** con evidencia no sensible de cada etapa.
+  Cualquier comprobación obligatoria incumplida hace fallar el job de forma
+  explícita (sin `continue-on-error`).
+- **Diagnóstico básico:**
+  - Si falla `Build and inspect Docker image`, revisar compatibilidad de
+    `backend/Dockerfile` con `global.json` y el restore/publish en Linux.
+  - Si falla `Start isolated PostgreSQL 18.1 with TLS`, revisar la creación de
+    certificados o `scripts/ci/postgres-tls-init.sh`.
+  - Si falla `Apply EF Core migrations explicitly over TLS`, revisar el paso de
+    `has-pending-model-changes`, la cadena TLS (`VerifyFull`) o el manifiesto
+    `.config/dotnet-tools.json`.
+  - Si falla `Start API container in Production mode` o el smoke test, revisar
+    el código de salida del contenedor, la validación de variables obligatorias
+    en `Production` o el contrato HTTP del paso fallido.
+
 ### Verificación posterior al deploy
 
 ```text
