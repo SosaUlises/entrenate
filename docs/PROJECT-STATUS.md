@@ -28,6 +28,25 @@
 
 ## Current work
 
+- **Technology Upgrade — Technology 2.2 · Persistence & Docker Compatibility — pending Docker validation.**
+  PostgreSQL 18.1 persistence passed on two isolated local databases. EF Core
+  10 applied all 14 migrations to an empty database. EF Core 9 applied the
+  same history to the database used for the forward-compatibility trial.
+  - **Evidence.** Both databases had 26 tables, 67 indexes and 29 foreign
+    keys. Their schema dumps matched, EF Core 10 reported no pending model
+    changes or migrations, and the idempotent script ran against both.
+    On restart, the seeder preserved 37 exercises, 24 equipment items,
+    45 exercise-equipment links and 28 secondary muscle links.
+  - **Regression coverage.** The .NET 10 API read EF 9 data and wrote new
+    data without changing existing rows. The PostgreSQL trial covered
+    Training history, set snapshots, nullable RIR, skips and reactivation,
+    Live Coach adaptation audit, user isolation and idempotent confirmations
+    in Adaptive Training and Routine Planner. Release build, publish and
+    all 824 backend tests passed. The transitively scoped NuGet audit
+    reported zero vulnerable packages.
+  - **Remaining.** Docker is unavailable locally. Build and run the Linux
+    image against isolated PostgreSQL over TLS in Production mode before
+    closing this milestone. See the [local validation procedure](../backend/DEPLOYMENT.md#ensayo-local-de-postgresql-y-docker).
 - **Technology Upgrade — Technology 2.1 · .NET 10 LTS — CLOSED locally.**
   All six backend projects target `net10.0`. The repository pins SDK
   10.0.404 and `dotnet-ef` 10.0.15. The Dockerfile uses ASP.NET Core Runtime
@@ -37,10 +56,6 @@
     tests passed, including the Security Hardening HTTP tests. EF Core found
     no pending model changes. The direct and transitive NuGet audit found no
     vulnerable packages.
-  - **Remaining.** The local environment had no container engine. Verify the
-    Docker image build and runtime startup on a container-enabled host.
-  - **Next milestone.** Technology 2.2, migration and persistence validation
-    against a real PostgreSQL instance.
 - **Technology Upgrade — Technology 2.0 · Frontend Dependency Security — CLOSED locally.**
   Next.js and its ESLint config moved from 16.3.4 to 16.4.6. Zod moved from
   4.5.4 to 4.6.7. Targeted lockfile updates cover Sharp, source-map-js and

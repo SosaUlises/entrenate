@@ -9,7 +9,8 @@ exclusivamente como variables de entorno de Render.
 - Backend: `https://entrenate.onrender.com`
 - Frontend: `https://entrenate-three.vercel.app`
 - Base de datos: PostgreSQL en Neon.
-- EF Core: comprobar el historial de migrations por entorno antes del release.
+- EF Core: el repo contiene 14 migraciones. Verificar cuáles se aplicaron en
+  cada entorno antes del release.
 - Catálogo inicial: 37 ejercicios y 24 equipamientos.
 - Health check: la respuesta esperada de liveness es `200` con `Healthy`.
 
@@ -370,7 +371,77 @@ dotnet test backend/Entrenate.sln --configuration Release
 docker build --file backend/Dockerfile --tag entrenate-api:local .
 ```
 
-Una vez desplegado:
+### Ensayo local de PostgreSQL y Docker
+
+Usar una instancia PostgreSQL aislada y dos bases descartables. El último
+ensayo de persistencia usó PostgreSQL 18.1. Cargar sólo configuración sintética
+en una terminal dedicada y apuntar `ConnectionStrings__PostgreConnectionString`
+a la base local del ensayo. Usar `Staging` para la API nativa de loopback y
+`Production` con TLS para el ensayo final del contenedor.
+
+```powershell
+dotnet tool restore
+dotnet build backend/Entrenate.sln --configuration Release
+$efArgs = @(
+  '--project', 'backend/src/Entrenate.Infrastructure/Entrenate.Infrastructure.csproj',
+  '--startup-project', 'backend/src/Entrenate.Api/Entrenate.Api.csproj',
+  '--configuration', 'Release', '--no-build'
+)
+$sql = New-TemporaryFile
+try {
+  dotnet tool run dotnet-ef migrations script --idempotent @efArgs --output $sql.FullName
+  if ($LASTEXITCODE -ne 0) { throw 'No se pudo generar el SQL de migraciones.' }
+  Get-Content -LiteralPath $sql.FullName |
+    Select-String 'DROP COLUMN|CREATE UNIQUE INDEX|ALTER COLUMN|FOREIGN KEY'
+} finally {
+  Remove-Item -LiteralPath $sql.FullName
+}
+dotnet tool run dotnet-ef migrations has-pending-model-changes @efArgs
+if ($LASTEXITCODE -ne 0) { throw 'El modelo no coincide con el snapshot.' }
+dotnet tool run dotnet-ef database update @efArgs
+if ($LASTEXITCODE -ne 0) { throw 'Falló la aplicación de migraciones.' }
+dotnet tool run dotnet-ef migrations list @efArgs
+```
+
+- **Base vacía.** Aplicar las 14 migraciones y comprobar `__EFMigrationsHistory`.
+  Arrancar la API dos veces. Comparar las filas del catálogo y sus relaciones
+  entre reinicios. El catálogo esperado contiene 37 ejercicios y 24
+  equipamientos.
+- **Base existente.** Exportar el backend del commit `93ce0d7` a una carpeta
+  temporal mediante `git archive`. Compilar esa copia con un SDK .NET 9 y usar
+  `dotnet-ef` 9.0.19 para preparar la segunda base. Crear datos sintéticos vía
+  la API anterior y conservar un inventario de filas y un `pg_dump --schema-only`.
+  Arrancar .NET 10 contra esa base. Comparar esquema, historial de EF, claves
+  y filas originales después de las lecturas y de nuevas escrituras.
+- **Persistencia.** Ejercitar registro y autenticación, perfil y rutina,
+  sesiones activas, completadas y canceladas, edición de series con RIR nulo,
+  snapshots, omisiones y reactivación, historial y progreso. Confirmar una
+  adaptación Live Coach y comprobar su auditoría en PostgreSQL. Repetir las
+  confirmaciones de Adaptive Training y Routine Planner y verificar que
+  recuperen los mismos IDs. Usar proveedores simulados para pruebas HTTP de
+  proveedores y consultas determinísticas para el ensayo de persistencia.
+
+En un host con Docker Linux operativo, construir e inspeccionar la imagen local:
+
+```powershell
+docker version
+docker info
+docker build -f backend/Dockerfile -t entrenate-api:technology-2.2 .
+docker image inspect entrenate-api:technology-2.2 --format '{{.Size}} {{.Os}} {{.Config.User}}'
+docker run --rm --entrypoint sh entrenate-api:technology-2.2 -c 'id && cat /etc/os-release && dotnet --list-runtimes && dotnet --list-sdks && test -s /etc/ssl/certs/ca-certificates.crt'
+```
+
+Para el smoke del contenedor, usar una red de prueba con PostgreSQL aislado
+y TLS habilitado. Montar la CA del ensayo en sólo lectura y configurar
+`SSL Mode=VerifyFull` con el nombre DNS del certificado. Cargar un archivo de
+variables sintético fuera del repositorio con las opciones requeridas por
+`Production`. Configurar un `PORT` distinto de 8080 para verificar el
+`ENTRYPOINT`. Comprobar `/health` y ejecutar una operación autenticada que
+consulte PostgreSQL. Reiniciar el contenedor y confirmar que los datos y el
+historial de migraciones se conservan. `/health` verifica el proceso. La
+operación autenticada y la inspección de EF comprueban la base y el esquema.
+
+### Verificación posterior al deploy
 
 ```text
 GET https://entrenate.onrender.com/health
