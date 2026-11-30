@@ -253,6 +253,8 @@ The session snapshot must be used instead of reading the current routine prescri
 
 Historical analysis must not change if the routine is edited later.
 
+> **LTI 1.0 update (Historical Training Evidence):** When `SerieEntrenamiento` carries individual persisted prescription snapshots (`RepeticionesObjetivoMinimas`, `RepeticionesObjetivoMaximas`, `RirObjetivoMinimo`, `RirObjetivoMaximo`), each set is evaluated against its own persisted snapshot (`PersistedSetSnapshot`) rather than the final `EjercicioSesion` values (which may have been adapted mid-session by Live Coach). Legacy planned sets without individual snapshots fall back explicitly to `EjercicioSesion` (`ExerciseSessionFallback`). See `docs/coach/longitudinal-training-intelligence.md`.
+
 ---
 
 ## Real performance
@@ -717,6 +719,7 @@ Two exposures are comparable for load progression when:
 - both are `Full`;
 - both use `StableLoad`;
 - both use the same reference load;
+- both have a uniform, reliable historical prescription across their evaluated planned sets (no mid-session heterogeneous targets and no mixed `PersistedSetSnapshot` / `ExerciseSessionFallback` provenance);
 - both use the same relevant prescription.
 
 Relevant prescription fields include:

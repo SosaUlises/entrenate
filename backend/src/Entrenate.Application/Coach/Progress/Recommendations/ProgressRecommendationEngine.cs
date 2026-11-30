@@ -273,12 +273,7 @@ namespace Entrenate.Application.Coach.Progress.Recommendations
             ProgressExposureAnalysis first,
             ProgressExposureAnalysis second)
         {
-            return first.Prescription.PlannedSets ==
-                    second.Prescription.PlannedSets &&
-                first.Prescription.MinReps == second.Prescription.MinReps &&
-                first.Prescription.MaxReps == second.Prescription.MaxReps &&
-                first.Prescription.MinRir == second.Prescription.MinRir &&
-                first.Prescription.MaxRir == second.Prescription.MaxRir;
+            return first.HasSameRelevantPrescription(second);
         }
 
         private static bool HasSameLoadContext(
@@ -325,6 +320,7 @@ namespace Entrenate.Application.Coach.Progress.Recommendations
             ProgressExposureAnalysis exposure)
         {
             return exposure.Completeness == ExposureCompleteness.Full &&
+                exposure.HasReliableComparablePrescription &&
                 exposure.EvaluatedSets.All(set =>
                     set.RepClassification != RepClassification.BelowRange) &&
                 exposure.EvaluatedSets.Any(set =>

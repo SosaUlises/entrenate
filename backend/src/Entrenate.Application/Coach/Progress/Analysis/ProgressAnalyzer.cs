@@ -116,13 +116,19 @@ namespace Entrenate.Application.Coach.Progress.Analysis
             return exposure.Completeness == ExposureCompleteness.Full &&
                 exposure.LoadClassification ==
                     LoadClassification.StableLoad &&
-                exposure.ReferenceLoad.HasValue;
+                exposure.ReferenceLoad.HasValue &&
+                exposure.HasReliableComparablePrescription;
         }
 
         private static bool HasPrescriptionChanged(
             ProgressExposureAnalysis latestExposure,
             IEnumerable<ProgressExposureAnalysis>? previousSession)
         {
+            if (!latestExposure.HasUniformPrescription)
+            {
+                return true;
+            }
+
             if (previousSession is null)
             {
                 return false;
@@ -174,16 +180,7 @@ namespace Entrenate.Application.Coach.Progress.Analysis
             ProgressExposureAnalysis first,
             ProgressExposureAnalysis second)
         {
-            return first.Prescription.PlannedSets ==
-                    second.Prescription.PlannedSets &&
-                first.Prescription.MinReps ==
-                    second.Prescription.MinReps &&
-                first.Prescription.MaxReps ==
-                    second.Prescription.MaxReps &&
-                first.Prescription.MinRir ==
-                    second.Prescription.MinRir &&
-                first.Prescription.MaxRir ==
-                    second.Prescription.MaxRir;
+            return first.HasSameRelevantPrescription(second);
         }
     }
 }

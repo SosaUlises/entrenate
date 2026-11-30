@@ -1,3 +1,5 @@
+using Entrenate.Application.Coach.Evidence;
+
 namespace Entrenate.Application.Coach.Progress.Analysis
 {
     public static class ProgressExposureAnalyzer
@@ -9,18 +11,47 @@ namespace Entrenate.Application.Coach.Progress.Analysis
         {
             ArgumentNullException.ThrowIfNull(exposure);
 
-            var evaluatedSets = exposure.CompletedSets
-                .Where(set =>
-                    set.SetNumber >= 1 &&
-                    set.SetNumber <= exposure.Prescription.PlannedSets)
-                .OrderBy(set => set.SetNumber)
-                .Select(set => AnalyzeSet(set, exposure.Prescription))
+            var validSetEvidences = exposure.CompletedSets
+                .Select(set => (
+                    Set: set,
+                    Evidence: HistoricalSetEvidenceEvaluator.Evaluate(
+                        new HistoricalSetEvidenceInput(
+                            exposure.ExerciseId,
+                            exposure.SessionId,
+                            exposure.ExerciseSessionId,
+                            exposure.StartedAt,
+                            SetId: null,
+                            set.SetNumber,
+                            set.Weight,
+                            set.Repetitions,
+                            set.Rir,
+                            IsCompleted: true,
+                            RecordedAtUtc: null,
+                            exposure.Prescription.PlannedSets,
+                            set.TargetMinReps,
+                            set.TargetMaxReps,
+                            set.TargetMinRir,
+                            set.TargetMaxRir,
+                            exposure.Prescription.MinReps,
+                            exposure.Prescription.MaxReps,
+                            exposure.Prescription.MinRir,
+                            exposure.Prescription.MaxRir))))
+                .Where(item => item.Evidence.IsValidSet)
                 .ToList();
 
-            var extraSets = exposure.CompletedSets
-                .Where(set =>
-                    set.SetNumber > exposure.Prescription.PlannedSets)
-                .OrderBy(set => set.SetNumber)
+            var plannedEvidences = validSetEvidences
+                .Where(item => item.Evidence.IsPlannedSet)
+                .OrderBy(item => item.Set.SetNumber)
+                .ToList();
+
+            var evaluatedSets = plannedEvidences
+                .Select(item => MapEvaluatedSet(item.Evidence))
+                .ToList();
+
+            var extraSets = validSetEvidences
+                .Where(item => !item.Evidence.IsPlannedSet)
+                .OrderBy(item => item.Set.SetNumber)
+                .Select(item => item.Set)
                 .ToList();
 
             var completedPlannedSetNumbers = evaluatedSets
@@ -38,6 +69,17 @@ namespace Entrenate.Application.Coach.Progress.Analysis
                     ? ExposureCompleteness.Full
                     : ExposureCompleteness.Partial;
 
+            var hasUniformPrescription = HasUniformCompleteTargets(
+                plannedEvidences.Select(item => item.Evidence).ToList());
+
+            var hasMixedTargetProvenance =
+                plannedEvidences.Any(item =>
+                    item.Evidence.Target.Provenance ==
+                        HistoricalTargetProvenance.PersistedSetSnapshot) &&
+                plannedEvidences.Any(item =>
+                    item.Evidence.Target.Provenance ==
+                        HistoricalTargetProvenance.ExerciseSessionFallback);
+
             var knownRirSets = evaluatedSets
                 .Where(set => set.Rir.HasValue)
                 .ToList();
@@ -54,24 +96,35 @@ namespace Entrenate.Application.Coach.Progress.Analysis
                         ? 0m
                         : (decimal?)null;
 
-            var belowRangeCount = evaluatedSets.Count(set =>
-                set.RepClassification == RepClassification.BelowRange);
+            var repEvaluableSets = plannedEvidences
+                .Where(item => item.Evidence.Target.HasRepetitionTarget)
+                .ToList();
 
-            var hasRepetitionOverload = evaluatedSets.Count > 0 &&
-                (decimal)belowRangeCount / evaluatedSets.Count >=
+            var belowRangeCount = repEvaluableSets.Count(item =>
+                item.Evidence.HasRepetitionDeviation);
+
+            var hasRepetitionOverload = repEvaluableSets.Count > 0 &&
+                (decimal)belowRangeCount / repEvaluableSets.Count >=
                     OverloadThreshold;
 
-            var harderThanTargetCount = knownRirSets.Count(set =>
-                set.RirClassification ==
-                    RirClassification.HarderThanTarget);
+            var rirEvaluableKnownSets = plannedEvidences
+                .Where(item =>
+                    item.Evidence.Rir.HasValue &&
+                    item.Evidence.Target.HasRirTarget)
+                .ToList();
+
+            var harderThanTargetCount = rirEvaluableKnownSets.Count(item =>
+                item.Evidence.HasExcessiveEffort);
 
             var hasRirOverload = rirCoverage >= OverloadThreshold &&
-                knownRirSets.Count > 0 &&
-                (decimal)harderThanTargetCount / knownRirSets.Count >=
+                rirEvaluableKnownSets.Count > 0 &&
+                (decimal)harderThanTargetCount / rirEvaluableKnownSets.Count >=
                     OverloadThreshold;
 
             var isTopMastery =
                 completeness == ExposureCompleteness.Full &&
+                hasUniformPrescription &&
+                !hasMixedTargetProvenance &&
                 evaluatedSets.All(set =>
                     set.RepClassification == RepClassification.TopRange) &&
                 evaluatedSets.All(set =>
@@ -95,53 +148,59 @@ namespace Entrenate.Application.Coach.Progress.Analysis
                 hasRepetitionOverload,
                 hasRirOverload,
                 isTopMastery,
-                hasRepetitionOverload || hasRirOverload);
+                hasRepetitionOverload || hasRirOverload,
+                hasUniformPrescription,
+                hasMixedTargetProvenance);
         }
 
-        private static ProgressEvaluatedSetAnalysis AnalyzeSet(
-            ProgressCompletedSet set,
-            ProgressPrescriptionSnapshot prescription)
+        private static ProgressEvaluatedSetAnalysis MapEvaluatedSet(
+            HistoricalSetEvidence evidence)
         {
+            var repClassification = evidence.RepetitionEvaluation switch
+            {
+                HistoricalRepetitionEvaluation.BelowTarget =>
+                    RepClassification.BelowRange,
+                HistoricalRepetitionEvaluation.WithinTarget when
+                    evidence.ReachedUpperRepetitionTarget =>
+                        RepClassification.TopRange,
+                HistoricalRepetitionEvaluation.AboveTarget =>
+                    RepClassification.TopRange,
+                _ => RepClassification.InRange
+            };
+
+            var rirClassification = evidence.EffortEvaluation switch
+            {
+                HistoricalEffortEvaluation.HarderThanTarget =>
+                    RirClassification.HarderThanTarget,
+                HistoricalEffortEvaluation.OnTarget =>
+                    RirClassification.OnTarget,
+                HistoricalEffortEvaluation.EasierThanTarget =>
+                    RirClassification.EasierThanTarget,
+                _ => RirClassification.Unknown
+            };
+
             return new ProgressEvaluatedSetAnalysis(
-                set.SetNumber,
-                set.Weight,
-                set.Repetitions,
-                set.Rir,
-                ClassifyRepetitions(set.Repetitions, prescription),
-                ClassifyRir(set.Rir, prescription));
+                evidence.SetNumber,
+                evidence.Weight,
+                evidence.Repetitions,
+                evidence.Rir,
+                repClassification,
+                rirClassification,
+                evidence.Target);
         }
 
-        private static RepClassification ClassifyRepetitions(
-            int repetitions,
-            ProgressPrescriptionSnapshot prescription)
+        private static bool HasUniformCompleteTargets(
+            IReadOnlyList<HistoricalSetEvidence> evidences)
         {
-            if (repetitions < prescription.MinReps)
+            if (evidences.Count == 0 ||
+                evidences.Any(item => !item.Target.HasCompleteTarget))
             {
-                return RepClassification.BelowRange;
+                return false;
             }
 
-            return repetitions < prescription.MaxReps
-                ? RepClassification.InRange
-                : RepClassification.TopRange;
-        }
-
-        private static RirClassification ClassifyRir(
-            int? rir,
-            ProgressPrescriptionSnapshot prescription)
-        {
-            if (!rir.HasValue)
-            {
-                return RirClassification.Unknown;
-            }
-
-            if (rir.Value < prescription.MinRir)
-            {
-                return RirClassification.HarderThanTarget;
-            }
-
-            return rir.Value <= prescription.MaxRir
-                ? RirClassification.OnTarget
-                : RirClassification.EasierThanTarget;
+            var firstTarget = evidences[0].Target;
+            return evidences.All(item =>
+                item.Target.HasSameTargetValues(firstTarget));
         }
 
         private static LoadClassification? ClassifyLoad(

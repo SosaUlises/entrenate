@@ -28,7 +28,49 @@
 
 ## Current work
 
-- **Next milestone: Production Readiness — PENDING (not started; Entrenate is not yet ready for production or beta).**
+- **Product roadmap priority order (updated):**
+  1. **Longitudinal Training Intelligence** *(active — LTI 1.0 closed locally; next: LTI 1.1)*
+  2. **Training Reliability** *(pending)*
+  3. **Mobile Experience** *(pending)*
+  4. **Product Consolidation** *(pending)*
+  5. **Production Readiness** *(postponed, not cancelled — all operational items preserved below)*
+  6. **Beta Testing & TFI Validation** *(pending)*
+  7. **Entrenate V1.0** *(pending)*
+
+- **Longitudinal Training Intelligence — LTI 1.0 · Historical Training Evidence — CLOSED (Local Validation).**
+  - **Canonical historical evidence.** Added `Entrenate.Application.Coach.Evidence`
+    (`HistoricalSetEvidenceEvaluator` and read models) as the shared
+    deterministic source for per-set historical target resolution and
+    performance evaluation across Progress Coach and Post-Session Coach.
+    Preserves strict precedence: `PersistedSetSnapshot` (individual
+    `SerieEntrenamiento` snapshot) → `ExerciseSessionFallback` (legacy planned
+    sets only) → `Unavailable` (extra sets without recorded target). Never
+    reads the current routine as historical truth and never treats `Rir == null`
+    as `RIR 0`.
+  - **Progress Coach & Post-Session Coach alignment.** Updated
+    `TrainingSessionRepository.GetRecentCompletedExerciseExposuresByUserIdAsync`
+    to project per-set prescription snapshots and SQL-translatable set validity
+    invariants in a single query without schema changes or migrations.
+    `ProgressExposureAnalyzer`, `ProgressAnalyzer` and
+    `ProgressRecommendationEngine` now evaluate each set against its own
+    historical target and exclude heterogeneous or mixed-provenance exposures
+    from load-progression comparisons. `PostSessionCoachSummaryEngine` reuses
+    the same canonical evaluator while preserving existing metrics, grouping,
+    omitted-exercise semantics, audited adaptations, best sets and Q&A.
+  - **Specification.** Documented in
+    [longitudinal-training-intelligence.md](coach/longitudinal-training-intelligence.md)
+    and reconciled in [v1-progress-coach.md](coach/v1-progress-coach.md).
+  - **Validation.** Backend Release build (0 errors, 0 warnings), 841 backend
+    tests (794 Application + 47 Infrastructure, including 16 targeted LTI 1.0
+    regression scenarios and an EF Core Npgsql SQL translation test), EF Core
+    pending-model check (0 changes), `git diff --check` and directed secret
+    scanning passed locally. Live execution against an isolated PostgreSQL
+    instance was not repeated in this unit-validation cycle.
+  - **Next step.** Review LTI 1.0 changes, commit on
+    `feat/longitudinal-training-intelligence`, and proceed to **LTI 1.1 —
+    Longitudinal Performance Analysis** when approved.
+
+- **Production Readiness — POSTPONED (not cancelled; Entrenate is not yet ready for production or beta).**
   - **Pending operational items.** Verify Node.js 24 configuration in Vercel;
     verify Render service configuration; audit Neon migration state; provision
     isolated staging; establish general CI/CD; implement PostgreSQL and schema

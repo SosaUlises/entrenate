@@ -1,3 +1,4 @@
+using Entrenate.Application.Coach.Evidence;
 using Entrenate.Domain.Entidades;
 using Entrenate.Domain.Enums;
 
@@ -12,7 +13,7 @@ namespace Entrenate.Application.Coach.LiveCoach.PostSession
                 throw new InvalidOperationException("El resumen requiere una sesion completada.");
 
             var exercises = session.Ejercicios.OrderBy(item => item.Orden)
-                .Select(CreateExerciseSummary).ToArray();
+                .Select(item => CreateExerciseSummary(item, session.HoraInicio)).ToArray();
             var completedSets = session.Ejercicios
                 .SelectMany(item => item.Series.Select(set => (Exercise: item, Set: set)))
                 .Where(item => item.Set.EstaRealmenteCompletada())
@@ -35,14 +36,18 @@ namespace Entrenate.Application.Coach.LiveCoach.PostSession
                 observations);
         }
 
-        private static PostSessionExerciseSummaryDto CreateExerciseSummary(EjercicioSesion exercise)
+        private static PostSessionExerciseSummaryDto CreateExerciseSummary(
+            EjercicioSesion exercise,
+            DateTime sessionStartedAtUtc)
         {
             var completedSets = exercise.Series
                 .Where(set => set.EstaRealmenteCompletada())
                 .GroupBy(set => set.NumeroSerie)
                 .Select(group => group.OrderByDescending(set => set.FechaHoraRegistro).First())
+                .Select(set => HistoricalSetEvidenceEvaluator.Evaluate(exercise, set, sessionStartedAtUtc))
+                .Where(item => item.IsValidSet)
                 .ToArray();
-            var targetSetCount = completedSets.Count(IsPlannedSet);
+            var targetSetCount = completedSets.Count(item => item.IsPlannedSet);
             var summary = new PostSessionExerciseSummaryDto(
                 exercise.Id,
                 exercise.Ejercicio.Nombre,
@@ -53,34 +58,20 @@ namespace Entrenate.Application.Coach.LiveCoach.PostSession
             if (exercise.Omitido)
                 return summary;
 
-            // Older planned sets can lack snapshots. Extra sets need recorded targets to be assessed.
-            var evidence = completedSets.Select(set =>
-            {
-                var planned = IsPlannedSet(set);
-                int? repMin = set.RepeticionesObjetivoMinimas ?? (planned ? exercise.RepeticionesMinimasObjetivo : null);
-                int? repMax = set.RepeticionesObjetivoMaximas ?? (planned ? exercise.RepeticionesMaximasObjetivo : null);
-                int? rirMin = set.RirObjetivoMinimo ?? (planned ? exercise.RirObjetivoMinimo : null);
-                var repShortfall = repMin is int min ? Math.Max(0, min - set.Repeticiones) : 0;
-                var rirShortfall = rirMin is int target && set.Rir is int rir ? Math.Max(0, target - rir) : 0;
-                return (
-                    Assessed: repMin.HasValue || (rirMin.HasValue && set.Rir.HasValue),
-                    RepShortfall: repShortfall,
-                    RirShortfall: rirShortfall,
-                    RepTargetMet: repMin <= set.Repeticiones && set.Repeticiones <= repMax);
-            }).Where(set => set.Assessed).ToArray();
+            var evidence = completedSets
+                .Where(item => item.IsEvaluable)
+                .ToArray();
 
             return summary with
             {
-                MissedRepetitionSets = evidence.Count(set => set.RepShortfall > 0),
-                ExcessiveEffortSets = evidence.Count(set => set.RirShortfall > 0),
+                MissedRepetitionSets = evidence.Count(item => item.HasRepetitionDeviation),
+                ExcessiveEffortSets = evidence.Count(item => item.HasExcessiveEffort),
                 AssessedSets = evidence.Length,
-                AffectedSets = evidence.Count(set => set.RepShortfall > 0 || set.RirShortfall > 0),
-                MaxRepetitionShortfall = evidence.Select(set => set.RepShortfall).DefaultIfEmpty().Max(),
-                MaxRirShortfall = evidence.Select(set => set.RirShortfall).DefaultIfEmpty().Max(),
-                RepetitionTargetMetSets = evidence.Count(set => set.RepTargetMet)
+                AffectedSets = evidence.Count(item => item.HasRepetitionDeviation || item.HasExcessiveEffort),
+                MaxRepetitionShortfall = evidence.Select(item => item.RepetitionShortfall).DefaultIfEmpty().Max(),
+                MaxRirShortfall = evidence.Select(item => item.RirShortfall).DefaultIfEmpty().Max(),
+                RepetitionTargetMetSets = evidence.Count(item => item.MetRepetitionTarget)
             };
-
-            bool IsPlannedSet(SerieEntrenamiento set) => set.NumeroSerie >= 1 && set.NumeroSerie <= exercise.SeriesObjetivo;
         }
 
         private static IEnumerable<PostSessionAdaptationDto> CreateAdaptations(SesionEntrenamiento session)

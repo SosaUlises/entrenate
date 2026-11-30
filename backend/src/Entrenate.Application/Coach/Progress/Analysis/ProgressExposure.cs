@@ -12,7 +12,11 @@ namespace Entrenate.Application.Coach.Progress.Analysis
         int SetNumber,
         decimal Weight,
         int Repetitions,
-        int? Rir);
+        int? Rir,
+        int? TargetMinReps = null,
+        int? TargetMaxReps = null,
+        int? TargetMinRir = null,
+        int? TargetMaxRir = null);
 
     public record ProgressExposure(
         Guid ExerciseSessionId,

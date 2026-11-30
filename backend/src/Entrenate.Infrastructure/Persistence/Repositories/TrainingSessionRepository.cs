@@ -298,7 +298,14 @@ namespace Entrenate.Infrastructure.Persistence.Repositories
                     x.Estado == EstadoSesionEntrenamiento.Completada &&
                     x.Ejercicios.Any(y =>
                         y.EjercicioId == exerciseId &&
-                        y.Series.Any(z => z.Completada)))
+                        y.Series.Any(z =>
+                            z.Completada &&
+                            z.Repeticiones >= 1 &&
+                            z.Repeticiones <= 200 &&
+                            z.Peso >= 0m &&
+                            z.Peso <= 1000m &&
+                            (!z.Rir.HasValue || (z.Rir.Value >= 0 && z.Rir.Value <= 5)) &&
+                            z.FechaHoraRegistro != default)))
                 .OrderByDescending(x => x.HoraInicio)
                 .ThenByDescending(x => x.Id)
                 .Select(x => x.Id)
@@ -309,7 +316,14 @@ namespace Entrenate.Infrastructure.Persistence.Repositories
                 .Where(x =>
                     recentSessionIds.Contains(x.SesionEntrenamientoId) &&
                     x.EjercicioId == exerciseId &&
-                    x.Series.Any(y => y.Completada))
+                    x.Series.Any(y =>
+                        y.Completada &&
+                        y.Repeticiones >= 1 &&
+                        y.Repeticiones <= 200 &&
+                        y.Peso >= 0m &&
+                        y.Peso <= 1000m &&
+                        (!y.Rir.HasValue || (y.Rir.Value >= 0 && y.Rir.Value <= 5)) &&
+                        y.FechaHoraRegistro != default))
                 .OrderByDescending(x => x.SesionEntrenamiento.HoraInicio)
                 .ThenByDescending(x => x.SesionEntrenamientoId)
                 .ThenBy(x => x.Orden)
@@ -327,14 +341,25 @@ namespace Entrenate.Infrastructure.Persistence.Repositories
                         x.RirObjetivoMaximo,
                         x.DescansoObjetivoSegundos),
                     x.Series
-                        .Where(y => y.Completada)
+                        .Where(y =>
+                            y.Completada &&
+                            y.Repeticiones >= 1 &&
+                            y.Repeticiones <= 200 &&
+                            y.Peso >= 0m &&
+                            y.Peso <= 1000m &&
+                            (!y.Rir.HasValue || (y.Rir.Value >= 0 && y.Rir.Value <= 5)) &&
+                            y.FechaHoraRegistro != default)
                         .OrderBy(y => y.NumeroSerie)
                         .ThenBy(y => y.Id)
                         .Select(y => new ProgressCompletedSet(
                             y.NumeroSerie,
                             y.Peso,
                             y.Repeticiones,
-                            y.Rir))
+                            y.Rir,
+                            y.RepeticionesObjetivoMinimas,
+                            y.RepeticionesObjetivoMaximas,
+                            y.RirObjetivoMinimo,
+                            y.RirObjetivoMaximo))
                         .ToList()))
                 .ToListAsync(cancellationToken);
         }
