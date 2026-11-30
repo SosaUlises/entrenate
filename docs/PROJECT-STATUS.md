@@ -29,13 +29,39 @@
 ## Current work
 
 - **Product roadmap priority order (updated):**
-  1. **Longitudinal Training Intelligence** *(active — LTI 1.0 closed locally; next: LTI 1.1)*
+  1. **Longitudinal Training Intelligence** *(active — LTI 1.0 and LTI 1.1 closed locally; next: LTI 1.2)*
   2. **Training Reliability** *(pending)*
   3. **Mobile Experience** *(pending)*
   4. **Product Consolidation** *(pending)*
   5. **Production Readiness** *(postponed, not cancelled — all operational items preserved below)*
   6. **Beta Testing & TFI Validation** *(pending)*
   7. **Entrenate V1.0** *(pending)*
+
+- **Longitudinal Training Intelligence — LTI 1.1 · Longitudinal Performance Analysis — CLOSED (Local Validation).**
+  - **Engine & internal use case.** Added `Entrenate.Application.Coach.Longitudinal`
+    with versioned policy (`LongitudinalAnalysisPolicy` `lti-1.1.0`: 56-day
+    window, max 8 distinct completed sessions, min 3 comparable sessions for
+    trends, min 4 comparable sessions over `>= 21` days for `PossiblePlateau`),
+    exposure metrics builder reusing LTI 1.0 `HistoricalSetEvidenceEvaluator`,
+    conservative comparability filter, median-based trend classifier across the
+    7 approved classifications (`InsufficientEvidence`, `ImprovingRepetitions`,
+    `ImprovingLoad`, `ImprovingEfficiency`, `StablePerformance`,
+    `PossiblePlateau`, `DecliningPerformance`), simultaneous signal and
+    contradiction resolution, `EvidenceLevel` determination, bounded single-SQL
+    repository query (`GetLongitudinalExerciseExposuresByUserIdAsync`), and
+    internal MediatR use case (`AnalyzeExerciseLongitudinalPerformanceQuery`).
+    No public HTTP endpoints, no schema/migration changes, and no modifications
+    to Progress Coach V1, Post-Session Coach, Routine Planner, Adaptive
+    Training, Live Coach or frontend.
+  - **Validation.** Backend Release build (0 errors, 0 warnings), 880 backend
+    tests (832 Application + 48 Infrastructure, including 38 targeted LTI 1.1
+    behavioral/edge-case fixtures and an EF Core Npgsql SQL translation test),
+    EF Core pending-model check (0 changes), `git diff --check` and directed
+    secret scanning passed locally. Live PostgreSQL execution of the LTI 1.0
+    and LTI 1.1 projections remains pending for LTI 1.5.
+  - **Next step.** Review LTI 1.1 changes, commit on
+    `feat/longitudinal-training-intelligence`, and proceed to **LTI 1.2 —
+    Training Pattern Detection** when approved.
 
 - **Longitudinal Training Intelligence — LTI 1.0 · Historical Training Evidence — CLOSED (Local Validation).**
   - **Canonical historical evidence.** Added `Entrenate.Application.Coach.Evidence`

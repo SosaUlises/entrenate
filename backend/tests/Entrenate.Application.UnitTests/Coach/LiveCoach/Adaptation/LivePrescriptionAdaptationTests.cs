@@ -182,6 +182,7 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.Adaptation
             public Task<bool> HasCompletedExerciseProgressByUserIdAsync(Guid exerciseId, string userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<IReadOnlyCollection<ExerciseProgressHubSourceDto>> GetCompletedExerciseProgressHubByUserIdAsync(string userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<IReadOnlyCollection<ProgressExposure>> GetRecentCompletedExerciseExposuresByUserIdAsync(Guid exerciseId, string userId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+            public Task<IReadOnlyCollection<Entrenate.Application.Coach.Longitudinal.LongitudinalHistoricalExposure>> GetLongitudinalExerciseExposuresByUserIdAsync(Guid exerciseId, string userId, DateTime fromUtc, DateTime toUtcInclusive, int maxDistinctSessions, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task AddAsync(SesionEntrenamiento value, CancellationToken cancellationToken = default) => throw new NotSupportedException();
             public Task<AdaptiveSessionPersistenceResult> ConfirmAdaptiveSessionAsync(SesionEntrenamiento value, SesionAdaptacion adaptation, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         }

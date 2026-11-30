@@ -1,4 +1,5 @@
 using Entrenate.Domain.Entidades;
+using Entrenate.Application.Coach.Longitudinal;
 using Entrenate.Application.Coach.Progress.Analysis;
 using Entrenate.Application.Coach.AdaptiveTraining.DTOs;
 using Entrenate.Application.Progress.DTOs;
@@ -66,6 +67,15 @@ namespace Entrenate.Application.Common.Interfaces
             GetRecentCompletedExerciseExposuresByUserIdAsync(
                 Guid exerciseId,
                 string userId,
+                CancellationToken cancellationToken = default);
+
+        Task<IReadOnlyCollection<LongitudinalHistoricalExposure>>
+            GetLongitudinalExerciseExposuresByUserIdAsync(
+                Guid exerciseId,
+                string userId,
+                DateTime fromUtc,
+                DateTime toUtcInclusive,
+                int maxDistinctSessions,
                 CancellationToken cancellationToken = default);
 
         Task AddAsync(

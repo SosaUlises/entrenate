@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.AdaptiveTraining.DTOs;
+using Entrenate.Application.Coach.Longitudinal;
 using Entrenate.Application.Common.Exceptions;
 using Entrenate.Application.Common.Interfaces;
 using Entrenate.Application.Coach.Progress.Analysis;
@@ -333,6 +334,92 @@ namespace Entrenate.Infrastructure.Persistence.Repositories
                     x.SesionEntrenamientoId,
                     x.EjercicioId,
                     x.SesionEntrenamiento.HoraInicio,
+                    new ProgressPrescriptionSnapshot(
+                        x.SeriesObjetivo,
+                        x.RepeticionesMinimasObjetivo,
+                        x.RepeticionesMaximasObjetivo,
+                        x.RirObjetivoMinimo,
+                        x.RirObjetivoMaximo,
+                        x.DescansoObjetivoSegundos),
+                    x.Series
+                        .Where(y =>
+                            y.Completada &&
+                            y.Repeticiones >= 1 &&
+                            y.Repeticiones <= 200 &&
+                            y.Peso >= 0m &&
+                            y.Peso <= 1000m &&
+                            (!y.Rir.HasValue || (y.Rir.Value >= 0 && y.Rir.Value <= 5)) &&
+                            y.FechaHoraRegistro != default)
+                        .OrderBy(y => y.NumeroSerie)
+                        .ThenBy(y => y.Id)
+                        .Select(y => new ProgressCompletedSet(
+                            y.NumeroSerie,
+                            y.Peso,
+                            y.Repeticiones,
+                            y.Rir,
+                            y.RepeticionesObjetivoMinimas,
+                            y.RepeticionesObjetivoMaximas,
+                            y.RirObjetivoMinimo,
+                            y.RirObjetivoMaximo))
+                        .ToList()))
+                .ToListAsync(cancellationToken);
+        }
+
+        public async Task<IReadOnlyCollection<LongitudinalHistoricalExposure>>
+            GetLongitudinalExerciseExposuresByUserIdAsync(
+                Guid exerciseId,
+                string userId,
+                DateTime fromUtc,
+                DateTime toUtcInclusive,
+                int maxDistinctSessions,
+                CancellationToken cancellationToken = default)
+        {
+            var boundedSessionIds = _context.SesionesEntrenamiento
+                .AsNoTracking()
+                .Where(x =>
+                    x.UsuarioId == userId &&
+                    x.Estado == EstadoSesionEntrenamiento.Completada &&
+                    x.HoraInicio >= fromUtc &&
+                    x.HoraInicio <= toUtcInclusive &&
+                    x.Ejercicios.Any(y =>
+                        y.EjercicioId == exerciseId &&
+                        (y.Omitido || y.Series.Any(z =>
+                            z.Completada &&
+                            z.Repeticiones >= 1 &&
+                            z.Repeticiones <= 200 &&
+                            z.Peso >= 0m &&
+                            z.Peso <= 1000m &&
+                            (!z.Rir.HasValue || (z.Rir.Value >= 0 && z.Rir.Value <= 5)) &&
+                            z.FechaHoraRegistro != default))))
+                .OrderByDescending(x => x.HoraInicio)
+                .ThenByDescending(x => x.Id)
+                .Select(x => x.Id)
+                .Take(maxDistinctSessions);
+
+            return await _context.EjerciciosSesion
+                .AsNoTracking()
+                .Where(x =>
+                    boundedSessionIds.Contains(x.SesionEntrenamientoId) &&
+                    x.EjercicioId == exerciseId &&
+                    (x.Omitido || x.Series.Any(y =>
+                        y.Completada &&
+                        y.Repeticiones >= 1 &&
+                        y.Repeticiones <= 200 &&
+                        y.Peso >= 0m &&
+                        y.Peso <= 1000m &&
+                        (!y.Rir.HasValue || (y.Rir.Value >= 0 && y.Rir.Value <= 5)) &&
+                        y.FechaHoraRegistro != default)))
+                .OrderByDescending(x => x.SesionEntrenamiento.HoraInicio)
+                .ThenByDescending(x => x.SesionEntrenamientoId)
+                .ThenBy(x => x.Orden)
+                .ThenBy(x => x.Id)
+                .Select(x => new LongitudinalHistoricalExposure(
+                    x.Id,
+                    x.SesionEntrenamientoId,
+                    x.EjercicioId,
+                    x.SesionEntrenamiento.HoraInicio,
+                    x.SesionEntrenamiento.Estado,
+                    x.Omitido,
                     new ProgressPrescriptionSnapshot(
                         x.SeriesObjetivo,
                         x.RepeticionesMinimasObjetivo,
