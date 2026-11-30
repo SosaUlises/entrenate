@@ -651,6 +651,7 @@ namespace Entrenate.Application.UnitTests.Coach.Progress.Analysis
                     : (IReadOnlyCollection<ProgressExposure>)[]);
 
             public Task<IReadOnlyCollection<Entrenate.Application.Coach.Longitudinal.LongitudinalHistoricalExposure>> GetLongitudinalExerciseExposuresByUserIdAsync(Guid exerciseId, string userId, DateTime fromUtc, DateTime toUtcInclusive, int maxDistinctSessions, CancellationToken cancellationToken = default) => throw new NotImplementedException();
+            public Task<Entrenate.Application.Coach.Longitudinal.TrainingPatternHistoryQueryResult> GetCompletedSessionsForPatternAnalysisAsync(string userId, DateTime fromUtc, DateTime toUtcInclusive, int maxDistinctSessions, CancellationToken cancellationToken = default) => throw new NotImplementedException();
             public Task<bool> HasActiveSessionAsync(string userId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
             public Task<SesionEntrenamiento?> GetActiveByUserIdAsync(string userId, CancellationToken cancellationToken = default) => throw new NotImplementedException();
             public Task<SesionEntrenamiento?> GetByIdAndUserIdAsync(Guid sessionId, string userId, CancellationToken cancellationToken = default) => throw new NotImplementedException();

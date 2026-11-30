@@ -451,6 +451,168 @@ namespace Entrenate.Infrastructure.Persistence.Repositories
                 .ToListAsync(cancellationToken);
         }
 
+        public async Task<TrainingPatternHistoryQueryResult>
+            GetCompletedSessionsForPatternAnalysisAsync(
+                string userId,
+                DateTime fromUtc,
+                DateTime toUtcInclusive,
+                int maxDistinctSessions,
+                CancellationToken cancellationToken = default)
+        {
+            var probeSessionIds = await _context.SesionesEntrenamiento
+                .AsNoTracking()
+                .Where(x =>
+                    x.UsuarioId == userId &&
+                    x.Estado == EstadoSesionEntrenamiento.Completada &&
+                    x.HoraInicio >= fromUtc &&
+                    x.HoraInicio <= toUtcInclusive)
+                .OrderByDescending(x => x.HoraInicio)
+                .ThenByDescending(x => x.Id)
+                .Select(x => x.Id)
+                .Take(maxDistinctSessions + 1)
+                .ToListAsync(cancellationToken);
+
+            var hasMore = probeSessionIds.Count > maxDistinctSessions;
+            var sessionIds = hasMore
+                ? probeSessionIds.Take(maxDistinctSessions).ToList()
+                : probeSessionIds;
+
+            if (sessionIds.Count == 0)
+            {
+                return new TrainingPatternHistoryQueryResult([], false);
+            }
+
+            // Query 1: Bounded session headers and confirmed pre-session adaptations
+            var sessionHeaders = await _context.SesionesEntrenamiento
+                .AsNoTracking()
+                .Where(x => sessionIds.Contains(x.Id))
+                .OrderByDescending(x => x.HoraInicio)
+                .ThenByDescending(x => x.Id)
+                .Select(x => new
+                {
+                    x.Id,
+                    x.HoraInicio,
+                    x.HoraFin,
+                    x.Estado,
+                    PreSessionAdaptation = x.Adaptacion == null
+                        ? null
+                        : new HistoricalSessionAdaptationRecord(
+                            x.Adaptacion.Id,
+                            x.Adaptacion.AvailableMinutes,
+                            x.Adaptacion.EffortPreference,
+                            x.Adaptacion.FechaConfirmacionUtc,
+                            x.Adaptacion.Cambios
+                                .OrderBy(c => c.Orden)
+                                .Select(c => new HistoricalPreSessionChangeRecord(
+                                    c.TipoCambio,
+                                    c.EjercicioOriginalId,
+                                    c.EjercicioAdaptadoId,
+                                    c.SeriesOriginal,
+                                    c.SeriesAdaptada,
+                                    c.Motivo))
+                                .ToList())
+                })
+                .ToListAsync(cancellationToken);
+
+            // Query 2: Confirmed Live Coach adaptations for the bounded sessions
+            var liveAdaptations = await _context.AdaptacionesLiveCoachSesiones
+                .AsNoTracking()
+                .Where(x => sessionIds.Contains(x.SesionEntrenamientoId))
+                .OrderBy(x => x.FechaAplicacionUtc)
+                .ThenBy(x => x.Id)
+                .Select(x => new
+                {
+                    x.SesionEntrenamientoId,
+                    Record = new HistoricalLiveCoachAdaptationRecord(
+                        x.Id,
+                        x.Tipo,
+                        x.FechaAplicacionUtc,
+                        x.EjercicioSesionId,
+                        x.SerieEfectivaDesde,
+                        x.RepeticionesMinimasAnteriores,
+                        x.RepeticionesMaximasAnteriores,
+                        x.RepeticionesMinimasNuevas,
+                        x.RepeticionesMaximasNuevas,
+                        x.RirMinimoAnterior,
+                        x.RirMaximoAnterior,
+                        x.RirMinimoNuevo,
+                        x.RirMaximoNuevo)
+                })
+                .ToListAsync(cancellationToken);
+
+            // Query 3: Session exercises, current catalog muscle groups, and valid completed sets with snapshots
+            var exercises = await _context.EjerciciosSesion
+                .AsNoTracking()
+                .Where(x => sessionIds.Contains(x.SesionEntrenamientoId))
+                .OrderBy(x => x.Orden)
+                .ThenBy(x => x.Id)
+                .Select(x => new
+                {
+                    x.SesionEntrenamientoId,
+                    Record = new HistoricalSessionExerciseRecord(
+                        x.Id,
+                        x.EjercicioId,
+                        x.Ejercicio.Nombre,
+                        x.Ejercicio.GrupoMuscularPrincipal,
+                        x.Ejercicio.GruposMuscularesSecundarios
+                            .OrderBy(g => g.GrupoMuscular)
+                            .Select(g => g.GrupoMuscular)
+                            .ToList(),
+                        x.Orden,
+                        x.Omitido,
+                        new ProgressPrescriptionSnapshot(
+                            x.SeriesObjetivo,
+                            x.RepeticionesMinimasObjetivo,
+                            x.RepeticionesMaximasObjetivo,
+                            x.RirObjetivoMinimo,
+                            x.RirObjetivoMaximo,
+                            x.DescansoObjetivoSegundos),
+                        x.Series
+                            .Where(y =>
+                                y.Completada &&
+                                y.Repeticiones >= 1 &&
+                                y.Repeticiones <= 200 &&
+                                y.Peso >= 0m &&
+                                y.Peso <= 1000m &&
+                                (!y.Rir.HasValue || (y.Rir.Value >= 0 && y.Rir.Value <= 5)) &&
+                                y.FechaHoraRegistro != default)
+                            .OrderBy(y => y.NumeroSerie)
+                            .ThenBy(y => y.Id)
+                            .Select(y => new ProgressCompletedSet(
+                                y.NumeroSerie,
+                                y.Peso,
+                                y.Repeticiones,
+                                y.Rir,
+                                y.RepeticionesObjetivoMinimas,
+                                y.RepeticionesObjetivoMaximas,
+                                y.RirObjetivoMinimo,
+                                y.RirObjetivoMaximo))
+                            .ToList())
+                })
+                .ToListAsync(cancellationToken);
+
+            var liveBySession = liveAdaptations
+                .GroupBy(x => x.SesionEntrenamientoId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyCollection<HistoricalLiveCoachAdaptationRecord>)g.Select(i => i.Record).ToList());
+
+            var exercisesBySession = exercises
+                .GroupBy(x => x.SesionEntrenamientoId)
+                .ToDictionary(g => g.Key, g => (IReadOnlyCollection<HistoricalSessionExerciseRecord>)g.Select(i => i.Record).ToList());
+
+            var snapshots = sessionHeaders
+                .Select(s => new HistoricalSessionPatternSnapshot(
+                    s.Id,
+                    s.HoraInicio,
+                    s.HoraFin,
+                    s.Estado,
+                    s.PreSessionAdaptation,
+                    liveBySession.TryGetValue(s.Id, out var live) ? live : [],
+                    exercisesBySession.TryGetValue(s.Id, out var exs) ? exs : []))
+                .ToList();
+
+            return new TrainingPatternHistoryQueryResult(snapshots, hasMore);
+        }
+
         public async Task AddAsync(
             SesionEntrenamiento session,
             CancellationToken cancellationToken = default)

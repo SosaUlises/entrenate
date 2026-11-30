@@ -78,6 +78,14 @@ namespace Entrenate.Application.Common.Interfaces
                 int maxDistinctSessions,
                 CancellationToken cancellationToken = default);
 
+        Task<TrainingPatternHistoryQueryResult>
+            GetCompletedSessionsForPatternAnalysisAsync(
+                string userId,
+                DateTime fromUtc,
+                DateTime toUtcInclusive,
+                int maxDistinctSessions,
+                CancellationToken cancellationToken = default);
+
         Task AddAsync(
             SesionEntrenamiento session,
             CancellationToken cancellationToken = default);

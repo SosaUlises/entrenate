@@ -32,13 +32,13 @@ providers.
 
 - **LTI 1.0 — Historical Training Evidence** *(implemented)*
 - **LTI 1.1 — Longitudinal Performance Analysis** *(implemented)*
-- **LTI 1.2 — Training Pattern Detection** *(planned)*
+- **LTI 1.2 — Training Pattern Detection** *(implemented)*
 - **LTI 1.3 — History-Aware Routine Planner** *(planned)*
 - **LTI 1.4 — History-Aware Adaptive Training** *(planned)*
 - **LTI 1.5 — Intelligence Transparency & Closure** *(planned)*
 
-LTI 1.0 and LTI 1.1 are implemented in the current scope. Future blocks remain
-specification-level roadmap items.
+LTI 1.0, LTI 1.1, and LTI 1.2 are implemented in the current scope. Future
+blocks remain specification-level roadmap items.
 
 ## 3. LTI 1.0 Scope — Historical Training Evidence
 
@@ -252,14 +252,90 @@ All reliability guarantees from LTI 1.0 are reused via
   whenever comparability, sample size, or signal coherence cannot defend a
   trend, accompanied by structured `ReasonCodes` and `InterpretationLimitations`.
 
-## 8. Known Limitations (LTI 1.0–1.1)
+## 8. LTI 1.2 Scope — Training Pattern Detection
+
+LTI 1.2 adds deterministic historical pattern detection inside
+`Entrenate.Application.Coach.Longitudinal` (`TrainingPatternPolicy`,
+`TrainingPatternModels`, `TrainingWorkloadAnalyzer`, `TrainingPatternDetector`,
+and internal MediatR use case `AnalyzeTrainingPatternsQuery`), backed by a
+bounded, grouped 3-query repository method
+(`ITrainingSessionRepository.GetCompletedSessionsForPatternAnalysisAsync`) that
+avoids N+1 queries and Cartesian multi-collection joins.
+
+### 8.1 Pattern Types, Temporal Policy & Recurrence Rules (`lti-1.2.0`)
+
+- **Pattern types (`TrainingPatternType`):**
+  1. `RecurringMissedRepetitions` (exercise scope)
+  2. `RecurringExcessiveEffort` (exercise scope)
+  3. `RecurringExerciseOmission` (exercise scope)
+  4. `RecurringTimeConstraints` (session scope)
+  5. `RecurringReportedFatigue` (session scope)
+  6. `RecurringTrainingAdaptations` (session scope)
+- **Temporal & recurrence policy:**
+  - Historical window: `56` days (8 weeks), capped at `24` distinct completed
+    sessions (`IsHistoryTruncated` explicitly flagged if more sessions exist).
+  - Minimum evaluable opportunities: `3` distinct sessions.
+  - Minimum distinct-session occurrences: `2`.
+  - Recurrence proportion threshold: `>= 50%`.
+  - Per-exposure affected threshold (reps or effort): `>= 50%` of evaluable
+    planned sets (with `>= 50%` RIR coverage required for effort).
+  - `EvidenceLevel.High` requires `>= 4` evaluable opportunities, `>= 3`
+    occurrences, `>= 14` days span, no legacy fallback ambiguity, and
+    non-truncated history.
+
+### 8.2 Denominators, Omissions & Adaptations
+
+- **Omissions:** denominator = distinct sessions where the exercise was present
+  (never sessions where the exercise was absent); numerator = distinct sessions
+  with persisted `Omitido = true`. Multiple appearances in one session collapse
+  to 1 opportunity. Reason is always `OmissionReasonUnknown` because omission
+  reasons are not persisted.
+- **Time constraints:** attributed ONLY to applied adaptations with explicit
+  time evidence (`SesionAdaptacion.AvailableMinutes`, `SeriesReducidasPorTiempo`,
+  `AccesorioEliminadoPorTiempo`, or `TipoAdaptacionLiveCoach.Tiempo`). Never
+  inferred from short elapsed duration, current profile duration, or
+  unbroken-down `Combinada` adaptations.
+- **Reported fatigue:** attributed ONLY to `TipoAdaptacionLiveCoach.Fatiga`.
+  Never inferred from low RIR, `Rendimiento`, `Combinada`, or pre-session
+  `PreferenciaEsfuerzoSesion.Liviana`.
+- **Session-level adaptations** are deduplicated per session and by adaptation
+  ID, never attributed to individual exercises, and never framed as failures.
+
+### 8.3 Workload, Primary Muscle Volume, Observable Adherence & LTI 1.1 Reuse
+
+- **Workload (`TrainingWorkloadSummary`):** separates `ObservablePlannedSets`,
+  `CompletedPlannedSets` (including real sets completed before omission),
+  `ExtraSetsCompleted`, `TotalCompletedSets`, and `UncompletedPlannedSets`.
+  `PlannedSetComplianceRatio` uses strictly `CompletedPlannedSets / ObservablePlannedSets`.
+- **Muscle volume:** aggregated by `PrimaryMuscleGroup` from the current
+  `Ejercicio` catalog (explicitly flagged via
+  `MuscleClassificationFromCurrentCatalog`); secondary muscles are listed
+  contextually without double-counting or arbitrary weights.
+- **Observable adherence:** reports completed session frequency in window and
+  intra-session planned-set compliance; never invents a scheduled-attendance
+  percentage because unstarted planned days are not persisted historically.
+- **LTI 1.1 integration:** each exercise in `ExerciseEvidence` carries its
+  `LongitudinalPerformanceAnalysis` computed by reusing
+  `LongitudinalPerformanceAnalyzer.Analyze` from the already-loaded sessions
+  (zero extra DB queries, zero rule duplication).
+
+### 8.4 Historical Data Not Available in Current Schema
+
+- Historical target session duration (only `SesionAdaptacion.AvailableMinutes`
+  when Adaptive Training was used; `HoraFin - HoraInicio` is elapsed wall time).
+- Individual omission reason or omit-then-reactivate audit trail.
+- Component breakdown of `TipoAdaptacionLiveCoach.Combinada`.
+- Individual exercise linkage for session-level Live Coach adaptations.
+- Complete unadapted original routine snapshot for all sessions.
+- Historical record of planned training days that were never started.
+- Historical snapshot of muscle-group catalog assignments.
+
+## 9. Known Limitations (LTI 1.0–1.2)
 
 - Progress Coach's immediate recommendation window remains 3 recent completed
   sessions.
-- Training pattern detection (recurrent omissions, adherence, time constraints,
-  muscle-group volume) belongs to LTI 1.2; history-aware planning belongs to
-  LTI 1.3–1.4; public API/UI transparency belongs to LTI 1.5.
-- Both LTI 1.0 and LTI 1.1 EF Core projections were validated via Npgsql
+- History-aware Routine Planner and Adaptive Training belong to LTI 1.3–1.4;
+  public API/UI transparency belongs to LTI 1.5.
+- LTI 1.0, LTI 1.1, and LTI 1.2 EF Core projections were validated via Npgsql
   `ToQueryString()` SQL translation; live execution against an isolated
-  PostgreSQL instance remains pending for LTI 1.5 (or when an isolated local
-  PostgreSQL instance is available).
+  PostgreSQL instance remains pending for LTI 1.5.

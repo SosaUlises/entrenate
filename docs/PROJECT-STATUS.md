@@ -29,13 +29,37 @@
 ## Current work
 
 - **Product roadmap priority order (updated):**
-  1. **Longitudinal Training Intelligence** *(active — LTI 1.0 and LTI 1.1 closed locally; next: LTI 1.2)*
+  1. **Longitudinal Training Intelligence** *(active — LTI 1.0, LTI 1.1 and LTI 1.2 closed locally; next: LTI 1.3)*
   2. **Training Reliability** *(pending)*
   3. **Mobile Experience** *(pending)*
   4. **Product Consolidation** *(pending)*
   5. **Production Readiness** *(postponed, not cancelled — all operational items preserved below)*
   6. **Beta Testing & TFI Validation** *(pending)*
   7. **Entrenate V1.0** *(pending)*
+
+- **Longitudinal Training Intelligence — LTI 1.2 · Training Pattern Detection — CLOSED (Local Validation).**
+  - **Pattern engine & internal use case.** Added `TrainingPatternPolicy`
+    (`lti-1.2.0`: 56-day window, max 24 distinct completed sessions, min 3
+    evaluable opportunities, min 2 distinct-session occurrences, `>= 50%`
+    recurrence), `TrainingPatternModels`, `TrainingWorkloadAnalyzer`,
+    `TrainingPatternDetector`, bounded grouped repository query
+    (`GetCompletedSessionsForPatternAnalysisAsync`) and internal MediatR use
+    case (`AnalyzeTrainingPatternsQuery`). Detects recurring missed reps,
+    recurring excessive effort, recurring explicit omissions (with unknown
+    reason), recurring explicit time constraints, recurring explicitly reported
+    fatigue, and recurring applied adaptations; computes prescribed-vs-actual
+    workload, primary-muscle volume without secondary double-counting, and
+    observable intra-session adherence; and integrates LTI 1.1 longitudinal
+    trends per exercise without extra DB queries or rule duplication.
+  - **Validation.** Backend Release build (0 errors, 0 warnings), 926 backend
+    tests (877 Application + 49 Infrastructure, including 45 targeted LTI 1.2
+    behavioral tests and an EF Core Npgsql SQL translation test for all
+    bounded queries), EF Core pending-model check (0 changes), `git diff --check`
+    and directed secret scanning passed locally. Live PostgreSQL execution of
+    LTI 1.0–1.2 projections remains pending for LTI 1.5.
+  - **Next step.** Review LTI 1.2 changes, commit on
+    `feat/longitudinal-training-intelligence`, and proceed to **LTI 1.3 —
+    History-Aware Routine Planner** when approved.
 
 - **Longitudinal Training Intelligence — LTI 1.1 · Longitudinal Performance Analysis — CLOSED (Local Validation).**
   - **Engine & internal use case.** Added `Entrenate.Application.Coach.Longitudinal`
