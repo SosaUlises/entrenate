@@ -29,13 +29,50 @@
 ## Current work
 
 - **Product roadmap priority order (updated):**
-  1. **Longitudinal Training Intelligence** *(active — LTI 1.0, LTI 1.1 and LTI 1.2 closed locally; next: LTI 1.3)*
+  1. **Longitudinal Training Intelligence** *(active — LTI 1.0, LTI 1.1, LTI 1.2 and LTI 1.3 closed locally; next: LTI 1.4)*
   2. **Training Reliability** *(pending)*
   3. **Mobile Experience** *(pending)*
   4. **Product Consolidation** *(pending)*
   5. **Production Readiness** *(postponed, not cancelled — all operational items preserved below)*
   6. **Beta Testing & TFI Validation** *(pending)*
   7. **Entrenate V1.0** *(pending)*
+
+- **Longitudinal Training Intelligence — LTI 1.3 · History-Aware Routine Planner — CLOSED (Local Validation).**
+  - **Pre-check quality fixes in LTI 1.2.** Tightened `TrainingPatternDetector`
+    so `SesionAdaptacion.AvailableMinutes` alone no longer flags an explicit
+    time constraint without an actual time-reduction change
+    (`SeriesReducidasPorTiempo`, `AccesorioEliminadoPorTiempo`, or Live Coach
+    `Tiempo`), and required `>= 50%` of `PlannedSets` coverage for both rep and
+    RIR pattern evaluability (`MinPlannedSetCoverageForRepPattern = 0.50m`).
+  - **History-aware Routine Planner personalization.** Added
+    `Entrenate.Application.Coach.RoutinePlanner.Personalization`
+    (`RoutinePlannerHistoricalContext`, `RoutinePlannerPersonalizationPolicy`
+    `lti-1.3.0`, and `RoutinePlannerPersonalizationEvaluator`) reusing LTI 1.1
+    and LTI 1.2 from a single bounded grouped history fetch inside
+    `RoutinePlannerProposalGenerator` (zero N+1 queries, zero new DB tables or
+    migrations, zero HTTP contract changes). Integrated bounded deterministic
+    influences into `RoutineExerciseSelector` (continuity preference and
+    `High`-evidence optional-accessory omission deprioritization after all
+    structural/equipment/variety rules and before `Code` tie-breaking, always
+    protecting fundamental compounds), `RoutinePrescriptionEngine` (`+1` RIR
+    capped at `5` for `High`-evidence recurring excessive effort; compact `95%`
+    duration fitting trimming optional accessories for `High`-evidence
+    recurring time constraints when current target duration has not increased
+    `> 25%` over historical median), `RoutinePlannerProposalBuilder`, and
+    `RoutinePlannerExplanationGenerator` (appending applied historical reasons
+    only when influences actually changed the proposal). Preserves bit-for-bit
+    identical baseline proposals without history or with `Low` evidence, plus
+    existing confirmation, idempotency, staleness detection (`CanonicalHash`),
+    and per-user isolation.
+  - **Validation.** Backend Release build (0 errors, 0 warnings), 942 backend
+    tests (893 Application + 49 Infrastructure, including 15 targeted LTI 1.3
+    behavioral/integration tests and 2 LTI 1.2 pre-check regression tests),
+    EF Core pending-model check (0 changes), `git diff --check` and directed
+    secret scanning passed locally. Live PostgreSQL execution of LTI 1.0–1.3
+    projections remains pending for LTI 1.5.
+  - **Next step.** Review LTI 1.3 changes, commit on
+    `feat/longitudinal-training-intelligence`, and proceed to **LTI 1.4 —
+    History-Aware Adaptive Training** when approved.
 
 - **Longitudinal Training Intelligence — LTI 1.2 · Training Pattern Detection — CLOSED (Local Validation).**
   - **Pattern engine & internal use case.** Added `TrainingPatternPolicy`

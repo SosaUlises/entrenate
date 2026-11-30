@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection;
+using Entrenate.Application.Coach.RoutinePlanner.Personalization;
 using Entrenate.Application.Coach.RoutinePlanner.Prescription;
 using Entrenate.Application.Coach.RoutinePlanner.WeeklyStructure;
 
@@ -42,16 +43,22 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
             var weeklyStructure = WeeklyRoutineStructurePlanner.Build(
                 input.DaysPerWeek,
                 preferredDays);
+            var personalization = RoutinePlannerPersonalizationEvaluator.Evaluate(
+                input,
+                catalog,
+                availableEquipmentIds.ToHashSet());
             var selection = RoutineExerciseSelector.Select(
                 weeklyStructure,
                 catalog,
-                availableEquipmentIds);
+                availableEquipmentIds,
+                personalization);
             var prescription = RoutinePrescriptionEngine.Prescribe(
                 selection,
                 new RoutinePrescriptionProfile(
                     input.Goal,
                     input.ExperienceLevel,
-                    input.TargetSessionDurationMinutes));
+                    input.TargetSessionDurationMinutes),
+                personalization);
             var feasibility = MapFeasibility(prescription.Feasibility);
             var days = BuildDays(
                 weeklyStructure,
@@ -84,7 +91,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
                 days,
                 prescription.WeeklyMuscleVolumes,
                 selection.Diagnostics,
-                prescription.PrescriptionDiagnostics);
+                prescription.PrescriptionDiagnostics,
+                personalization?.Influences.ToArray());
         }
 
         private static IReadOnlyList<RoutinePlannerProposalDay> BuildDays(

@@ -1,3 +1,5 @@
+using Entrenate.Application.Coach.Progress.Recommendations;
+using Entrenate.Application.Coach.RoutinePlanner.Personalization;
 using Entrenate.Application.Coach.RoutinePlanner.WeeklyStructure;
 using Entrenate.Domain.Enums;
 
@@ -110,7 +112,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection
         public static WeeklyExerciseSelection Select(
             WeeklyRoutineStructure weeklyStructure,
             IReadOnlyCollection<PlannerExerciseCandidate> catalog,
-            IReadOnlyCollection<Guid> availableEquipmentIds)
+            IReadOnlyCollection<Guid> availableEquipmentIds,
+            RoutinePlannerPersonalizationPlan? personalization = null)
         {
             ArgumentNullException.ThrowIfNull(weeklyStructure);
             ArgumentNullException.ThrowIfNull(catalog);
@@ -144,7 +147,7 @@ namespace Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection
                 for (var index = 0; index < definitions.Count; index++)
                 {
                     var definition = definitions[index];
-                    var candidates = eligibleExercises
+                    var slotPool = eligibleExercises
                         .Where(candidate =>
                             candidate.ExerciseType ==
                                 definition.RequiredExerciseType &&
@@ -152,6 +155,9 @@ namespace Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection
                                 candidate.MovementPattern!.Value) &&
                             !selectedInSession.Contains(
                                 candidate.ExerciseId))
+                        .ToArray();
+
+                    var baselineSelected = slotPool
                         .OrderBy(candidate => GetUsage(
                             patternUsage,
                             candidate.MovementPattern!.Value))
@@ -169,8 +175,39 @@ namespace Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection
                         .ThenBy(candidate => candidate.Code,
                             StringComparer.Ordinal)
                         .ThenBy(candidate => candidate.ExerciseId)
+                        .FirstOrDefault();
+
+                    var candidates = slotPool
+                        .OrderBy(candidate => GetUsage(
+                            patternUsage,
+                            candidate.MovementPattern!.Value))
+                        .ThenBy(candidate => GetUsage(
+                            muscleGroupUsage,
+                            candidate.PrimaryMuscleGroup))
+                        .ThenBy(candidate => GetUsage(
+                            equivalentFocusUsage,
+                            candidate.ExerciseId))
+                        .ThenBy(candidate => previousSessionExercises.Contains(
+                            candidate.ExerciseId))
+                        .ThenBy(candidate => GetUsage(
+                            exerciseUsage,
+                            candidate.ExerciseId))
+                        .ThenBy(candidate => GetHistoricalSelectionRank(
+                            candidate,
+                            definition.Role,
+                            personalization))
+                        .ThenBy(candidate => candidate.Code,
+                            StringComparer.Ordinal)
+                        .ThenBy(candidate => candidate.ExerciseId)
                         .ToArray();
                     var selected = candidates.FirstOrDefault();
+
+                    RecordSelectionPersonalization(
+                        definition.Role,
+                        baselineSelected,
+                        selected,
+                        slotPool,
+                        personalization);
                     SelectedRoutineExercise? selectedExercise = null;
 
                     if (selected is null)
@@ -259,6 +296,105 @@ namespace Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection
                 DetermineFeasibility(diagnostics),
                 sessions,
                 diagnostics);
+        }
+
+        private static int GetHistoricalSelectionRank(
+            PlannerExerciseCandidate candidate,
+            ExerciseSlotRole role,
+            RoutinePlannerPersonalizationPlan? personalization)
+        {
+            if (personalization is null)
+            {
+                return 0;
+            }
+
+            if (role == ExerciseSlotRole.Accessory &&
+                personalization.OmissionDeprioritizedAccessoryIds.Contains(candidate.ExerciseId))
+            {
+                return 1;
+            }
+
+            if (personalization.ContinuityPreferredExerciseIds.Contains(candidate.ExerciseId))
+            {
+                return -1;
+            }
+
+            return 0;
+        }
+
+        private static void RecordSelectionPersonalization(
+            ExerciseSlotRole role,
+            PlannerExerciseCandidate? baselineSelected,
+            PlannerExerciseCandidate? selected,
+            IReadOnlyList<PlannerExerciseCandidate> slotPool,
+            RoutinePlannerPersonalizationPlan? personalization)
+        {
+            if (personalization is null || selected is null)
+            {
+                return;
+            }
+
+            if (baselineSelected is not null &&
+                selected.ExerciseId != baselineSelected.ExerciseId)
+            {
+                if (personalization.ContinuityPreferredExerciseIds.Contains(selected.ExerciseId))
+                {
+                    personalization.RecordInfluence(new RoutinePlannerHistoricalInfluence(
+                        RoutinePlannerHistoricalInfluenceType.PreferExerciseContinuity,
+                        RoutinePlannerInfluenceDisposition.Applied,
+                        selected.ExerciseId,
+                        selected.Code,
+                        selected.Name,
+                        EvidenceLevel.Medium,
+                        "ExerciseContinuityPreferred",
+                        null,
+                        $"Se favoreció la continuidad de {selected.Name} frente a {baselineSelected.Name} por progreso histórico sostenido."));
+                }
+
+                if (role == ExerciseSlotRole.Accessory &&
+                    personalization.OmissionDeprioritizedAccessoryIds.Contains(baselineSelected.ExerciseId))
+                {
+                    personalization.RecordInfluence(new RoutinePlannerHistoricalInfluence(
+                        RoutinePlannerHistoricalInfluenceType.DeprioritizeRecurringOmittedAccessory,
+                        RoutinePlannerInfluenceDisposition.Applied,
+                        baselineSelected.ExerciseId,
+                        baselineSelected.Code,
+                        baselineSelected.Name,
+                        EvidenceLevel.High,
+                        "RecurringOmittedAccessoryReplacedByAlternative",
+                        null,
+                        $"Se seleccionó {selected.Name} como alternativa al accesorio {baselineSelected.Name} por omisiones recurrentes registradas."));
+                }
+            }
+            else if (personalization.OmissionDeprioritizedAccessoryIds.Contains(selected.ExerciseId))
+            {
+                if (role != ExerciseSlotRole.Accessory)
+                {
+                    personalization.RecordInfluence(new RoutinePlannerHistoricalInfluence(
+                        RoutinePlannerHistoricalInfluenceType.InformRecurringOmission,
+                        RoutinePlannerInfluenceDisposition.Discarded,
+                        selected.ExerciseId,
+                        selected.Code,
+                        selected.Name,
+                        EvidenceLevel.High,
+                        "FundamentalExerciseProtected",
+                        "FundamentalExerciseProtected",
+                        $"Se conservó {selected.Name} por ser un ejercicio fundamental pese a omisiones históricas registradas."));
+                }
+                else if (slotPool.Count <= 1)
+                {
+                    personalization.RecordInfluence(new RoutinePlannerHistoricalInfluence(
+                        RoutinePlannerHistoricalInfluenceType.DeprioritizeRecurringOmittedAccessory,
+                        RoutinePlannerInfluenceDisposition.Discarded,
+                        selected.ExerciseId,
+                        selected.Code,
+                        selected.Name,
+                        EvidenceLevel.High,
+                        "NoAlternativeAvailable",
+                        "NoAlternativeAvailable",
+                        $"Se conservó el accesorio {selected.Name} porque no existía una alternativa compatible equivalente."));
+                }
+            }
         }
 
         private static bool IsEligible(

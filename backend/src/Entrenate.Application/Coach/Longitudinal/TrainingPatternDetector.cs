@@ -167,8 +167,7 @@ namespace Entrenate.Application.Coach.Longitudinal
                     sessionEventCount++;
                     var pre = session.PreSessionAdaptation;
 
-                    if (pre.AvailableMinutes.HasValue ||
-                        pre.Changes.Any(c =>
+                    if (pre.Changes.Any(c =>
                             c.ChangeType is TipoCambioAdaptacionSesion.SeriesReducidasPorTiempo
                                 or TipoCambioAdaptacionSesion.AccesorioEliminadoPorTiempo))
                     {
@@ -434,8 +433,10 @@ namespace Entrenate.Application.Coach.Longitudinal
                             continue;
                         }
 
+                        var plannedTargetCount = Math.Max(1, item.Exercise.Prescription.PlannedSets);
                         var repSets = plannedSets.Where(s => s.Target.HasRepetitionTarget).ToList();
-                        if (repSets.Count > 0)
+                        var repCoverage = (decimal)repSets.Count / plannedTargetCount;
+                        if (repSets.Count > 0 && repCoverage >= policy.MinPlannedSetCoverageForRepPattern)
                         {
                             sessionRepEvaluable = true;
                             if (repSets.Any(s => s.Target.Provenance == HistoricalTargetProvenance.ExerciseSessionFallback))
@@ -451,7 +452,7 @@ namespace Entrenate.Application.Coach.Longitudinal
                         }
 
                         var rirKnownSets = plannedSets.Where(s => s.Rir.HasValue && s.Target.HasRirTarget).ToList();
-                        var rirCoverage = (decimal)rirKnownSets.Count / plannedSets.Count;
+                        var rirCoverage = (decimal)rirKnownSets.Count / plannedTargetCount;
                         if (rirKnownSets.Count > 0 && rirCoverage >= policy.MinRirCoverageForEffortPattern)
                         {
                             sessionRirEvaluable = true;

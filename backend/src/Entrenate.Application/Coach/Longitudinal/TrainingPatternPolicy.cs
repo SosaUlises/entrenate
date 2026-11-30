@@ -8,6 +8,7 @@ namespace Entrenate.Application.Coach.Longitudinal
         int MinDistinctSessionOccurrences = 2,
         decimal MinRecurrenceRatio = 0.50m,
         decimal ExposureAffectedSetRatio = 0.50m,
+        decimal MinPlannedSetCoverageForRepPattern = 0.50m,
         decimal MinRirCoverageForEffortPattern = 0.50m,
         int HighEvidenceMinOpportunities = 4,
         int HighEvidenceMinOccurrences = 3,

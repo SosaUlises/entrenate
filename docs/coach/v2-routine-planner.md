@@ -767,3 +767,50 @@ volumen secundario en V2. Son calibraciones futuras, no cambios de contrato:
 V2.5 quedó implementado sin drafts persistidos: preview y confirmación
 regeneran mediante la misma proyección. V2.6 puede explicar la propuesta, pero
 no cambiarla ni persistir ajustes sin repetir preview y confirmación.
+
+## 21. Personalización histórica (LTI 1.3)
+
+A partir de LTI 1.3 (`Entrenate.Application.Coach.RoutinePlanner.Personalization`,
+política `lti-1.3.0`), `RoutinePlannerProposalGenerator` puede consultar de forma
+acotada y en una única operación agrupada el historial reciente del usuario
+(`ITrainingSessionRepository.GetCompletedSessionsForPatternAnalysisAsync`) y
+reutilizar `TrainingPatternDetector` (LTI 1.2) junto con las tendencias por
+ejercicio de LTI 1.1 para construir un `RoutinePlannerHistoricalContext`
+opcional.
+
+Reglas de precedencia y límites:
+
+- Las restricciones duras actuales (perfil, días semanales, duración objetivo,
+  equipamiento activo con semántica `AND`, cobertura de patrones esenciales y
+  límites de dominio) siempre prevalecen sobre cualquier señal histórica.
+- Sin historial o con evidencia `Low`/insuficiente, el motor produce una
+  propuesta idéntica a la línea base V2.4/V2.5 (incluyendo `CanonicalHash` y
+  `ProposalId`).
+- Las influencias permitidas son estrictamente acotadas y determinísticas:
+  1. **Continuidad de ejercicio** (`ImprovingRepetitions`, `ImprovingLoad`,
+     `ImprovingEfficiency` con evidencia `Medium`/`High` en historial no
+     truncado): desempate suave (`-1`) dentro del mismo patrón/slot entre
+     candidatos ya elegibles, después de las reglas de cobertura y variedad y
+     antes del desempate por `Codigo`.
+  2. **Depriorización de accesorio omitido recurrentemente**
+     (`RecurringExerciseOmission` con evidencia `High`): penalización suave
+     (`+1`) exclusivamente sobre accesorios no obligatorios cuando existe una
+     alternativa elegible; los ejercicios compuestos fundamentales nunca se
+     eliminan ni penalizan.
+  3. **Ajuste conservador de RIR** (`RecurringExcessiveEffort` con evidencia
+     `High` sin mejora de eficiencia contradictoria ni historial truncado):
+     `+1` en `MinRir`/`MaxRir` exclusivamente para el ejercicio afectado,
+     respetando el tope de dominio (`5`).
+  4. **Presupuesto compacto de sesión** (`RecurringTimeConstraints` con
+     evidencia `High` cuando la duración objetivo actual no creció más de 25%
+     respecto de la mediana histórica): objetivo compacto (`95%` de la duración
+     objetivo) que sólo recorta accesorios opcionales sin reducir descansos ni
+     modificar el perfil del usuario.
+- Las señales observacionales (`PossiblePlateau`, `DecliningPerformance`,
+  `RecurringMissedRepetitions`, `RecurringReportedFatigue`) nunca aplican
+  cambios automáticos ni reducciones agresivas.
+- Cuando se aplican influencias históricas, la explicación determinística
+  (`RoutinePlannerExplanationGenerator`) agrega un resumen sobrio basado en
+  datos reales; el contrato HTTP público (`RoutinePlannerProposalDto`), la
+  confirmación explícita, la idempotencia y la detección de propuestas
+  desactualizadas por `CanonicalHash` se mantienen intactos.

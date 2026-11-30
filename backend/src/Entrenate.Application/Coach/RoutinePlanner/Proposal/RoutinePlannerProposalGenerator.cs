@@ -1,4 +1,6 @@
+using Entrenate.Application.Coach.Longitudinal;
 using Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection;
+using Entrenate.Application.Coach.RoutinePlanner.Personalization;
 using Entrenate.Application.Common.Exceptions;
 using Entrenate.Application.Common.Interfaces;
 using Entrenate.Domain.Entidades;
@@ -10,15 +12,21 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
         private readonly ITrainingProfileRepository _profileRepository;
         private readonly IExerciseRepository _exerciseRepository;
         private readonly IEquipmentRepository _equipmentRepository;
+        private readonly ITrainingSessionRepository? _sessionRepository;
+        private readonly TimeProvider _timeProvider;
 
         public RoutinePlannerProposalGenerator(
             ITrainingProfileRepository profileRepository,
             IExerciseRepository exerciseRepository,
-            IEquipmentRepository equipmentRepository)
+            IEquipmentRepository equipmentRepository,
+            ITrainingSessionRepository? sessionRepository = null,
+            TimeProvider? timeProvider = null)
         {
             _profileRepository = profileRepository;
             _exerciseRepository = exerciseRepository;
             _equipmentRepository = equipmentRepository;
+            _sessionRepository = sessionRepository;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         public async Task<RoutinePlannerProposal> GenerateForUserAsync(
@@ -56,6 +64,37 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
                     exercise,
                     activeEquipmentIds))
                 .ToArray();
+
+            RoutinePlannerHistoricalContext? historicalContext = null;
+            if (_sessionRepository is not null)
+            {
+                var patternPolicy = TrainingPatternPolicy.Default;
+                var evaluatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+                var windowStartUtc = evaluatedAtUtc.AddDays(-patternPolicy.WindowDays);
+                var history = await _sessionRepository
+                    .GetCompletedSessionsForPatternAnalysisAsync(
+                        userId,
+                        windowStartUtc,
+                        evaluatedAtUtc,
+                        patternPolicy.MaxDistinctSessions,
+                        cancellationToken);
+
+                if (history.Sessions.Count > 0)
+                {
+                    var patternAnalysis = TrainingPatternDetector.Analyze(
+                        evaluatedAtUtc,
+                        history.Sessions,
+                        history.HasMoreSessionsInWindow,
+                        patternPolicy);
+
+                    if (patternAnalysis.SessionsConsidered > 0)
+                    {
+                        historicalContext = RoutinePlannerHistoricalContext
+                            .FromPatternAnalysis(patternAnalysis);
+                    }
+                }
+            }
+
             var input = new RoutinePlannerInput(
                 RoutinePlannerProposalBuilder.PolicyVersion,
                 profile.Objetivo,
@@ -68,7 +107,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
                 profile.Equipamientos
                     .Select(item => item.EquipamientoId)
                     .ToArray(),
-                catalog);
+                catalog,
+                historicalContext);
 
             return RoutinePlannerProposalBuilder.Build(input);
         }

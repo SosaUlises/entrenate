@@ -33,12 +33,12 @@ providers.
 - **LTI 1.0 — Historical Training Evidence** *(implemented)*
 - **LTI 1.1 — Longitudinal Performance Analysis** *(implemented)*
 - **LTI 1.2 — Training Pattern Detection** *(implemented)*
-- **LTI 1.3 — History-Aware Routine Planner** *(planned)*
+- **LTI 1.3 — History-Aware Routine Planner** *(implemented)*
 - **LTI 1.4 — History-Aware Adaptive Training** *(planned)*
 - **LTI 1.5 — Intelligence Transparency & Closure** *(planned)*
 
-LTI 1.0, LTI 1.1, and LTI 1.2 are implemented in the current scope. Future
-blocks remain specification-level roadmap items.
+LTI 1.0, LTI 1.1, LTI 1.2, and LTI 1.3 are implemented in the current scope.
+Future blocks remain specification-level roadmap items.
 
 ## 3. LTI 1.0 Scope — Historical Training Evidence
 
@@ -291,10 +291,18 @@ avoids N+1 queries and Cartesian multi-collection joins.
   to 1 opportunity. Reason is always `OmissionReasonUnknown` because omission
   reasons are not persisted.
 - **Time constraints:** attributed ONLY to applied adaptations with explicit
-  time evidence (`SesionAdaptacion.AvailableMinutes`, `SeriesReducidasPorTiempo`,
-  `AccesorioEliminadoPorTiempo`, or `TipoAdaptacionLiveCoach.Tiempo`). Never
-  inferred from short elapsed duration, current profile duration, or
-  unbroken-down `Combinada` adaptations.
+  time-reduction evidence (`SeriesReducidasPorTiempo`,
+  `AccesorioEliminadoPorTiempo`, or `TipoAdaptacionLiveCoach.Tiempo`).
+  `SesionAdaptacion.AvailableMinutes` alone is **not** sufficient when no
+  time-reduction change occurred (e.g., an adaptation driven solely by effort
+  preference), and time constraints are never inferred from short elapsed
+  duration, current profile duration, or unbroken-down `Combinada` adaptations.
+- **Set coverage for rep and effort patterns:** per-exposure evaluability for
+  both `RecurringMissedRepetitions` and `RecurringExcessiveEffort` requires
+  `>= 50%` coverage against `PlannedSets`
+  (`MinPlannedSetCoverageForRepPattern = 0.50m`,
+  `MinRirCoverageForEffortPattern = 0.50m`), preventing sparse 1-of-4-set
+  exposures from counting as full pattern occurrences.
 - **Reported fatigue:** attributed ONLY to `TipoAdaptacionLiveCoach.Fatiga`.
   Never inferred from low RIR, `Rendimiento`, `Combinada`, or pre-session
   `PreferenciaEsfuerzoSesion.Liviana`.
@@ -330,12 +338,79 @@ avoids N+1 queries and Cartesian multi-collection joins.
 - Historical record of planned training days that were never started.
 - Historical snapshot of muscle-group catalog assignments.
 
-## 9. Known Limitations (LTI 1.0–1.2)
+## 9. LTI 1.3 Scope — History-Aware Routine Planner
+
+LTI 1.3 integrates LTI 1.0–1.2 historical training evidence, longitudinal
+performance trends, and recurring training patterns into **Routine Planner V2**
+through `Entrenate.Application.Coach.RoutinePlanner.Personalization`
+(`RoutinePlannerHistoricalContext`, `RoutinePlannerPersonalizationPolicy`, and
+`RoutinePlannerPersonalizationEvaluator`), reusing `TrainingPatternDetector`
+(LTI 1.2) and `LongitudinalPerformanceAnalyzer` (LTI 1.1) from a single bounded
+grouped repository fetch inside `RoutinePlannerProposalGenerator`.
+
+No database schema changes, no EF Core migrations, no new HTTP endpoints, and
+no changes to `RoutinePlannerProposalDto`, Adaptive Training, Live Coach,
+Progress Coach V1, Post-Session Coach, or frontend are introduced.
+
+### 9.1 Personalization Policy (`lti-1.3.0`) & Rule Precedence
+
+Current hard constraints **always** take precedence over historical signals:
+
+1. Authenticated user profile, weekly frequency, target session duration, and
+   explicit preferred days.
+2. Active exercise catalog metadata and strict `AND` equipment eligibility.
+3. Essential movement-pattern coverage, session ordering, and A/B/C variety
+   rules.
+4. Domain invariants (reps, RIR `0..5`, rest bounds, weekly volume minimums).
+5. **LTI 1.3 bounded historical personalization** (applied only where eligible
+   and only with sufficient evidence).
+6. Deterministic `Code` and `ExerciseId` tie-breakers.
+
+When there is no history or all signals are `Low` / insufficient, Routine
+Planner V2 produces a bit-for-bit identical baseline proposal (including
+`CanonicalHash` and `ProposalId`).
+
+### 9.2 Permitted Influences, Bounds & Excluded Signals
+
+| Signal | Minimum Evidence | Permitted Influence | Hard Bound / Guardrail |
+| --- | --- | --- | --- |
+| `ImprovingRepetitions`, `ImprovingLoad`, `ImprovingEfficiency` | `Medium` or `High` (non-truncated history) | Soft continuity preference (`-1` rank) within the same movement-pattern slot | Only among currently eligible active exercises; never overrides equipment, required coverage, or variety rules |
+| `RecurringExerciseOmission` | `High` | Soft deprioritization (`+1` rank) for non-required accessories only | Only when an eligible alternative exists; fundamental compounds are strictly protected (`FundamentalExerciseProtected`) |
+| `RecurringExcessiveEffort` | `High` (non-truncated history) | `+1` to `MinRir` and `MaxRir` for the affected exercise only | Capped at domain ceiling (`MaxRir = 5`); discarded if contradictory `ImprovingEfficiency` is present |
+| `RecurringTimeConstraints` | `High` (non-truncated history) | Compact duration budget (`CompactDurationRatio = 0.95m` of `TargetSessionDurationMinutes`) | Trims optional non-required accessories only; never reduces rest seconds, removes required exercises, or mutates user profile; discarded if current target duration exceeds historical median by `> 25%` (`MaxDurationIncreaseRatioForHistoricalTimeConstraint = 1.25m`) |
+| `PossiblePlateau`, `DecliningPerformance`, `RecurringMissedRepetitions`, `RecurringReportedFatigue` | Any | `ObservedOnly` (recorded for traceability, zero automatic mutation) | Never triggers automatic deloads, exercise swaps, or volume cuts |
+
+### 9.3 Truncated History & Conflict Resolution
+
+- If the 24-session cap in LTI 1.2 was reached (`IsHistoryTruncated = true`),
+  historical patterns cannot reach `High` evidence and longitudinal trends are
+  capped below `High` for personalization eligibility, preventing partial
+  windows from driving automatic RIR, omission, or time-budget adjustments.
+- Conflicts between signals (e.g., `RecurringExcessiveEffort` alongside
+  `ImprovingEfficiency`) or between history and current profile (unavailable
+  equipment, increased session duration) are resolved deterministically and
+  recorded with explicit `RoutinePlannerInfluenceDisposition.Discarded` and
+  reason codes.
+
+### 9.4 Explanation Transparency & Confirmation Stability
+
+- `RoutinePlannerExplanationGenerator` appends a concise, data-backed summary
+  of applied historical influences to `Rationale` **only** when at least one
+  influence has `Disposition == Applied`.
+- Because `RoutinePlannerProposalCanonicalizer` hashes all days, selected
+  exercises, sets, reps, RIR ranges, rest seconds, and estimated duration, any
+  applied personalization deterministically updates `CanonicalHash` and
+  `ProposalId`. `ConfirmRoutineProposalCommandHandler` preserves explicit
+  confirmation, idempotency by `(UsuarioId, PlannerProposalId)`, and staleness
+  rejection (`ConflictException`) if training history changes between preview
+  and confirmation.
+
+## 10. Known Limitations (LTI 1.0–1.3)
 
 - Progress Coach's immediate recommendation window remains 3 recent completed
   sessions.
-- History-aware Routine Planner and Adaptive Training belong to LTI 1.3–1.4;
-  public API/UI transparency belongs to LTI 1.5.
-- LTI 1.0, LTI 1.1, and LTI 1.2 EF Core projections were validated via Npgsql
-  `ToQueryString()` SQL translation; live execution against an isolated
-  PostgreSQL instance remains pending for LTI 1.5.
+- History-aware Adaptive Training belongs to LTI 1.4; public API/UI
+  transparency belongs to LTI 1.5.
+- LTI 1.0–1.3 EF Core projections were validated via Npgsql `ToQueryString()`
+  SQL translation; live execution against an isolated PostgreSQL instance
+  remains pending for LTI 1.5.

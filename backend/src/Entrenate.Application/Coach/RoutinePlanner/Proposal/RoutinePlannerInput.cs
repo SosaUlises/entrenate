@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection;
+using Entrenate.Application.Coach.RoutinePlanner.Personalization;
 using Entrenate.Domain.Enums;
 
 namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
@@ -11,5 +12,6 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
         IReadOnlyCollection<DiaSemana> PreferredDays,
         int TargetSessionDurationMinutes,
         IReadOnlyCollection<Guid> AvailableEquipmentIds,
-        IReadOnlyCollection<PlannerExerciseCandidate> Catalog);
+        IReadOnlyCollection<PlannerExerciseCandidate> Catalog,
+        RoutinePlannerHistoricalContext? HistoricalContext = null);
 }

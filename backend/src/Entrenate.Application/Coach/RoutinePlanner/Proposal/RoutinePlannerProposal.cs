@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection;
+using Entrenate.Application.Coach.RoutinePlanner.Personalization;
 using Entrenate.Application.Coach.RoutinePlanner.Prescription;
 using Entrenate.Domain.Enums;
 
@@ -16,5 +17,7 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Proposal
         IReadOnlyList<WeeklyMuscleVolume> WeeklyMuscleVolumes,
         IReadOnlyList<ExerciseSelectionDiagnostic> SelectionDiagnostics,
         IReadOnlyList<RoutinePrescriptionDiagnostic>
-            PrescriptionDiagnostics);
+            PrescriptionDiagnostics,
+        IReadOnlyList<RoutinePlannerHistoricalInfluence>?
+            HistoricalInfluences = null);
 }

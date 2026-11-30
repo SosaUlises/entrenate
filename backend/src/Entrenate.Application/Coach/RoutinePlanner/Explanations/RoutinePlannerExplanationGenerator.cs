@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection;
+using Entrenate.Application.Coach.RoutinePlanner.Personalization;
 using Entrenate.Application.Coach.RoutinePlanner.Prescription;
 using Entrenate.Application.Coach.RoutinePlanner.Proposal;
 using Entrenate.Application.Coach.RoutinePlanner.WeeklyStructure;
@@ -105,7 +106,7 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Explanations
                 .Order()
                 .ToArray();
 
-            return $"{structureReason} {profileReason} La selección cubre " +
+            var baseRationale = $"{structureReason} {profileReason} La selección cubre " +
                 $"{DescribeCount(
                     movementPatternCount,
                     "patrón de movimiento",
@@ -119,6 +120,21 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Explanations
                     minEstimatedMinutes,
                     maxEstimatedMinutes,
                     targetDurations)}";
+
+            var appliedInfluences = proposal.HistoricalInfluences?
+                .Where(item => item.Disposition == RoutinePlannerInfluenceDisposition.Applied)
+                .ToArray();
+
+            if (appliedInfluences is null || appliedInfluences.Length == 0)
+            {
+                return baseRationale;
+            }
+
+            var appliedSummaries = string.Join(
+                " ",
+                appliedInfluences.Select(item => item.Summary));
+
+            return $"{baseRationale} {appliedSummaries}";
         }
 
         private static IReadOnlyList<string> BuildWarnings(

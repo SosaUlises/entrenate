@@ -1,4 +1,6 @@
+using Entrenate.Application.Coach.Progress.Recommendations;
 using Entrenate.Application.Coach.RoutinePlanner.ExerciseSelection;
+using Entrenate.Application.Coach.RoutinePlanner.Personalization;
 using Entrenate.Application.Coach.RoutinePlanner.WeeklyStructure;
 using Entrenate.Domain.Enums;
 
@@ -15,7 +17,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
 
         public static WeeklyRoutinePrescription Prescribe(
             WeeklyExerciseSelection selection,
-            RoutinePrescriptionProfile profile)
+            RoutinePrescriptionProfile profile,
+            RoutinePlannerPersonalizationPlan? personalization = null)
         {
             ArgumentNullException.ThrowIfNull(selection);
             ArgumentNullException.ThrowIfNull(profile);
@@ -51,7 +54,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
                 selection,
                 profile.Goal,
                 policy,
-                rir);
+                rir,
+                personalization);
 
             TrimOptionalAccessoriesToWeeklyMaximum(
                 sessionPlans,
@@ -67,7 +71,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
                 FitSessionToDuration(
                     session,
                     profile.TargetSessionDurationMinutes,
-                    prescriptionDiagnostics);
+                    prescriptionDiagnostics,
+                    personalization);
             }
 
             var prescribedSessions = sessionPlans
@@ -93,7 +98,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
             WeeklyExerciseSelection selection,
             ObjetivoEntrenamiento goal,
             VolumePolicy volumePolicy,
-            RirRange rir)
+            RirRange rir,
+            RoutinePlannerPersonalizationPlan? personalization)
         {
             return selection.Sessions
                 .OrderBy(session => session.DayOrder)
@@ -110,7 +116,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
                             slot,
                             goal,
                             volumePolicy,
-                            rir))
+                            rir,
+                            personalization))
                         .ToList()))
                 .ToList();
         }
@@ -120,10 +127,51 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
             RoutineExerciseSlotSelection slot,
             ObjetivoEntrenamiento goal,
             VolumePolicy volumePolicy,
-            RirRange rir)
+            RirRange rir,
+            RoutinePlannerPersonalizationPlan? personalization)
         {
             var exercise = slot.Exercise!;
             var prescription = GetPrescription(goal, slot.Role);
+            var minRir = rir.Min;
+            var maxRir = rir.Max;
+
+            if (personalization is not null &&
+                personalization.RirIncrementExerciseIds.Contains(exercise.ExerciseId))
+            {
+                var domainMax = personalization.Policy.DomainMaxRir;
+                var increment = personalization.Policy.MaxRirIncrement;
+                var adjustedMin = Math.Min(domainMax, minRir + increment);
+                var adjustedMax = Math.Min(domainMax, maxRir + increment);
+
+                if (adjustedMin > minRir || adjustedMax > maxRir)
+                {
+                    minRir = adjustedMin;
+                    maxRir = adjustedMax;
+                    personalization.RecordInfluence(new RoutinePlannerHistoricalInfluence(
+                        RoutinePlannerHistoricalInfluenceType.IncreaseTargetRir,
+                        RoutinePlannerInfluenceDisposition.Applied,
+                        exercise.ExerciseId,
+                        exercise.Code,
+                        exercise.Name,
+                        EvidenceLevel.High,
+                        "RecurringExcessiveEffortRirAdjusted",
+                        null,
+                        $"Se ajustó el RIR objetivo de {exercise.Name} a {minRir}–{maxRir} por esfuerzo excesivo recurrente registrado."));
+                }
+                else
+                {
+                    personalization.RecordInfluence(new RoutinePlannerHistoricalInfluence(
+                        RoutinePlannerHistoricalInfluenceType.IncreaseTargetRir,
+                        RoutinePlannerInfluenceDisposition.Discarded,
+                        exercise.ExerciseId,
+                        exercise.Code,
+                        exercise.Name,
+                        EvidenceLevel.High,
+                        "DomainRirCeilingReached",
+                        "DomainRirCeilingReached",
+                        $"No se incrementó el RIR de {exercise.Name} porque ya se encuentra en el límite máximo permitido."));
+                }
+            }
 
             return new ExercisePlan(
                 dayOrder,
@@ -141,8 +189,8 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
                 volumePolicy.MaxSetsPerExercise,
                 prescription.MinReps,
                 prescription.MaxReps,
-                rir.Min,
-                rir.Max,
+                minRir,
+                maxRir,
                 prescription.RestSeconds);
         }
 
@@ -297,63 +345,107 @@ namespace Entrenate.Application.Coach.RoutinePlanner.Prescription
         private static void FitSessionToDuration(
             SessionPlan session,
             int targetDurationMinutes,
-            ICollection<RoutinePrescriptionDiagnostic> diagnostics)
+            ICollection<RoutinePrescriptionDiagnostic> diagnostics,
+            RoutinePlannerPersonalizationPlan? personalization)
         {
             var maximumDurationSeconds =
                 targetDurationMinutes * 60 * DurationTolerance;
 
-            if (!ExceedsDuration(session, maximumDurationSeconds))
+            if (ExceedsDuration(session, maximumDurationSeconds))
             {
-                return;
-            }
-
-            foreach (var exercise in session.Exercises
-                .Where(exercise =>
-                    exercise.SlotRole == ExerciseSlotRole.Accessory &&
-                    !exercise.IsRequired)
-                .OrderByDescending(exercise => exercise.SlotPosition)
-                .ToArray())
-            {
-                session.Exercises.Remove(exercise);
-                diagnostics.Add(new RoutinePrescriptionDiagnostic(
-                    RoutinePrescriptionDiagnosticCode
-                        .OptionalExerciseRemovedForDuration,
-                    session.DayOrder,
-                    exercise.ExerciseId,
-                    ExerciseCode: exercise.Code));
-
-                if (!ExceedsDuration(session, maximumDurationSeconds))
+                foreach (var exercise in session.Exercises
+                    .Where(exercise =>
+                        exercise.SlotRole == ExerciseSlotRole.Accessory &&
+                        !exercise.IsRequired)
+                    .OrderByDescending(exercise => exercise.SlotPosition)
+                    .ToArray())
                 {
+                    session.Exercises.Remove(exercise);
+                    diagnostics.Add(new RoutinePrescriptionDiagnostic(
+                        RoutinePrescriptionDiagnosticCode
+                            .OptionalExerciseRemovedForDuration,
+                        session.DayOrder,
+                        exercise.ExerciseId,
+                        ExerciseCode: exercise.Code));
+
+                    if (!ExceedsDuration(session, maximumDurationSeconds))
+                    {
+                        break;
+                    }
+                }
+
+                if (ExceedsDuration(session, maximumDurationSeconds))
+                {
+                    ReduceSetsUntilWithinDuration(
+                        session,
+                        maximumDurationSeconds,
+                        exercise =>
+                            exercise.SlotRole == ExerciseSlotRole.Accessory,
+                        diagnostics);
+                    ReduceSetsUntilWithinDuration(
+                        session,
+                        maximumDurationSeconds,
+                        exercise =>
+                            exercise.SlotRole ==
+                                ExerciseSlotRole.SecondaryCompound,
+                        diagnostics);
+                    ReduceSetsUntilWithinDuration(
+                        session,
+                        maximumDurationSeconds,
+                        exercise =>
+                            exercise.SlotRole == ExerciseSlotRole.PrimaryCompound,
+                        diagnostics);
+                }
+
+                if (ExceedsDuration(session, maximumDurationSeconds))
+                {
+                    diagnostics.Add(new RoutinePrescriptionDiagnostic(
+                        RoutinePrescriptionDiagnosticCode
+                            .SessionDurationExceeded,
+                        session.DayOrder));
                     return;
                 }
             }
 
-            ReduceSetsUntilWithinDuration(
-                session,
-                maximumDurationSeconds,
-                exercise =>
-                    exercise.SlotRole == ExerciseSlotRole.Accessory,
-                diagnostics);
-            ReduceSetsUntilWithinDuration(
-                session,
-                maximumDurationSeconds,
-                exercise =>
-                    exercise.SlotRole ==
-                        ExerciseSlotRole.SecondaryCompound,
-                diagnostics);
-            ReduceSetsUntilWithinDuration(
-                session,
-                maximumDurationSeconds,
-                exercise =>
-                    exercise.SlotRole == ExerciseSlotRole.PrimaryCompound,
-                diagnostics);
-
-            if (ExceedsDuration(session, maximumDurationSeconds))
+            if (personalization is not null &&
+                personalization.PreferCompactTimeBudget)
             {
-                diagnostics.Add(new RoutinePrescriptionDiagnostic(
-                    RoutinePrescriptionDiagnosticCode
-                        .SessionDurationExceeded,
-                    session.DayOrder));
+                var compactMaxSeconds =
+                    targetDurationMinutes * 60 * personalization.Policy.CompactDurationRatio;
+
+                if (ExceedsDuration(session, compactMaxSeconds))
+                {
+                    var removedAny = false;
+                    foreach (var exercise in session.Exercises
+                        .Where(exercise =>
+                            exercise.SlotRole == ExerciseSlotRole.Accessory &&
+                            !exercise.IsRequired)
+                        .OrderByDescending(exercise => exercise.SlotPosition)
+                        .ToArray())
+                    {
+                        session.Exercises.Remove(exercise);
+                        removedAny = true;
+
+                        if (!ExceedsDuration(session, compactMaxSeconds))
+                        {
+                            break;
+                        }
+                    }
+
+                    if (removedAny)
+                    {
+                        personalization.RecordInfluence(new RoutinePlannerHistoricalInfluence(
+                            RoutinePlannerHistoricalInfluenceType.PreferCompactTimeSelection,
+                            RoutinePlannerInfluenceDisposition.Applied,
+                            null,
+                            null,
+                            null,
+                            EvidenceLevel.High,
+                            "CompactSelectionAppliedForRecurringTimeConstraints",
+                            null,
+                            "Se redujo redundancia de accesorios opcionales para ofrecer sesiones más compactas ante restricciones recurrentes de tiempo."));
+                    }
+                }
             }
         }
 
