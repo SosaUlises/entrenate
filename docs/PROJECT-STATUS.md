@@ -29,13 +29,52 @@
 ## Current work
 
 - **Product roadmap priority order (updated):**
-  1. **Longitudinal Training Intelligence** *(active — LTI 1.0, LTI 1.1, LTI 1.2 and LTI 1.3 closed locally; next: LTI 1.4)*
+  1. **Longitudinal Training Intelligence** *(active — LTI 1.0, LTI 1.1, LTI 1.2, LTI 1.3 and LTI 1.4 closed locally; next: LTI 1.5)*
   2. **Training Reliability** *(pending)*
   3. **Mobile Experience** *(pending)*
   4. **Product Consolidation** *(pending)*
   5. **Production Readiness** *(postponed, not cancelled — all operational items preserved below)*
   6. **Beta Testing & TFI Validation** *(pending)*
   7. **Entrenate V1.0** *(pending)*
+
+- **Longitudinal Training Intelligence — LTI 1.4 · History-Aware Adaptive Training — CLOSED (Local Validation).**
+  - **Pre-checks verified.** Confirmed real DI constructor injection of
+    `ITrainingSessionRepository` for both `RoutinePlannerProposalGenerator` and
+    `SessionAdaptationProposalGenerator`, strict `Applied`-only reporting on
+    actual decision changes, truncated-history guards, confirmation hash
+    integrity, and Routine Planner RIR persistence into `EjercicioRutina`.
+  - **History-aware Adaptive Training V3.** Added
+    `Entrenate.Application.Coach.AdaptiveTraining.Personalization`
+    (`AdaptiveTrainingHistoricalContext`, `AdaptiveTrainingPersonalizationPolicy`
+    `lti-1.4.0`, and `AdaptiveTrainingPersonalizationEvaluator`) reusing LTI 1.1
+    and LTI 1.2 from a single bounded grouped history call inside
+    `SessionAdaptationProposalGenerator` (zero N+1 queries, zero migrations,
+    zero public HTTP DTO changes). Integrated secondary historical ranking into
+    `AdaptiveTrainingSubstitutionEngine` (historically improving valid
+    substitutes break ties before alphabetical `Code`, without penalizing new
+    exercises) and `AdaptiveTrainingTimeEngine` (only when today's session
+    exceeds `AvailableMinutes`, without any extra 95% budget cut: High
+    `RecurringExerciseOmission` prioritizes trimming optional accessories while
+    protecting required exercises, and `Medium`/`High` progress preserves
+    exercises over neutral peers). Preserved zero historical RIR accumulation
+    (`RecurringExcessiveEffort` and `RecurringReportedFatigue` remain
+    `ObservedOnly`), conflict cancellation (`ConflictingProgressAndOmission`),
+    truncated-history limits, `Applied`-only secondary rationale in
+    `SessionAdaptationExplanationGenerator`, primary audit reasons in
+    `SesionAdaptacion`, idempotency, staleness on relevant history changes, and
+    stability across observational-only changes.
+  - **Validation.** Backend Release build (0 errors, 0 warnings), 961 backend
+    tests (912 Application + 49 Infrastructure, including 19 new LTI 1.4
+    behavioral, DI, and confirmation tests), EF Core pending-model check
+    (0 changes), `git diff --check` and directed secret scanning passed locally.
+  - **Pending for LTI 1.5.** Live PostgreSQL execution of LTI 1.0–1.4
+    historical queries, truncated-history evidence quality review, RIR coverage
+    in `PossiblePlateau`, comparison of current available time vs historical
+    time data, public HTTP/frontend transparency, and full milestone E2E
+    validation.
+  - **Next step.** Review LTI 1.4 changes, commit on
+    `feat/longitudinal-training-intelligence`, and proceed to **LTI 1.5 —
+    Intelligence Transparency & Closure** when approved.
 
 - **Longitudinal Training Intelligence — LTI 1.3 · History-Aware Routine Planner — CLOSED (Local Validation).**
   - **Pre-check quality fixes in LTI 1.2.** Tightened `TrainingPatternDetector`

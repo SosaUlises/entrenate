@@ -34,11 +34,11 @@ providers.
 - **LTI 1.1 — Longitudinal Performance Analysis** *(implemented)*
 - **LTI 1.2 — Training Pattern Detection** *(implemented)*
 - **LTI 1.3 — History-Aware Routine Planner** *(implemented)*
-- **LTI 1.4 — History-Aware Adaptive Training** *(planned)*
+- **LTI 1.4 — History-Aware Adaptive Training** *(implemented)*
 - **LTI 1.5 — Intelligence Transparency & Closure** *(planned)*
 
-LTI 1.0, LTI 1.1, LTI 1.2, and LTI 1.3 are implemented in the current scope.
-Future blocks remain specification-level roadmap items.
+LTI 1.0 through LTI 1.4 are implemented in the current scope. LTI 1.5 remains
+the final transparency, live PostgreSQL validation, and closure block.
 
 ## 3. LTI 1.0 Scope — Historical Training Evidence
 
@@ -405,12 +405,97 @@ Planner V2 produces a bit-for-bit identical baseline proposal (including
   rejection (`ConflictException`) if training history changes between preview
   and confirmation.
 
-## 10. Known Limitations (LTI 1.0–1.3)
+## 10. LTI 1.4 Scope — History-Aware Adaptive Training
+
+LTI 1.4 integrates LTI 1.0–1.2 historical training evidence, longitudinal
+performance trends, and recurring training patterns into **Adaptive Training V3**
+through `Entrenate.Application.Coach.AdaptiveTraining.Personalization`
+(`AdaptiveTrainingHistoricalContext`, `AdaptiveTrainingPersonalizationPolicy`,
+and `AdaptiveTrainingPersonalizationEvaluator`), reusing `TrainingPatternDetector`
+(LTI 1.2) and `LongitudinalPerformanceAnalyzer` (LTI 1.1) via a single bounded
+grouped repository call inside `SessionAdaptationProposalGenerator`.
+
+No database schema changes, no EF Core migrations, no new public HTTP endpoints,
+and no modifications to `SessionAdaptationProposalDto`, Live Coach, Progress
+Coach V1, Post-Session Coach, Routine Planner, or frontend are introduced.
+
+### 10.1 Precedence of Current Conditions & Policy (`lti-1.4.0`)
+
+Current session conditions **always** outrank historical signals:
+
+1. Domain and security invariants.
+2. Current user conditions (available minutes, unavailable equipment, explicit
+   excluded exercises, effort preference).
+3. Planned routine session and required-exercise protections.
+4. Active catalog metadata and `AND` equipment compatibility.
+5. Existing deterministic Adaptive Training V3 rules (substitution, time,
+   lighter mode).
+6. **LTI 1.4 bounded historical personalization** (only when an adaptation is
+   already required today and multiple valid alternatives exist).
+7. Deterministic tie-breakers (`Code`, `Order`, `ExerciseId`).
+
+When there is no history, only `Low` evidence, or no adaptation is required
+today (e.g., a normal session that already fits available time), Adaptive
+Training produces a bit-for-bit identical baseline proposal (`ProposalHash`,
+`AdaptationProposalId`, exercises, changes, and explanation).
+
+### 10.2 Permitted Influences, Non-Accumulation of RIR & Exclusions
+
+- **Substitutions (`AdaptiveTrainingSubstitutionEngine`):** When equipment
+  unavailability or user exclusion forces a substitution and valid candidates
+  tie on movement pattern, primary muscle, exercise type, shared secondary
+  muscles, and session conflict, a candidate with `ImprovingLoad`,
+  `ImprovingRepetitions`, or `ImprovingEfficiency` (`Medium` or `High`
+  evidence) receives secondary priority (`-1` rank) before alphabetical `Code`.
+  Brand-new exercises without history are never penalized.
+- **Time-constrained trimming (`AdaptiveTrainingTimeEngine`):** Only when
+  `originalDurationSeconds > availableMinutes * 60` (never applying an extra
+  95% budget reduction and never trimming a session that already fits):
+  - `RecurringExerciseOmission` (`High` evidence, non-truncated history)
+    prioritizes trimming an **optional accessory** ahead of neutral optional
+    accessories. Fundamental compounds and required isolations are strictly
+    protected (`FundamentalExerciseProtected`).
+  - `ImprovingLoad`, `ImprovingRepetitions`, or `ImprovingEfficiency`
+    (`Medium` or `High` evidence) preserves an exercise longer than neutral
+    peers within the same priority tier while preserving all minimum set floors.
+- **No RIR accumulation:** LTI 1.4 **never** applies a second historical RIR
+  increment (Routine Planner LTI 1.3 may already have adjusted RIR, Adaptive
+  Training has explicit `Lighter` mode, and Live Coach adapts mid-session).
+  `RecurringExcessiveEffort` is strictly `ObservedOnly`.
+- **Excluded / observational signals:** `RecurringReportedFatigue` never
+  activates `Lighter` mode or cuts volume; `RecurringTimeConstraints` never
+  assumes less time today; `PossiblePlateau`, `DecliningPerformance`,
+  `RecurringMissedRepetitions`, and `RecurringTrainingAdaptations` remain
+  strictly `ObservedOnly`.
+- **Conflict resolution & truncated history:** Simultaneous progress and High
+  omission on the same exercise cancel out (`ConflictingProgressAndOmission`),
+  preserving the baseline decision. When `IsHistoryTruncated == true`, High
+  pattern priority is blocked and trends are capped below `High`.
+
+### 10.3 Confirmation, Audit & Transparency
+
+- `Applied` is recorded **only** when the adapted session actually differs from
+  a baseline run without history.
+- `SessionAdaptationProposalCanonicalizer` hashes the adapted session, changes,
+  and diagnostics (not observational metadata), so relevant history changes
+  invalidate stale proposals (`ConflictException`), while irrelevant
+  observational changes do not break pending confirmations.
+- `SesionAdaptacion` and `SesionAdaptacionCambio` continue recording the real
+  primary adaptation reason (time, equipment, exclusion, lighter mode).
+  `SessionAdaptationExplanationGenerator` appends applied historical criteria
+  only as a secondary rationale sentence when at least one influence is
+  `Applied`.
+
+## 11. Known Limitations & Pending Items for LTI 1.5
 
 - Progress Coach's immediate recommendation window remains 3 recent completed
   sessions.
-- History-aware Adaptive Training belongs to LTI 1.4; public API/UI
-  transparency belongs to LTI 1.5.
-- LTI 1.0–1.3 EF Core projections were validated via Npgsql `ToQueryString()`
-  SQL translation; live execution against an isolated PostgreSQL instance
-  remains pending for LTI 1.5.
+- **Live PostgreSQL validation** of LTI 1.0–1.4 EF Core historical projections
+  against an isolated PostgreSQL instance remains pending for LTI 1.5 (currently
+  validated via Npgsql `ToQueryString()` SQL translation and unit tests).
+- **Truncated-history evidence quality**, **RIR coverage semantics in
+  `PossiblePlateau`**, and **comparison of current available time against
+  historical time data** remain documented review points for LTI 1.5.
+- **Public HTTP / frontend transparency** (exposing structured historical
+  influences and audit traceability in DTOs and UI) and **full milestone E2E
+  validation** belong to LTI 1.5.

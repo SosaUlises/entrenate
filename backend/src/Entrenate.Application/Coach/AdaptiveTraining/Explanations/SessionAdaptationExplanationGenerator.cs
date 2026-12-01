@@ -1,3 +1,4 @@
+using Entrenate.Application.Coach.AdaptiveTraining.Personalization;
 using Entrenate.Application.Coach.AdaptiveTraining.Proposal;
 using Entrenate.Application.Coach.AdaptiveTraining.Substitution;
 
@@ -142,6 +143,21 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Explanations
             {
                 rationaleParts.Add(
                     "El modo liviano incrementa el margen de repeticiones en reserva (RIR) para disminuir la exigencia global de la sesión, sin alterar las cargas ni los descansos prescritos.");
+            }
+
+            if (proposal.HistoricalInfluences is { Count: > 0 })
+            {
+                var appliedHistorical = proposal.HistoricalInfluences
+                    .Where(influence => influence.Disposition == AdaptiveInfluenceDisposition.Applied)
+                    .Select(influence => influence.Summary)
+                    .Distinct(StringComparer.Ordinal)
+                    .ToArray();
+
+                if (appliedHistorical.Length > 0)
+                {
+                    rationaleParts.Add(
+                        $"Como criterio secundario entre alternativas válidas según tu historial reciente: {string.Join(" ", appliedHistorical)}");
+                }
             }
 
             if (proposal.Feasibility == SessionAdaptationFeasibility.NotFeasible)

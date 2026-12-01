@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.AdaptiveTraining.Lighter;
+using Entrenate.Application.Coach.AdaptiveTraining.Personalization;
 using Entrenate.Application.Coach.AdaptiveTraining.Substitution;
 using Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation;
 using Entrenate.Domain.Enums;
@@ -18,12 +19,21 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Proposal
         public static SessionAdaptationProposal Adapt(
             PlannedAdaptiveSession originalSession,
             SessionAdaptationRequest request,
-            IReadOnlyCollection<AdaptiveSubstitutionCandidate>? catalog = null)
+            IReadOnlyCollection<AdaptiveSubstitutionCandidate>? catalog = null,
+            AdaptiveTrainingHistoricalContext? historicalContext = null,
+            AdaptiveTrainingPersonalizationPolicy? personalizationPolicy = null)
         {
             ArgumentNullException.ThrowIfNull(originalSession);
             ArgumentNullException.ThrowIfNull(request);
 
             Validate(originalSession, request);
+
+            var personalization = AdaptiveTrainingPersonalizationEvaluator.Evaluate(
+                originalSession,
+                request,
+                catalog,
+                historicalContext,
+                personalizationPolicy);
 
             var orderedOriginal = originalSession.Exercises
                 .OrderBy(e => e.Order)
@@ -87,7 +97,8 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Proposal
                     plannedSubSession,
                     catalog ?? [],
                     request.AvailableEquipmentIds ?? [],
-                    request.ExcludedExerciseIds);
+                    request.ExcludedExerciseIds,
+                    personalization);
 
                 if (subProposal.Feasibility == AdaptiveTrainingSubstitutionFeasibility.NotFeasible)
                 {
@@ -214,7 +225,8 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Proposal
 
                 var timeProposal = AdaptiveTrainingTimeEngine.Adapt(
                     plannedTimeSession,
-                    request.AvailableMinutes.Value);
+                    request.AvailableMinutes.Value,
+                    personalization);
 
                 if (timeProposal.Feasibility == AdaptiveTrainingTimeFeasibility.NotFeasible)
                 {
@@ -484,7 +496,10 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Proposal
                 originalSessionSnapshot,
                 adaptedSessionSnapshot,
                 consolidatedChanges,
-                consolidatedDiagnostics);
+                consolidatedDiagnostics,
+                personalization is { Influences.Count: > 0 }
+                    ? personalization.Influences
+                    : null);
         }
 
         private static int CalculateDurationSeconds(

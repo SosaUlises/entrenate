@@ -1,3 +1,4 @@
+using Entrenate.Application.Coach.AdaptiveTraining.Personalization;
 using Entrenate.Application.Coach.AdaptiveTraining.Substitution;
 using Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation;
 using Entrenate.Domain.Enums;
@@ -130,6 +131,7 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Proposal
         SessionPlanSnapshot OriginalSession,
         SessionPlanSnapshot AdaptedSession,
         IReadOnlyList<SessionAdaptationChange> Changes,
-        IReadOnlyList<SessionAdaptationDiagnostic> Diagnostics);
+        IReadOnlyList<SessionAdaptationDiagnostic> Diagnostics,
+        IReadOnlyList<AdaptiveHistoricalInfluence>? HistoricalInfluences = null);
 }
 

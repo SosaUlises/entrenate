@@ -864,3 +864,46 @@ Los tests de AT-1 deben demostrar el fallback conservador para rutinas legacy y
 manuales, el uso autoritativo de la intención nullable cuando exista, los pisos
 efectivos, la estabilidad del orden y `NotFeasible` cuando el mínimo requerido
 no entra en el presupuesto.
+
+## 24. Personalización histórica (LTI 1.4)
+
+A partir de LTI 1.4 (`Entrenate.Application.Coach.AdaptiveTraining.Personalization`,
+política `lti-1.4.0`), `SessionAdaptationProposalGenerator` puede consultar el
+historial reciente del usuario en una única llamada agrupada
+(`ITrainingSessionRepository.GetCompletedSessionsForPatternAnalysisAsync`) y
+reutilizar `TrainingPatternDetector` (LTI 1.2) junto con las tendencias por
+ejercicio de LTI 1.1 para construir un `AdaptiveTrainingHistoricalContext`
+opcional.
+
+Reglas de precedencia y límites:
+
+- Las condiciones actuales del usuario (tiempo disponible hoy, equipamiento
+  disponible hoy, exclusiones explícitas, preferencia de esfuerzo) y las
+  protecciones de ejercicios requeridos siempre prevalecen sobre cualquier
+  señal histórica.
+- Sin historial, con evidencia `Low` o cuando la sesión actual no requiere
+  adaptaciones, el motor produce una propuesta bit-a-bit idéntica a la línea
+  base AT-4/AT-5 (`ProposalHash`, `AdaptationProposalId`, cambios y
+  explicación).
+- Influencias permitidas únicamente como criterio secundario entre alternativas
+  válidas:
+  1. **Sustituciones por equipamiento/exclusión:** ante candidatos empatados en
+     patrón, grupo muscular principal, tipo, secundarios compartidos y conflicto
+     de sesión, un candidato con `ImprovingLoad`, `ImprovingRepetitions` o
+     `ImprovingEfficiency` (`Medium`/`High`) recibe prioridad antes del
+     desempate alfabético por `Codigo`, sin penalizar ejercicios nuevos.
+  2. **Recortes por tiempo actual:** exclusivamente cuando la sesión supera el
+     tiempo disponible hoy (sin aplicar reducciones adicionales de presupuesto
+     como el 95% de Routine Planner), `RecurringExerciseOmission` (`High`,
+     historial no truncado) prioriza recortar accesorios opcionales (protegiendo
+     siempre compuestos y aislamientos requeridos), mientras que el progreso
+     sostenido (`Medium`/`High`) favorece conservar el ejercicio frente a pares
+     neutrales respetando todos los pisos de series.
+- **No acumulación de RIR:** `RecurringExcessiveEffort` es estrictamente
+  observacional en LTI 1.4 y nunca agrega un segundo incremento histórico de
+  RIR. `RecurringReportedFatigue` tampoco activa modo liviano ni recorta
+  volumen automáticamente.
+- `SesionAdaptacion` y `SesionAdaptacionCambio` preservan el motivo principal
+  actual; la explicación determinística añade el criterio histórico secundario
+  únicamente cuando una influencia cambió efectivamente la decisión (`Applied`),
+  sin modificar contratos HTTP públicos ni migraciones.

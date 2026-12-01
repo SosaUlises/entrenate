@@ -1,4 +1,6 @@
+using Entrenate.Application.Coach.AdaptiveTraining.Personalization;
 using Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation;
+using Entrenate.Application.Coach.Progress.Recommendations;
 using Entrenate.Domain.Enums;
 
 namespace Entrenate.Application.Coach.AdaptiveTraining.Substitution
@@ -24,6 +26,36 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Substitution
             IReadOnlyCollection<AdaptiveSubstitutionCandidate> catalog,
             IReadOnlyCollection<Guid> availableEquipmentIds,
             IReadOnlyCollection<Guid>? excludedExerciseIds = null)
+        {
+            return AdaptCore(
+                session,
+                catalog,
+                availableEquipmentIds,
+                excludedExerciseIds,
+                personalization: null);
+        }
+
+        internal static AdaptiveTrainingSubstitutionProposal Adapt(
+            PlannedSubstitutionSession session,
+            IReadOnlyCollection<AdaptiveSubstitutionCandidate> catalog,
+            IReadOnlyCollection<Guid> availableEquipmentIds,
+            IReadOnlyCollection<Guid>? excludedExerciseIds,
+            AdaptivePersonalizationPlan? personalization)
+        {
+            return AdaptCore(
+                session,
+                catalog,
+                availableEquipmentIds,
+                excludedExerciseIds,
+                personalization);
+        }
+
+        private static AdaptiveTrainingSubstitutionProposal AdaptCore(
+            PlannedSubstitutionSession session,
+            IReadOnlyCollection<AdaptiveSubstitutionCandidate> catalog,
+            IReadOnlyCollection<Guid> availableEquipmentIds,
+            IReadOnlyCollection<Guid>? excludedExerciseIds,
+            AdaptivePersonalizationPlan? personalization)
         {
             ArgumentNullException.ThrowIfNull(session);
             ArgumentNullException.ThrowIfNull(catalog);
@@ -90,10 +122,11 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Substitution
                 var reason = DetermineReason(isExcluded, hasMissingEquipment);
 
                 AdaptiveSubstitutionCandidate? bestCandidate = null;
+                AdaptiveSubstitutionCandidate? baselineCandidate = null;
 
                 if (original.Priority != AdaptiveTrainingExercisePriority.UnclassifiedRequired)
                 {
-                    bestCandidate = catalog
+                    var rankedEligible = catalog
                         .Where(candidate => IsCandidateEligible(
                             candidate,
                             original,
@@ -109,6 +142,9 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Substitution
                             HasSessionConflict = originalSessionExerciseIds.Contains(
                                 candidate.ExerciseId) ? 1 : 0
                         })
+                        .ToArray();
+
+                    baselineCandidate = rankedEligible
                         .OrderByDescending(x => x.SharedSecondaryCount)
                         .ThenBy(x => x.HasSessionConflict)
                         .ThenBy(
@@ -117,10 +153,46 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Substitution
                         .ThenBy(x => x.Candidate.ExerciseId)
                         .Select(x => x.Candidate)
                         .FirstOrDefault();
+
+                    bestCandidate = personalization is not null && personalization.HasActiveSubstitutionSignals
+                        ? rankedEligible
+                            .OrderByDescending(x => x.SharedSecondaryCount)
+                            .ThenBy(x => x.HasSessionConflict)
+                            .ThenBy(x => GetHistoricalSubstituteRank(x.Candidate.ExerciseId, personalization))
+                            .ThenBy(
+                                x => x.Candidate.Code,
+                                StringComparer.Ordinal)
+                            .ThenBy(x => x.Candidate.ExerciseId)
+                            .Select(x => x.Candidate)
+                            .FirstOrDefault()
+                        : baselineCandidate;
                 }
 
                 if (bestCandidate is not null)
                 {
+                    if (personalization is not null &&
+                        baselineCandidate is not null &&
+                        bestCandidate.ExerciseId != baselineCandidate.ExerciseId &&
+                        personalization.ContinuityPreferredExerciseIds.Contains(bestCandidate.ExerciseId))
+                    {
+                        var evidence = personalization.ContinuityEvidenceByExerciseId
+                            .GetValueOrDefault(bestCandidate.ExerciseId, EvidenceLevel.Medium);
+
+                        personalization.RecordInfluence(new AdaptiveHistoricalInfluence(
+                            AdaptiveHistoricalInfluenceType.PreferHistoricallySuccessfulSubstitute,
+                            AdaptiveInfluenceDisposition.Applied,
+                            bestCandidate.ExerciseId,
+                            bestCandidate.Code,
+                            bestCandidate.Name,
+                            original.ExerciseId,
+                            original.ExerciseCode,
+                            evidence,
+                            "HistoricallySuccessfulSubstituteSelected",
+                            null,
+                            reason.ToString(),
+                            $"Al sustituir {original.Name} por restricciones actuales, se priorizó {bestCandidate.Name} frente a {baselineCandidate.Name} por progreso histórico sostenido."));
+                    }
+
                     usedExerciseIds.Add(bestCandidate.ExerciseId);
 
                     var adaptedSnapshot = new AdaptiveTrainingSubstitutionExerciseSnapshot(
@@ -210,6 +282,23 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Substitution
                 adaptedSession,
                 changes,
                 diagnostics);
+        }
+
+        private static int GetHistoricalSubstituteRank(
+            Guid candidateExerciseId,
+            AdaptivePersonalizationPlan? personalization)
+        {
+            if (personalization is null)
+            {
+                return 0;
+            }
+
+            if (personalization.ContinuityPreferredExerciseIds.Contains(candidateExerciseId))
+            {
+                return -1;
+            }
+
+            return 0;
         }
 
         private static bool IsRealizable(

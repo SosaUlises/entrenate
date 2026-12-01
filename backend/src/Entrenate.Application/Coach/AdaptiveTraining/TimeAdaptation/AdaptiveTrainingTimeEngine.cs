@@ -1,3 +1,5 @@
+using Entrenate.Application.Coach.AdaptiveTraining.Personalization;
+using Entrenate.Application.Coach.Progress.Recommendations;
 using Entrenate.Domain.Enums;
 
 namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
@@ -18,6 +20,22 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
         public static AdaptiveTrainingTimeProposal Adapt(
             PlannedAdaptiveTrainingSession session,
             int availableMinutes)
+        {
+            return AdaptCore(session, availableMinutes, personalization: null);
+        }
+
+        internal static AdaptiveTrainingTimeProposal Adapt(
+            PlannedAdaptiveTrainingSession session,
+            int availableMinutes,
+            AdaptivePersonalizationPlan? personalization)
+        {
+            return AdaptCore(session, availableMinutes, personalization);
+        }
+
+        private static AdaptiveTrainingTimeProposal AdaptCore(
+            PlannedAdaptiveTrainingSession session,
+            int availableMinutes,
+            AdaptivePersonalizationPlan? personalization)
         {
             ArgumentNullException.ThrowIfNull(session);
 
@@ -61,22 +79,27 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
 
             RemoveLowerPriorityOptionalAccessories(
                 workingExercises,
-                availableSeconds);
+                availableSeconds,
+                personalization);
             ReduceSetsUntilWithinDuration(
                 workingExercises,
                 availableSeconds,
-                AdaptiveTrainingExercisePriority.OptionalAccessory);
+                AdaptiveTrainingExercisePriority.OptionalAccessory,
+                personalization);
             RemoveLastOptionalAccessoryIfNeeded(
                 workingExercises,
-                availableSeconds);
+                availableSeconds,
+                personalization);
             ReduceSetsUntilWithinDuration(
                 workingExercises,
                 availableSeconds,
-                AdaptiveTrainingExercisePriority.RequiredIsolation);
+                AdaptiveTrainingExercisePriority.RequiredIsolation,
+                personalization);
             ReduceSetsUntilWithinDuration(
                 workingExercises,
                 availableSeconds,
-                AdaptiveTrainingExercisePriority.RequiredCompound);
+                AdaptiveTrainingExercisePriority.RequiredCompound,
+                personalization);
 
             var adaptedExercises = workingExercises
                 .OrderBy(exercise => exercise.Original.Order)
@@ -86,6 +109,16 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
                 .ThenBy(exercise => exercise.Original.ExerciseId)
                 .Select(exercise => exercise.ToSnapshot())
                 .ToArray();
+
+            if (personalization is not null && personalization.HasActiveTimeSignals)
+            {
+                RecordTimePersonalizationInfluences(
+                    session,
+                    availableMinutes,
+                    originalExercises,
+                    adaptedExercises,
+                    personalization);
+            }
             var adaptedDurationSeconds = CalculateDurationSeconds(
                 adaptedExercises);
             var changes = BuildChanges(
@@ -180,13 +213,15 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
 
         private static void RemoveLowerPriorityOptionalAccessories(
             List<WorkingExercise> exercises,
-            int availableSeconds)
+            int availableSeconds,
+            AdaptivePersonalizationPlan? personalization)
         {
             while (ExceedsDuration(exercises, availableSeconds))
             {
                 var optionalAccessories = GetByDescendingPriority(
                     exercises,
-                    AdaptiveTrainingExercisePriority.OptionalAccessory);
+                    AdaptiveTrainingExercisePriority.OptionalAccessory,
+                    personalization);
 
                 if (optionalAccessories.Length <= 1)
                 {
@@ -199,7 +234,8 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
 
         private static void RemoveLastOptionalAccessoryIfNeeded(
             List<WorkingExercise> exercises,
-            int availableSeconds)
+            int availableSeconds,
+            AdaptivePersonalizationPlan? personalization)
         {
             if (!ExceedsDuration(exercises, availableSeconds) ||
                 exercises.Count <= 1)
@@ -209,7 +245,8 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
 
             var optionalAccessory = GetByDescendingPriority(
                     exercises,
-                    AdaptiveTrainingExercisePriority.OptionalAccessory)
+                    AdaptiveTrainingExercisePriority.OptionalAccessory,
+                    personalization)
                 .FirstOrDefault();
 
             if (optionalAccessory is not null)
@@ -221,13 +258,15 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
         private static void ReduceSetsUntilWithinDuration(
             IReadOnlyCollection<WorkingExercise> exercises,
             int availableSeconds,
-            AdaptiveTrainingExercisePriority priority)
+            AdaptiveTrainingExercisePriority priority,
+            AdaptivePersonalizationPlan? personalization)
         {
             while (ExceedsDuration(exercises, availableSeconds))
             {
                 var reducibleExercises = GetByDescendingPriority(
                         exercises,
-                        priority)
+                        priority,
+                        personalization)
                     .Where(exercise =>
                         exercise.Sets > exercise.EffectiveMinimumSets)
                     .ToArray();
@@ -251,16 +290,136 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation
 
         private static WorkingExercise[] GetByDescendingPriority(
             IEnumerable<WorkingExercise> exercises,
-            AdaptiveTrainingExercisePriority priority)
+            AdaptiveTrainingExercisePriority priority,
+            AdaptivePersonalizationPlan? personalization)
         {
             return exercises
                 .Where(exercise => exercise.Original.Priority == priority)
-                .OrderByDescending(exercise => exercise.Original.Order)
+                .OrderBy(exercise => GetHistoricalTrimPriority(exercise, priority, personalization))
+                .ThenByDescending(exercise => exercise.Original.Order)
                 .ThenByDescending(
                     exercise => exercise.Original.ExerciseCode,
                     StringComparer.Ordinal)
                 .ThenByDescending(exercise => exercise.Original.ExerciseId)
                 .ToArray();
+        }
+
+        private static int GetHistoricalTrimPriority(
+            WorkingExercise exercise,
+            AdaptiveTrainingExercisePriority priority,
+            AdaptivePersonalizationPlan? personalization)
+        {
+            if (personalization is null)
+            {
+                return 0;
+            }
+
+            var exerciseId = exercise.Original.ExerciseId;
+
+            if (priority == AdaptiveTrainingExercisePriority.OptionalAccessory)
+            {
+                if (personalization.OmissionDeprioritizedAccessoryIds.Contains(exerciseId))
+                {
+                    return -1;
+                }
+
+                if (personalization.ContinuityPreferredExerciseIds.Contains(exerciseId))
+                {
+                    return 1;
+                }
+
+                return 0;
+            }
+
+            if (priority is AdaptiveTrainingExercisePriority.RequiredCompound or
+                AdaptiveTrainingExercisePriority.RequiredIsolation &&
+                personalization.ContinuityPreferredExerciseIds.Contains(exerciseId))
+            {
+                return 1;
+            }
+
+            return 0;
+        }
+
+        private static void RecordTimePersonalizationInfluences(
+            PlannedAdaptiveTrainingSession session,
+            int availableMinutes,
+            IReadOnlyCollection<AdaptiveTrainingExerciseSnapshot> originalExercises,
+            IReadOnlyCollection<AdaptiveTrainingExerciseSnapshot> adaptedExercises,
+            AdaptivePersonalizationPlan personalization)
+        {
+            var baseline = AdaptCore(session, availableMinutes, personalization: null);
+            var baselineBySourceId = baseline.AdaptedSession.Exercises
+                .ToDictionary(e => e.SourceRoutineExerciseId);
+            var adaptedBySourceId = adaptedExercises
+                .ToDictionary(e => e.SourceRoutineExerciseId);
+
+            foreach (var original in originalExercises)
+            {
+                var baselineSets = baselineBySourceId.TryGetValue(original.SourceRoutineExerciseId, out var baseEx)
+                    ? baseEx.Prescription.Sets
+                    : 0;
+                var adaptedSets = adaptedBySourceId.TryGetValue(original.SourceRoutineExerciseId, out var adaptEx)
+                    ? adaptEx.Prescription.Sets
+                    : 0;
+
+                if (personalization.OmissionDeprioritizedAccessoryIds.Contains(original.ExerciseId))
+                {
+                    if (original.Priority != AdaptiveTrainingExercisePriority.OptionalAccessory)
+                    {
+                        personalization.RecordInfluence(new AdaptiveHistoricalInfluence(
+                            AdaptiveHistoricalInfluenceType.PrioritizeOptionalAccessoryTrim,
+                            AdaptiveInfluenceDisposition.Discarded,
+                            original.ExerciseId,
+                            original.ExerciseCode,
+                            original.Name,
+                            null,
+                            null,
+                            EvidenceLevel.High,
+                            "FundamentalExerciseProtected",
+                            "FundamentalExerciseProtected",
+                            "CurrentTimeConstraint",
+                            $"Se preservó la prioridad de {original.Name} por ser un ejercicio requerido pese a omisiones históricas registradas."));
+                    }
+                    else if (adaptedSets < baselineSets)
+                    {
+                        personalization.RecordInfluence(new AdaptiveHistoricalInfluence(
+                            AdaptiveHistoricalInfluenceType.PrioritizeOptionalAccessoryTrim,
+                            AdaptiveInfluenceDisposition.Applied,
+                            original.ExerciseId,
+                            original.ExerciseCode,
+                            original.Name,
+                            null,
+                            null,
+                            EvidenceLevel.High,
+                            "OptionalAccessoryTrimPrioritizedByOmissionHistory",
+                            null,
+                            "CurrentTimeConstraint",
+                            $"Ante la restricción de tiempo actual, se priorizó recortar el accesorio opcional {original.Name} por contar con omisiones recurrentes en el historial."));
+                    }
+                }
+
+                if (personalization.ContinuityPreferredExerciseIds.Contains(original.ExerciseId) &&
+                    adaptedSets > baselineSets)
+                {
+                    var evidence = personalization.ContinuityEvidenceByExerciseId
+                        .GetValueOrDefault(original.ExerciseId, EvidenceLevel.Medium);
+
+                    personalization.RecordInfluence(new AdaptiveHistoricalInfluence(
+                        AdaptiveHistoricalInfluenceType.PreferExerciseContinuity,
+                        AdaptiveInfluenceDisposition.Applied,
+                        original.ExerciseId,
+                        original.ExerciseCode,
+                        original.Name,
+                        null,
+                        null,
+                        evidence,
+                        "ExerciseContinuityPreservedDuringTimeTrim",
+                        null,
+                        "CurrentTimeConstraint",
+                        $"Ante la restricción de tiempo actual, se priorizó conservar {original.Name} frente a otras opciones de recorte por su progreso histórico sostenido."));
+                }
+            }
         }
 
         private static bool ExceedsDuration(

@@ -1,5 +1,7 @@
+using Entrenate.Application.Coach.AdaptiveTraining.Personalization;
 using Entrenate.Application.Coach.AdaptiveTraining.Substitution;
 using Entrenate.Application.Coach.AdaptiveTraining.TimeAdaptation;
+using Entrenate.Application.Coach.Longitudinal;
 using Entrenate.Application.Common.Exceptions;
 using Entrenate.Application.Common.Interfaces;
 using Entrenate.Domain.Entidades;
@@ -13,15 +15,21 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Proposal
         private readonly IRoutineRepository _routineRepository;
         private readonly ITrainingProfileRepository _profileRepository;
         private readonly IExerciseRepository _exerciseRepository;
+        private readonly ITrainingSessionRepository? _sessionRepository;
+        private readonly TimeProvider _timeProvider;
 
         public SessionAdaptationProposalGenerator(
             IRoutineRepository routineRepository,
             ITrainingProfileRepository profileRepository,
-            IExerciseRepository exerciseRepository)
+            IExerciseRepository exerciseRepository,
+            ITrainingSessionRepository? sessionRepository = null,
+            TimeProvider? timeProvider = null)
         {
             _routineRepository = routineRepository;
             _profileRepository = profileRepository;
             _exerciseRepository = exerciseRepository;
+            _sessionRepository = sessionRepository;
+            _timeProvider = timeProvider ?? TimeProvider.System;
         }
 
         public async Task<SessionAdaptationProposal> GenerateForUserAsync(
@@ -145,10 +153,41 @@ namespace Entrenate.Application.Coach.AdaptiveTraining.Proposal
                 normalizedExcluded,
                 effortPreference);
 
+            AdaptiveTrainingHistoricalContext? historicalContext = null;
+            if (_sessionRepository is not null)
+            {
+                var patternPolicy = TrainingPatternPolicy.Default;
+                var evaluatedAtUtc = _timeProvider.GetUtcNow().UtcDateTime;
+                var windowStartUtc = evaluatedAtUtc.AddDays(-patternPolicy.WindowDays);
+                var history = await _sessionRepository
+                    .GetCompletedSessionsForPatternAnalysisAsync(
+                        userId,
+                        windowStartUtc,
+                        evaluatedAtUtc,
+                        patternPolicy.MaxDistinctSessions,
+                        cancellationToken);
+
+                if (history.Sessions.Count > 0)
+                {
+                    var patternAnalysis = TrainingPatternDetector.Analyze(
+                        evaluatedAtUtc,
+                        history.Sessions,
+                        history.HasMoreSessionsInWindow,
+                        patternPolicy);
+
+                    if (patternAnalysis.SessionsConsidered > 0)
+                    {
+                        historicalContext = AdaptiveTrainingHistoricalContext
+                            .FromPatternAnalysis(patternAnalysis);
+                    }
+                }
+            }
+
             return SessionAdaptationProposalEngine.Adapt(
                 plannedSession,
                 adaptationRequest,
-                catalog);
+                catalog,
+                historicalContext);
         }
 
         private static AdaptiveSubstitutionCandidate MapCandidate(Ejercicio exercise)
