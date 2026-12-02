@@ -34,6 +34,7 @@ The inventory, migration plan, phase status and functional dependencies live in 
 - Borders and focus:
   - `--border: #383C42`
   - `--border-strong: #555B63`
+  - `--border-control: #707680` (editable form fields only; does not alter passive cards/surfaces)
   - `--focus: #FF8055`
 - Semantic status:
   - `--success: #62C98A`
@@ -103,14 +104,13 @@ Shared components under `frontend/src/components/ui/` and Coach/layout primitive
   - Sizes: `sm` (`44px`), `md` (`48px`), `lg` (`56px`), `xl` (`64px`); radius `12px`; Manrope `600`; icons `18–22px`; gap `8px`; pressed `scale-[0.98]` (`120–180ms`, disabled under reduced motion).
   - Preserve `isLoading`, duplicate-submission protection, accessible names and error recovery.
 - **Input (`components/ui/input.tsx`) & PasswordInput (`password-input.tsx`):**
-  - Height `52px`, radius `12px`, `px-4`, Manrope `16px` (`text-base`), `bg-surface-interactive`, `border-border`, thermal focus border without halo.
+  - Height `52px`, radius `12px`, `px-4`, Manrope `16px` (`text-base`), `bg-surface-interactive` (`#26292D`), `border-border-control` (`#707680`), hover `#929DA8`, thermal focus `#FF8055` without halo or layout shift.
   - Ensure `PasswordInput` visibility toggle meets the `>= 44px` touch target minimum (`size-11`).
 - **FormField (`form-field.tsx`), Alert (`alert.tsx`), Spinner (`spinner.tsx`):**
   - Visible labels (`14/600`), helper/error (`13px`), semantic `Alert` with non-color cues, accessible `Spinner` with `motion-reduce:animate-none`.
-- **Shared primitives to create in Phase 01 (visual foundations only, no invented domain logic):**
-  - **Coach Eyes (`CoachEyes`):** shared identity primitive replacing feature-local `LiveCoachFace` (two ceramic circles, ~28% diameter gap, 9 morphed expressions decoupled from operational states, composable gaze/blink/tilt/nod/reactivity layers, zero external thought-bubbles or lightbulb icons, static reduced-motion equivalents, scales: hero / compact / nav).
-  - **Voice Mic Button & Audio Waveform:** circular mic (`44px` / `56px` / `76px`) with explicit states (ready ceramic, listening thermal + stop, processing graphite, playback graphite + ceramic stop, error/retry) and rounded vertical bars bound only to real audio signal when available.
-  - **Selection & Overlay Primitives:** segmented control, selectable chip, bottom sheet / modal container (`24px` radius), skeleton pulse (no luminous shimmer), and shared numeric stepper shell where reusable across Training/Onboarding.
+- **Additional shared UI primitives (Fase 01.A — implemented; Fase 01.B — pending):**
+  - **Implemented in Fase 01.A:** `Chip` (ceramic filter with check + outlined suggestion), `SegmentedControl` (radiogroup with keyboard arrows and bottom thermal marker), `BottomSheet` (`24px` Grafito `<dialog>` with focus management/return, Escape/backdrop close, internal scroll, safe areas and background scroll lock), `Skeleton` (`bg-surface-active` `#30343A` with discreet `0.72–1.0` opacity pulse and static reduced-motion state, zero shimmer).
+  - **Pending Fase 01.B:** `CoachEyes` (two ceramic circles, ~28% gap, 9 morphed expressions, pause offscreen/background, static reduced motion), `VoiceMicButton` (`44/56/76px`) and `AudioWaveform` (bound to real audio signal).
 - **Navigation (`components/layout/app-shell.tsx`):**
   - Target 3-destination navigation (`Entrenar · Coach · Mi actividad`), Coach as initial destination, mobile Bottom Nav Variante A (`64px` + safe area, radius `20px`, Lucide `24px` icons + Coach Eyes, `13/600` labels, `20×2px` thermal active indicator) and desktop sidebar with adapted workspace.
   - Account/profile menu accessible from header, not a bottom tab.

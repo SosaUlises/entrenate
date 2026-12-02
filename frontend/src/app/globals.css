@@ -3,34 +3,57 @@
 :root {
   color-scheme: dark;
 
-  --background: #10110f;
-  --surface: #181a17;
-  --surface-elevated: #22251f;
-  --surface-interactive: #1d1f1b;
-  --surface-active: #292c25;
+  /* Inteligencia en movimiento — Surfaces */
+  --background: #101113;
+  --surface: #191b1e;
+  --surface-elevated: #202226;
+  --surface-interactive: #26292d;
+  --surface-active: #30343a;
 
-  --technical-white: #e8e7df;
-  --primary: #e8e7df;
-  --primary-foreground: #151612;
-  --primary-pressed: #cbcac1;
-  --thermal-accent: #e1734e;
-  --steel: #7fa4ad;
+  /* Brand, actions and text */
+  --technical-white: #f3f1eb;
+  --primary: #f3f1eb;
+  --primary-foreground: #101113;
+  --primary-pressed: #cbc9c3;
+  --thermal-accent: #ff8055;
 
-  --text-primary: #f2f1ea;
-  --text-secondary: #b2b2a9;
-  --text-muted: #7e8178;
+  --text-primary: #f3f1eb;
+  --text-secondary: #b4bbc3;
+  --text-muted: #929da8;
 
-  --border: rgba(242, 241, 234, 0.12);
-  --border-strong: rgba(242, 241, 234, 0.2);
-  --focus: #e1734e;
+  /* Borders and focus */
+  --border: #383c42;
+  --border-strong: #555b63;
+  --border-control: #707680;
+  --focus: #ff8055;
 
-  --success: #67b77a;
-  --warning: #d8ae55;
-  --error: #d85d56;
-  --info: #7fa4ad;
+  /* Semantic status */
+  --success: #62c98a;
+  --warning: #e8b95b;
+  --error: #f07178;
+  --info: #82afc5;
 
-  /* Transitional alias for feature screens awaiting their scoped migration. */
-  --secondary: var(--steel);
+  /* Transitional alias retained until legacy feature references migrate (Fase 11). */
+  --steel: var(--info);
+
+  /* Layout & spacing references */
+  --layout-gutter-mobile: 1.25rem;
+  --layout-block-gap: 1.5rem;
+  --layout-section-gap: 2rem;
+
+  /* Motion durations */
+  --motion-instant: 80ms;
+  --motion-fast: 120ms;
+  --motion-standard: 180ms;
+  --motion-transition: 240ms;
+  --motion-expressive: 320ms;
+  --motion-gesture: 650ms;
+  --motion-celebration: 1000ms;
+
+  /* Motion curves */
+  --ease-precise: cubic-bezier(0.2, 0, 0, 1);
+  --ease-organic: cubic-bezier(0.4, 0, 0.2, 1);
+  --ease-expressive: cubic-bezier(0.34, 1.22, 0.64, 1);
 }
 
 @theme inline {
@@ -44,7 +67,6 @@
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-primary-pressed: var(--primary-pressed);
-  --color-secondary: var(--secondary);
   --color-thermal-accent: var(--thermal-accent);
   --color-steel: var(--steel);
 
@@ -54,6 +76,7 @@
 
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
+  --color-border-control: var(--border-control);
   --color-focus: var(--focus);
 
   --color-success: var(--success);
@@ -62,52 +85,92 @@
   --color-info: var(--info);
 
   --font-sans: var(--font-manrope);
-  --font-brand: var(--font-raleway);
+  --font-brand: var(--font-space-grotesk);
 
   --radius-control-sm: 0.5rem;
   --radius-control: 0.75rem;
   --radius-card: 1rem;
-  --radius-container: 1.125rem;
+  --radius-container: 1.25rem;
+  --radius-overlay: 1.5rem;
 
   --shadow-elevated: 0 12px 28px rgba(0, 0, 0, 0.28);
 }
 
-* {
-  box-sizing: border-box;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    min-height: 100%;
+    background: var(--background);
+  }
+
+  body {
+    background: var(--background);
+    color: var(--text-primary);
+    font-family: var(--font-manrope), system-ui, sans-serif;
+    text-rendering: optimizeLegibility;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+
+  ::selection {
+    background: color-mix(in srgb, var(--thermal-accent) 28%, transparent);
+    color: var(--text-primary);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill,
+  select:-webkit-autofill {
+    -webkit-box-shadow: 0 0 0 1000px var(--surface-interactive) inset;
+    -webkit-text-fill-color: var(--text-primary);
+    caret-color: var(--thermal-accent);
+    transition: background-color 9999s ease-in-out 0s;
+  }
 }
 
-html {
-  min-height: 100%;
-  background: var(--background);
+.tabular-data {
+  font-variant-numeric: tabular-nums;
 }
 
-body {
-  background: var(--background);
-  color: var(--text-primary);
-  font-family: var(--font-manrope), system-ui, sans-serif;
-  text-rendering: optimizeLegibility;
+@keyframes skeleton-pulse {
+  0%,
+  100% {
+    opacity: 0.72;
+  }
+
+  50% {
+    opacity: 1;
+  }
 }
 
-button,
-input,
-textarea,
-select {
-  font: inherit;
+.ds-skeleton-pulse {
+  animation: skeleton-pulse 1.8s var(--ease-organic) infinite;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
-
-::selection {
-  background: rgba(225, 115, 78, 0.28);
-  color: var(--text-primary);
-}
-
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 3px;
+@media (prefers-reduced-motion: reduce) {
+  .ds-skeleton-pulse {
+    animation: none;
+    opacity: 0.9;
+  }
 }
 
 .activity-scrollbar {
@@ -128,11 +191,11 @@ a {
   border-radius: 999px;
 }
 
-/* Training-specific compositions built from the global Acero Térmico foundations. */
+/* Training-specific compositions built from the global foundations. */
 .training-mode-row:hover,
 .training-mode-row:focus-visible,
 .training-mode-row:active {
-  background: rgba(34, 37, 31, 0.72);
+  background: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
   box-shadow: inset 1px 0 0 var(--thermal-accent);
 }
 
@@ -156,12 +219,12 @@ a {
 
 .training-metric-field {
   border: 1px solid var(--border-strong);
-  border-radius: 0.75rem;
+  border-radius: var(--radius-control);
   background: var(--surface-interactive);
 }
 
 .training-metric-field:focus-within {
-  border-color: rgba(225, 115, 78, 0.72);
+  border-color: color-mix(in srgb, var(--thermal-accent) 72%, transparent);
   background: var(--surface-elevated);
   box-shadow: inset 0 -1px 0 var(--thermal-accent);
 }
@@ -173,7 +236,7 @@ a {
 
 .training-ledger-input:focus {
   border-bottom-color: var(--thermal-accent);
-  background: rgba(34, 37, 31, 0.72);
+  background: color-mix(in srgb, var(--surface-elevated) 72%, transparent);
 }
 
 .training-ledger-current::before {
@@ -196,7 +259,7 @@ a {
 
 .training-save-action:hover,
 .training-save-action:focus-visible {
-  border-color: rgba(225, 115, 78, 0.65);
+  border-color: color-mix(in srgb, var(--thermal-accent) 65%, transparent);
   background: var(--surface-active);
 }
 

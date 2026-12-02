@@ -200,8 +200,8 @@ export function EnvironmentStep() {
                 <span className="flex flex-1 flex-col px-3.5 pb-3.5 pt-3 text-left">
                   <span
                     className={cn(
-                      "font-brand text-[0.9375rem] font-bold leading-5 tracking-tight text-text-primary sm:text-base",
-                      isSelected && "font-extrabold",
+                      "font-brand text-[0.9375rem] leading-5 tracking-tight text-text-primary sm:text-base",
+                      isSelected ? "font-bold" : "font-semibold",
                     )}
                   >
                     {option.title}

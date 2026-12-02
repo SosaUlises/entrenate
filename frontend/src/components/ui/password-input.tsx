@@ -22,7 +22,7 @@ export function PasswordInput({
   return (
     <div className="relative">
       <Input
-        className={cn("pr-12", className)}
+        className={cn("pr-14", className)}
         disabled={disabled}
         id={inputId}
         type={isVisible ? "text" : "password"}
@@ -31,12 +31,12 @@ export function PasswordInput({
       <button
         aria-controls={inputId}
         aria-label={isVisible ? "Ocultar contraseña" : "Mostrar contraseña"}
-        className="absolute right-3 top-1/2 grid size-10 -translate-y-1/2 place-items-center rounded-control-sm text-text-secondary transition-colors duration-200 hover:text-text-primary disabled:cursor-not-allowed disabled:opacity-60"
+        className="absolute right-1.5 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-control-sm text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-active hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
         disabled={disabled}
         onClick={() => setIsVisible((value) => !value)}
         type="button"
       >
-        <Icon aria-hidden="true" size={18} strokeWidth={2} />
+        <Icon aria-hidden="true" size={20} strokeWidth={2} />
       </button>
     </div>
   );

@@ -2,8 +2,8 @@
 
 ## Visual system
 
-- **Approved canonical direction:** **Inteligencia en movimiento** ([`DESIGN.md`](../DESIGN.md)) is conceptually approved to progressively replace **Acero Térmico V5**.
-- **Current runtime implementation:** **Acero Térmico V5** remains the visual system currently deployed in `frontend/src/` until the phased migration begins in Fase 01.
+- **Approved canonical direction:** **Inteligencia en movimiento** ([`DESIGN.md`](../DESIGN.md)) is the canonical visual system progressively replacing **Acero Térmico V5**.
+- **Current runtime implementation:** **Fase 01.A** foundations (Obsidiana/Grafito/Cerámica/Térmico/Titanio tokens, `Space Grotesk` + `Manrope`, updated shared UI primitives and dev-only `/dev/design-system` lab) are implemented on `feat/redesign` and pending visual approval; screens, navigation shell (5-item V5 Bottom Nav), Training and Coach compositions have not migrated yet.
 - **Migration plan & audit:** [`docs/design-migration.md`](design-migration.md) tracks component inventory, classification, dependencies, risks and phase status.
 - Coach shares the canonical visual system and does not introduce a separate visual identity.
 
@@ -33,7 +33,13 @@
   - Consolidated the 11 approved design stages into [`DESIGN.md`](../DESIGN.md) with schema-compatible frontmatter and retired the temporary draft file.
   - Updated [`docs/design-system.md`](design-system.md) as the frontend implementation contract and synchronized visual/Coach references in `AGENTS.md`, `PRODUCT.md`, `docs/frontend-architecture.md` and `docs/coach.md`.
   - Audited `frontend/src/` and `frontend/public/` and created [`docs/design-migration.md`](design-migration.md) with component inventory, `REUSE`/`UPDATE`/`CREATE`/`RETIRE`/`BLOCKED` classification, functional dependencies, regression risks and phased rollout plan.
-- **Fase 01 — Foundations & Shared UI — PENDING (not started; awaiting explicit approval).**
+- **Fase 01.A — Visual Foundations & Shared UI — IMPLEMENTED (pending visual approval; Fase 01 not closed).**
+  - Updated `frontend/src/app/globals.css` with Obsidiana/Grafito/Cerámica/Térmico/Titanio tokens, semantic colors, radii (`8/12/16/20/24px`), motion durations/curves, autofill/selection/focus rules, `.tabular-data`, `.ds-skeleton-pulse` with reduced motion, preserved transitional `--steel: var(--info)`, retired unused `--secondary`, and replaced hardcoded V5 `rgba()` values in foundation rules.
+  - Migrated `frontend/src/app/layout.tsx` to `Space_Grotesk` (`600, 700`) + `Manrope` (`400–700`) and audited/normalized all inline `--font-raleway` and `font-extrabold`/`800` references without losing hierarchy.
+  - Evolved `Button` (solid ceramic `primary` with obsidian content, muted semantic `destructive`, sizes `sm 44 / md 48 / lg 56 / xl 64`, `scale 0.98`, audited 124 usages with 0 primary contrast overrides), `Input` (`52px`, `16px`), `PasswordInput` (`44px` toggle) and `Alert` (non-color icon cues), preserving `FormField` and `Spinner`.
+  - Added shared primitives `Chip`, `SegmentedControl`, `BottomSheet` and `Skeleton`, built the dev-only visual lab at `/dev/design-system` (verified HTTP 404 in production `next start`), and updated `.impeccable/design.json`.
+  - Automated checks (`check:quick`, `eslint`, `tsc --noEmit`, `next build` 33/33, production 404 check) passed; live browser/device visual inspection remains pending user review.
+- **Fase 01.B — CoachEyes, VoiceMicButton & AudioWaveform — PENDING (not started; awaiting visual approval of Fase 01.A).**
 - **Fases 02–11 (Shell/Home Coach, Conversación, Training/Live Coach, Entrenar/Rutinas, Mi actividad, Biblioteca, Onboarding, Auth/Suscripción, Perfil, Validación global) — PENDING (not started).**
 
 ## Current work

@@ -620,7 +620,7 @@ function AdaptiveTrainingProposalPreview({
             <p className="text-[0.6875rem] font-bold uppercase tracking-[0.08em] text-text-muted">
               Factibilidad
             </p>
-            <h3 className="mt-1 font-brand text-[1.375rem] font-extrabold leading-7 text-text-primary" id="adaptation-summary-title">
+            <h3 className="mt-1 font-brand text-[1.375rem] font-bold leading-7 text-text-primary" id="adaptation-summary-title">
               {feasibility.label}
             </h3>
             <p className="mt-1 text-sm leading-6 text-text-secondary">

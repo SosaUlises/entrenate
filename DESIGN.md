@@ -17,6 +17,7 @@ colors:
   text-muted: "#929DA8"
   border: "#383C42"
   border-strong: "#555B63"
+  border-control: "#707680"
   focus: "#FF8055"
   success: "#62C98A"
   warning: "#E8B95B"
@@ -179,6 +180,7 @@ Tono en español rioplatense natural, claro, directo y motivador sin exceso. Evi
 | Titanium / Text Muted | `text-muted` | `#929DA8` | Metadatos y referencias |
 | Border | `border` | `#383C42` | Separación discreta |
 | Border Strong | `border-strong` | `#555B63` | Bordes de controles cuando aportan significado |
+| Border Control | `border-control` | `#707680` | Bordes de campos editables (`Input` / `PasswordInput`) sobre Interactive |
 | Success | `success` | `#62C98A` | Éxito confirmado o mejora respaldada |
 | Warning | `warning` | `#E8B95B` | Atención |
 | Error | `error` | `#F07178` | Error o alerta |
@@ -255,7 +257,7 @@ Acciones del Coach que mutan datos: previsualizar entidad, valores, alcance y ef
 
 ## 6. Inputs y controles de selección
 
-Inputs generales: altura `52 px`, radio `12 px`, padding horizontal `16 px`, Manrope `16 px`, labels visibles `14/600`, ayuda `13 px`, superficie Interactive (`#26292D`). Estados: normal, completo, foco, error, disabled y solo lectura. Error cercano al campo, conservar valor; teclado adecuado y foco visible. Búsqueda con icono y filtros solo cuando corresponde.
+Inputs generales: altura `52 px`, radio `12 px`, padding horizontal `16 px`, Manrope `16 px`, labels visibles `14/600`, ayuda `13 px`, superficie Interactive (`#26292D`), borde `border-control` (`#707680`) y foco térmico `#FF8055` sin halo ni salto de layout. Estados: normal, completo, foco, error, disabled y solo lectura. Error cercano al campo, conservar valor; teclado adecuado y foco visible. Búsqueda con icono y filtros solo cuando corresponde.
 
 Controles numéricos deportivos: valor protagonista con unidad, botones `−/+` de al menos `48 px`, edición directa opcional y ajustes discretos contextualizados. Incremento de carga depende del ejercicio/equipamiento y reglas reales; no imponer `2,5 kg` globalmente. Mostrar anterior y prescripción diferenciados de valores registrados. Copiar la última serie genera un borrador, nunca un registro automático. Repeticiones, RIR y otros límites deben ajustarse a contratos existentes; permitir omitir RIR solo si el dominio lo permite. Sin valores inventados. Preservar borradores al interrumpir.
 
@@ -348,7 +350,7 @@ Coach: morph continuo de geometrías, capas de gestos/reactividad; parpadeo `100
 
 Controles: escala presionado `0,98`; cambios de superficie y check; error sin sacudida global ni pérdida del dato. Destinos principales: fade/transición breve (`180–220 ms`), no slides completos; detalles: desplazamiento horizontal corto y dirección coherente (`220–240 ms`); bottom sheet desde abajo (`240–280 ms`); expansión vertical (`180–220 ms`). Home → conversación: ojos pasan de hero a header, compositor estable; transformación compartida de `~320 ms`. No duplicar rostros visibles durante la transición.
 
-Contenido conversacional: aparición discreta de opacidad y desplazamiento `~6 px`, sin demoras artificiales; preservar scroll. Skeletons: pulso sutil sin shimmer luminoso; procesamiento del Coach con estado real. Números cambian inmediatamente, sin odómetros que inventan valores; barras `180–240 ms`; gráfico inicial breve y selección de punto clara. Descanso comienza con registro exitoso, no tras animación. Todas las animaciones pueden interrumpirse sin bloquear la siguiente acción. Sin flash ni destellos. Objetivo de fluidez cercano a 60 FPS en hardware compatible, no garantía; validar rendimiento y batería reales.
+Contenido conversacional: aparición discreta de opacidad y desplazamiento `~6 px`, sin demoras artificiales; preservar scroll. Skeletons: superficie `surface-active` (`#30343A`) con pulso lento y discreto de opacidad (`0,72–1,0`, estático en `prefers-reduced-motion`) sin shimmer luminoso; procesamiento del Coach con estado real. Números cambian inmediatamente, sin odómetros que inventan valores; barras `180–240 ms`; gráfico inicial breve y selección de punto clara. Descanso comienza con registro exitoso, no tras animación. Todas las animaciones pueden interrumpirse sin bloquear la siguiente acción. Sin flash ni destellos. Objetivo de fluidez cercano a 60 FPS en hardware compatible, no garantía; validar rendimiento y batería reales.
 
 ## 12. Criterios de aceptación transversales
 

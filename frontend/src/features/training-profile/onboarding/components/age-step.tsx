@@ -69,7 +69,7 @@ export function AgeStep() {
             aria-describedby={showError ? "age-unit age-error" : "age-unit"}
             aria-invalid={showError}
             autoComplete="off"
-            className="w-full max-w-52 appearance-none border-0 bg-transparent text-center font-brand font-extrabold tracking-[-0.04em] text-text-primary caret-thermal-accent shadow-none outline-none placeholder:text-text-muted focus:border-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:shadow-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            className="w-full max-w-52 appearance-none border-0 bg-transparent text-center font-brand font-bold tabular-nums tracking-[-0.04em] text-text-primary caret-thermal-accent shadow-none outline-none placeholder:text-text-muted focus:border-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:shadow-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
             id="edad"
             inputMode="numeric"
             max={maximumAge}
@@ -81,9 +81,9 @@ export function AgeStep() {
             style={{
               border: 0,
               boxShadow: "none",
-              fontFamily: "var(--font-raleway), sans-serif",
+              fontFamily: "var(--font-brand), sans-serif",
               fontSize: "clamp(3rem, 9vw, 3.5rem)",
-              fontWeight: 800,
+              fontWeight: 700,
               lineHeight: 1,
               outline: "none",
             }}

@@ -434,7 +434,7 @@ function GuidedSetForm({ exercise, number, onDirtyChange, onMissing, onSaved, on
     }
   }
 
-  const metricInputClass = "training-metric-input h-12 min-w-0 w-full bg-transparent p-0 font-brand! text-[2rem]! font-extrabold! leading-none! tabular-nums text-text-primary placeholder:text-text-secondary/35 outline-none! focus:outline-none! focus-visible:outline-none! [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+  const metricInputClass = "training-metric-input h-12 min-w-0 w-full bg-transparent p-0 font-brand! text-[2rem]! font-bold! leading-none! tabular-nums text-text-primary placeholder:text-text-secondary/35 outline-none! focus:outline-none! focus-visible:outline-none! [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
   const metricFieldClass = "training-metric-field group min-h-20 min-w-0 px-3 py-2.5 transition-colors duration-150 motion-reduce:transition-none";
 
   return (

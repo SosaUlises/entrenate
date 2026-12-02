@@ -122,7 +122,7 @@ export function ResetPasswordForm({ email, token }: ResetPasswordFormProps) {
   return (
     <div>
       <header className="space-y-3">
-        <h1 className="font-brand text-[2.25rem] font-extrabold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
+        <h1 className="font-brand text-[2.25rem] font-bold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
           Creá una nueva contraseña
         </h1>
         <p className="text-[0.9375rem] leading-6 text-text-secondary">
@@ -248,7 +248,7 @@ function AuthStateHeader({
 }) {
   return (
     <header className="space-y-3">
-      <h1 className="font-brand text-[2.25rem] font-extrabold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
+      <h1 className="font-brand text-[2.25rem] font-bold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
         {title}
       </h1>
       <p className="text-[0.9375rem] leading-6 text-text-secondary">
