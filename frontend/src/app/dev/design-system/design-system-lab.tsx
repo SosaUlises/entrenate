@@ -12,6 +12,7 @@ import { PasswordInput } from "@/components/ui/password-input";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Spinner } from "@/components/ui/spinner";
+import { CoachVoiceLabSection } from "./coach-voice-lab";
 
 type ColorSwatch = {
   hex: string;
@@ -102,7 +103,7 @@ export function DesignSystemLab() {
         <header className="border-b border-border pb-6">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <span className="inline-flex min-h-7 items-center rounded-full border border-border-strong bg-surface-elevated px-3 text-[0.8125rem] font-medium text-text-secondary">
-              Solo desarrollo · Fase 01.A
+              Solo desarrollo · Fase 01.A + 01.B
             </span>
             <span className="text-[0.8125rem] font-medium text-text-muted">
               Datos estáticos · Sin APIs
@@ -576,6 +577,9 @@ export function DesignSystemLab() {
             </Alert>
           </div>
         </LabSection>
+
+        {/* 11. Coach Identity & Voice UI (Fase 01.B) */}
+        <CoachVoiceLabSection />
       </div>
     </main>
   );
