@@ -161,7 +161,7 @@ export function AppShell({ bottomSlot, children }: AppShellProps) {
             <header className="flex items-center justify-between gap-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:pt-8">
               <Link
                 aria-label="Entrenate, ir al Coach"
-                className="inline-flex min-h-11 items-center rounded-control-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                className="-ml-2.5 inline-flex min-h-11 items-center rounded-control-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
                 href="/home"
               >
                 <BrandMark size="header" />

@@ -10,8 +10,9 @@ type BrandMarkProps = {
 
 const BRAND_MARK_STYLES: Record<BrandMarkSize, { className: string; sizes: string }> = {
   header: {
-    className: "w-[144px] sm:w-[148px]",
-    sizes: "(min-width: 640px) 148px, 144px",
+    // Master PNG (2172x724) has 84.8% visible horizontal content; 168-174px renders ~143-148px visible.
+    className: "w-[168px] sm:w-[174px]",
+    sizes: "(min-width: 640px) 174px, 168px",
   },
   default: {
     className: "w-[256px] sm:w-[288px]",
