@@ -2,18 +2,22 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, UserRound } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { ChartNoAxesCombined, Dumbbell, LogOut, UserRound } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import {
+  APP_NAV_ITEMS,
+  getActiveAppNavSection,
+  isCoachHomePath,
+  isHistoryDetailPath,
+  isTrainingPath,
+  shouldShowBottomNav,
+  type AppNavSection,
+} from "@/components/layout/app-navigation";
+import { BrandMark } from "@/components/layout/brand-mark";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CoachEyes } from "@/components/ui/coach-eyes";
 import { Spinner } from "@/components/ui/spinner";
-import {
-  CoachNavIcon,
-  ExercisesNavIcon,
-  HomeNavIcon,
-  ProgressNavIcon,
-  RoutinesNavIcon,
-} from "@/components/layout/bottom-nav-icons";
 import {
   getCurrentUserAction,
   type GetCurrentUserActionResult,
@@ -22,28 +26,27 @@ import { logoutAction } from "@/features/auth/actions/logout.action";
 import { AuthenticatedUserProvider } from "@/features/auth/context/authenticated-user-context";
 import type { CurrentUser } from "@/features/auth/types/auth.types";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
+import { cn } from "@/lib/class-names";
 
 type UserState =
   | { status: "loading" }
   | { status: "error" }
   | { status: "ready"; user: CurrentUser };
 
-export function AppShell({ children }: { children: ReactNode }) {
+export type AppShellProps = {
+  /** Optional Coach-only bottom region mounted directly above the integrated navigation bar. */
+  bottomSlot?: ReactNode;
+  children: ReactNode;
+};
+
+export function AppShell({ bottomSlot, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const isHomePage = pathname === "/" || pathname === "/home";
-  const isExerciseProgressPage = /^\/exercises\/[^/]+\/progress$/.test(pathname);
-  const isProgressPage = pathname === "/progress" || isExerciseProgressPage;
-  const isCoachPage = pathname === "/coach" || pathname.startsWith("/coach/");
-  const isExercisesPage = !isExerciseProgressPage && (pathname === "/exercises" || pathname.startsWith("/exercises/"));
-  const isRoutinesPage = pathname === "/routines" || pathname.startsWith("/routines/");
-  const isTrainingPage = pathname === "/training" || pathname.startsWith("/training/");
-  const isHistoryPage = pathname === "/history" || pathname.startsWith("/history/");
-  const isHistoryDetailPage = /^\/history\/[^/]+$/.test(pathname);
-  const isProfilePage = pathname === "/profile" || pathname.startsWith("/profile/");
-  const isRoutineExercisePickerPage = pathname === "/routines/new/exercises" || /^\/routines\/[^/]+\/edit\/exercises$/.test(pathname);
-  const isContextualPage = isCoachPage || isExercisesPage || isRoutinesPage || isTrainingPage || isHistoryPage || isProgressPage || isProfilePage;
-  const showBottomNav = !isTrainingPage && !isRoutineExercisePickerPage && !isHistoryDetailPage;
+  const isCoachHome = isCoachHomePath(pathname);
+  const isTrainingPage = isTrainingPath(pathname);
+  const isHistoryDetailPage = isHistoryDetailPath(pathname);
+  const activeSection = getActiveAppNavSection(pathname);
+  const showBottomNav = shouldShowBottomNav(pathname);
   const { invalidateSession } = useTrainingProfileGate();
   const [userState, setUserState] = useState<UserState>({ status: "loading" });
   const [isSigningOut, setIsSigningOut] = useState(false);
@@ -104,7 +107,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (userState.status === "loading") {
     return (
-      <div className="grid min-h-dvh place-items-center" role="status">
+      <div className="grid min-h-dvh place-items-center bg-background" role="status">
         <Spinner className="size-6 text-primary" label="Cargando inicio" />
       </div>
     );
@@ -112,7 +115,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (userState.status === "error") {
     return (
-      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-5 px-5 text-center">
+      <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col items-center justify-center gap-5 bg-background px-5 text-center">
         <Alert title="No pudimos cargar tu cuenta." variant="error">
           Revisá tu conexión e intentá nuevamente.
         </Alert>
@@ -141,115 +144,181 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   const nombre = userState.user.nombre.trim();
   const initial = nombre.charAt(0).toLocaleUpperCase("es-AR") || "?";
+  const hasBottomChrome = Boolean(bottomSlot) || showBottomNav;
 
   return (
     <AuthenticatedUserProvider key={userState.user.userId} user={userState.user}>
-    <div className={`min-h-dvh w-full bg-background ${isTrainingPage ? "overflow-x-clip" : ""}`}>
-      <div className="mx-auto min-w-0 w-full max-w-2xl px-4 sm:px-12">
-        {!isContextualPage ? (
-        <header className="flex items-center justify-between gap-4 pt-[max(2rem,env(safe-area-inset-top))] sm:pt-12">
-          <h1 className="min-w-0 break-words font-brand text-[1.625rem] font-bold leading-[1.1] text-text-primary sm:text-3xl">
-            Hola, {nombre}.
-          </h1>
-
-          <details className="group relative shrink-0">
-            <summary
-              aria-label="Abrir menú de cuenta"
-              className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full border border-border-strong bg-surface-interactive font-brand text-base font-bold text-text-primary transition-colors duration-200 marker:hidden hover:bg-surface-active focus-visible:outline-focus motion-reduce:transition-none [&::-webkit-details-marker]:hidden"
-            >
-              {initial}
-            </summary>
-            <div className="absolute right-0 z-20 mt-2 w-48 rounded-card border border-border bg-surface-elevated p-1 shadow-elevated">
+      <div className={cn("min-h-dvh w-full bg-background", isTrainingPage && "overflow-x-clip")}>
+        <div
+          className={cn(
+            "mx-auto min-w-0 w-full",
+            isCoachHome
+              ? "max-w-[40rem] px-4 min-[360px]:px-5"
+              : "max-w-2xl px-4 sm:px-12",
+          )}
+        >
+          {isCoachHome ? (
+            <header className="flex items-center justify-between gap-4 pt-[max(1.25rem,env(safe-area-inset-top))] sm:pt-8">
               <Link
-                className="flex min-h-11 w-full items-center gap-3 rounded-control-sm px-3 text-left text-sm font-medium text-text-primary hover:bg-surface-active focus-visible:outline-focus"
-                href="/profile"
+                aria-label="Entrenate, ir al Coach"
+                className="inline-flex min-h-11 items-center rounded-control-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+                href="/home"
               >
-                <UserRound aria-hidden="true" size={18} />
-                Perfil
+                <BrandMark size="header" />
               </Link>
-              <button
-                className="flex min-h-11 w-full items-center gap-3 rounded-control-sm px-3 text-left text-sm font-medium text-text-primary hover:bg-surface-active focus-visible:outline-focus"
-                disabled={isSigningOut}
-                onClick={() => void handleLogout()}
-                type="button"
-              >
-                <LogOut aria-hidden="true" size={18} />
-                {isSigningOut ? "Saliendo..." : "Cerrar sesión"}
-              </button>
-            </div>
-          </details>
-        </header>
-        ) : null}
 
-        {signOutFailed ? (
-          <div className="mt-5">
-            <Alert variant="error">No pudimos cerrar sesión. Intentá nuevamente.</Alert>
+              <AccountMenu
+                initial={initial}
+                isSigningOut={isSigningOut}
+                onLogout={handleLogout}
+              />
+            </header>
+          ) : null}
+
+          {signOutFailed ? (
+            <div className="mt-5">
+              <Alert variant="error">No pudimos cerrar sesión. Intentá nuevamente.</Alert>
+            </div>
+          ) : null}
+
+          <main
+            className={cn(
+              "mx-auto min-w-0 w-full max-w-full",
+              isTrainingPage || isHistoryDetailPage
+                ? "pb-[calc(2rem+env(safe-area-inset-bottom))]"
+                : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]",
+              isCoachHome ? "pt-6 sm:pt-8" : "pt-5 sm:pt-8",
+            )}
+          >
+            {children}
+          </main>
+        </div>
+
+        {hasBottomChrome ? (
+          <div className="fixed inset-x-0 bottom-0 z-10 bg-background">
+            {bottomSlot}
+
+            {showBottomNav ? (
+              <nav
+                aria-label="Navegación principal"
+                className="border-t border-border bg-background pb-[env(safe-area-inset-bottom)]"
+              >
+                <div className="mx-auto grid w-full max-w-[37.5rem] grid-cols-3">
+                  {APP_NAV_ITEMS.map((item) => {
+                    const isActive = activeSection === item.id;
+
+                    return (
+                      <Link
+                        aria-current={isActive ? "page" : undefined}
+                        className={cn(
+                          "group relative flex min-h-[3.75rem] min-w-0 flex-col items-center justify-center gap-1 px-2 pt-2 pb-2.5 text-[0.8125rem] font-semibold leading-4 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus motion-reduce:transition-none",
+                          isActive
+                            ? "text-text-primary"
+                            : "text-text-muted hover:text-text-primary",
+                        )}
+                        href={item.href}
+                        key={item.id}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="flex h-6 w-10 items-center justify-center"
+                        >
+                          <NavItemIcon section={item.id} />
+                        </span>
+                        <span className="max-w-full truncate whitespace-nowrap">
+                          {item.label}
+                        </span>
+                        {isActive ? (
+                          <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute bottom-1 left-1/2 h-0.5 w-5 -translate-x-1/2 rounded-full bg-thermal-accent"
+                          />
+                        ) : null}
+                      </Link>
+                    );
+                  })}
+                </div>
+              </nav>
+            ) : null}
           </div>
         ) : null}
-
-        <main className={`mx-auto min-w-0 w-full max-w-full ${isTrainingPage || isHistoryDetailPage ? "pb-[calc(2rem+env(safe-area-inset-bottom))]" : "pb-[calc(5.5rem+env(safe-area-inset-bottom))]"} ${isContextualPage ? "pt-5 sm:pt-8" : "pt-9 sm:pt-11"}`}>
-          {children}
-        </main>
       </div>
-
-      {showBottomNav ? <nav
-        aria-label="Navegación principal"
-        className="fixed inset-x-0 bottom-0 z-10 border-t border-border bg-[color-mix(in_srgb,var(--surface-elevated)_72%,var(--background))]"
-      >
-        <div className="mx-auto grid w-full max-w-2xl grid-cols-5 gap-0.5 px-1 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:gap-1 sm:px-10">
-          <Link
-            aria-current={isHomePage ? "page" : undefined}
-            className={`group relative flex min-h-[3.75rem] min-w-0 items-center justify-center rounded-control-sm text-[0.8125rem] transition-[background-color,color,transform] duration-150 active:scale-[0.98] active:bg-surface-active/55 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100 ${isHomePage ? "font-semibold text-text-primary after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-7 after:-translate-x-1/2 after:rounded-full after:bg-thermal-accent" : "font-medium text-text-secondary hover:text-text-primary"}`}
-            href="/home"
-          >
-            <span className="flex flex-col items-center gap-1.5 px-1 py-1">
-              <HomeNavIcon active={isHomePage} className={`size-[1.4375rem] ${isHomePage ? "text-text-primary" : "text-[color-mix(in_srgb,var(--text-secondary)_88%,var(--text-primary))] transition-colors duration-150 group-hover:text-text-primary motion-reduce:transition-none"}`} />
-              <span>Inicio</span>
-            </span>
-          </Link>
-          <Link
-            aria-current={isRoutinesPage ? "page" : undefined}
-            className={`group relative flex min-h-[3.75rem] min-w-0 items-center justify-center rounded-control-sm text-[0.8125rem] transition-[background-color,color,transform] duration-150 active:scale-[0.98] active:bg-surface-active/55 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100 ${isRoutinesPage ? "font-semibold text-text-primary after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-7 after:-translate-x-1/2 after:rounded-full after:bg-thermal-accent" : "font-medium text-text-secondary hover:text-text-primary"}`}
-            href="/routines"
-          >
-            <span className="flex flex-col items-center gap-1.5 px-1 py-1">
-              <RoutinesNavIcon active={isRoutinesPage} className={`size-[1.4375rem] ${isRoutinesPage ? "text-text-primary" : "text-[color-mix(in_srgb,var(--text-secondary)_88%,var(--text-primary))] transition-colors duration-150 group-hover:text-text-primary motion-reduce:transition-none"}`} />
-              <span>Rutinas</span>
-            </span>
-          </Link>
-          <Link
-            aria-current={isCoachPage ? "page" : undefined}
-            className={`group relative flex min-h-[3.75rem] min-w-0 items-center justify-center rounded-control-sm text-[0.8125rem] transition-[background-color,color,transform] duration-150 active:scale-[0.98] active:bg-surface-active/55 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100 ${isCoachPage ? "font-semibold text-text-primary after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-8 after:-translate-x-1/2 after:rounded-full after:bg-thermal-accent" : "font-medium text-text-secondary hover:text-text-primary"}`}
-            href="/coach"
-          >
-            <span className="flex flex-col items-center gap-[6px] px-1 py-0.5">
-              <CoachNavIcon active={isCoachPage} className="h-[1.8125rem] w-[1.9875rem] -translate-y-px transition-opacity duration-150 group-hover:opacity-100 motion-reduce:transition-none" />
-              <span>Coach</span>
-            </span>
-          </Link>
-          <Link
-            aria-current={isProgressPage ? "page" : undefined}
-            className={`group relative flex min-h-[3.75rem] min-w-0 items-center justify-center rounded-control-sm text-[0.8125rem] transition-[background-color,color,transform] duration-150 active:scale-[0.98] active:bg-surface-active/55 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100 ${isProgressPage ? "font-semibold text-text-primary after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-7 after:-translate-x-1/2 after:rounded-full after:bg-thermal-accent" : "font-medium text-text-secondary hover:text-text-primary"}`}
-            href="/progress"
-          >
-            <span className="flex flex-col items-center gap-1.5 px-1 py-1">
-              <ProgressNavIcon active={isProgressPage} className={`size-[1.4375rem] ${isProgressPage ? "text-text-primary" : "text-[color-mix(in_srgb,var(--text-secondary)_88%,var(--text-primary))] transition-colors duration-150 group-hover:text-text-primary motion-reduce:transition-none"}`} />
-              <span>Progreso</span>
-            </span>
-          </Link>
-          <Link
-            aria-current={isExercisesPage ? "page" : undefined}
-            className={`group relative flex min-h-[3.75rem] min-w-0 items-center justify-center rounded-control-sm text-[0.8125rem] transition-[background-color,color,transform] duration-150 active:scale-[0.98] active:bg-surface-active/55 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100 ${isExercisesPage ? "font-semibold text-text-primary after:absolute after:bottom-0 after:left-1/2 after:h-0.5 after:w-7 after:-translate-x-1/2 after:rounded-full after:bg-thermal-accent" : "font-medium text-text-secondary hover:text-text-primary"}`}
-            href="/exercises"
-          >
-            <span className="flex flex-col items-center gap-1.5 px-1 py-1">
-              <ExercisesNavIcon active={isExercisesPage} className={`size-[1.4375rem] ${isExercisesPage ? "text-text-primary" : "text-[color-mix(in_srgb,var(--text-secondary)_88%,var(--text-primary))] transition-colors duration-150 group-hover:text-text-primary motion-reduce:transition-none"}`} />
-              <span>Ejercicios</span>
-            </span>
-          </Link>
-        </div>
-      </nav> : null}
-    </div>
     </AuthenticatedUserProvider>
+  );
+}
+
+function NavItemIcon({ section }: { section: AppNavSection }) {
+  if (section === "train") {
+    return <Dumbbell aria-hidden="true" size={22} strokeWidth={1.9} />;
+  }
+
+  if (section === "coach") {
+    return (
+      <CoachEyes
+        ambientMotion={false}
+        className="[&_path]:fill-current"
+        expression="neutral"
+        operationalState="available"
+        size={30}
+      />
+    );
+  }
+
+  return <ChartNoAxesCombined aria-hidden="true" size={22} strokeWidth={1.9} />;
+}
+
+function AccountMenu({
+  initial,
+  isSigningOut,
+  onLogout,
+}: {
+  initial: string;
+  isSigningOut: boolean;
+  onLogout: () => Promise<void>;
+}) {
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+
+  const closeMenu = () => {
+    if (detailsRef.current) {
+      detailsRef.current.open = false;
+    }
+  };
+
+  return (
+    <details
+      className="group relative shrink-0"
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          closeMenu();
+        }
+      }}
+      ref={detailsRef}
+    >
+      <summary
+        aria-label="Abrir menú de cuenta"
+        className="flex size-11 cursor-pointer list-none items-center justify-center rounded-full border border-border-strong bg-surface-interactive font-brand text-base font-bold text-text-primary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] marker:hidden hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none [&::-webkit-details-marker]:hidden"
+      >
+        {initial}
+      </summary>
+      <div className="absolute right-0 z-20 mt-2 w-48 rounded-card border border-border bg-surface-elevated p-1 shadow-elevated">
+        <Link
+          className="flex min-h-11 w-full items-center gap-3 rounded-control-sm px-3 text-left text-sm font-medium text-text-primary transition-colors duration-[var(--motion-fast)] hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+          href="/profile"
+          onClick={closeMenu}
+        >
+          <UserRound aria-hidden="true" size={18} />
+          Perfil
+        </Link>
+        <button
+          className="flex min-h-11 w-full items-center gap-3 rounded-control-sm px-3 text-left text-sm font-medium text-text-primary transition-colors duration-[var(--motion-fast)] hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+          disabled={isSigningOut}
+          onClick={() => void onLogout()}
+          type="button"
+        >
+          <LogOut aria-hidden="true" size={18} />
+          {isSigningOut ? "Saliendo..." : "Cerrar sesión"}
+        </button>
+      </div>
+    </details>
   );
 }

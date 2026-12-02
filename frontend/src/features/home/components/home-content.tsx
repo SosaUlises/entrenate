@@ -82,6 +82,7 @@ export function HomeContent() {
         >
           Reintentar
         </Button>
+        <HomeSecondaryLinks />
       </section>
     );
   }
@@ -141,6 +142,7 @@ function ActiveSessionState({
         >
           Cancelar sesión
         </Button>
+        <HomeSecondaryLinks />
         {confirmingCancellation ? (
           <ActiveSessionRecoveryDialog
             initialStep="cancel"
@@ -177,7 +179,7 @@ function ActiveSessionState({
         <HomeActionLink className="mt-6" href="/training" variant="secondary">
           Continuar entrenamiento
         </HomeActionLink>
-        <HistoryLink />
+        <HomeSecondaryLinks />
       </section>
     );
   }
@@ -210,7 +212,7 @@ function ActiveSessionState({
       <HomeActionLink className="mt-6" href="/training" variant="secondary">
         Continuar entrenamiento
       </HomeActionLink>
-      <HistoryLink />
+      <HomeSecondaryLinks />
     </section>
   );
 }
@@ -227,7 +229,7 @@ function NoRoutinesState() {
       <HomeActionLink className="mt-8" href="/routines/new">
         Crear rutina
       </HomeActionLink>
-      <HistoryLink />
+      <HomeSecondaryLinks />
     </section>
   );
 }
@@ -401,7 +403,7 @@ function RoutinesAvailableState({
         </p>
       )}
 
-      <HistoryLink />
+      <HomeSecondaryLinks />
 
       {selectedRoutine ? (
         <DayPickerDialog
@@ -540,15 +542,30 @@ function StatusLabel({ label, tone = "active" }: { label: string; tone?: "active
   );
 }
 
-function HistoryLink() {
+function HomeSecondaryLinks() {
   return (
-    <Link className="group mt-6 flex min-h-[3.25rem] w-full max-w-lg items-center justify-between gap-4 border-t border-border px-1 py-2 text-[0.9375rem] font-semibold text-text-secondary transition-[background-color,color] duration-200 hover:bg-surface-interactive/45 hover:text-text-primary active:bg-surface-active/60 focus-visible:outline-focus motion-reduce:transition-none" href="/history">
-      <span className="flex min-w-0 items-center gap-3">
-        <CalendarDays aria-hidden="true" className="shrink-0 text-steel" size={18} strokeWidth={1.75} />
-        <span>Actividad e historial</span>
-      </span>
-      <ChevronRight aria-hidden="true" className="shrink-0 text-steel transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" size={18} strokeWidth={1.75} />
-    </Link>
+    <div className="mt-6 w-full max-w-lg divide-y divide-border border-t border-border">
+      <Link
+        className="group flex min-h-[3.25rem] w-full items-center justify-between gap-4 px-1 py-2 text-[0.9375rem] font-semibold text-text-secondary transition-[background-color,color] duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive/45 hover:text-text-primary active:bg-surface-active/60 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+        href="/coach"
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <SlidersHorizontal aria-hidden="true" className="shrink-0 text-steel" size={18} strokeWidth={1.75} />
+          <span>Herramientas del Coach</span>
+        </span>
+        <ChevronRight aria-hidden="true" className="shrink-0 text-steel transition-transform duration-[var(--motion-standard)] ease-[var(--ease-precise)] group-hover:translate-x-0.5 motion-reduce:transition-none" size={18} strokeWidth={1.75} />
+      </Link>
+      <Link
+        className="group flex min-h-[3.25rem] w-full items-center justify-between gap-4 px-1 py-2 text-[0.9375rem] font-semibold text-text-secondary transition-[background-color,color] duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive/45 hover:text-text-primary active:bg-surface-active/60 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+        href="/history"
+      >
+        <span className="flex min-w-0 items-center gap-3">
+          <CalendarDays aria-hidden="true" className="shrink-0 text-steel" size={18} strokeWidth={1.75} />
+          <span>Actividad e historial</span>
+        </span>
+        <ChevronRight aria-hidden="true" className="shrink-0 text-steel transition-transform duration-[var(--motion-standard)] ease-[var(--ease-precise)] group-hover:translate-x-0.5 motion-reduce:transition-none" size={18} strokeWidth={1.75} />
+      </Link>
+    </div>
   );
 }
 

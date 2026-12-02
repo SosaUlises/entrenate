@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, Dumbbell, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { MainPageHeader } from "@/components/layout/main-page-header";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -114,7 +114,29 @@ export function RoutinesContent() {
           ))}
         </ul>
       )}
+
+      {state.status !== "loading" ? <ExerciseLibraryLink /> : null}
     </section>
+  );
+}
+
+function ExerciseLibraryLink() {
+  return (
+    <Link
+      className="group mt-6 flex min-h-12 w-full items-center justify-between gap-4 border-t border-border px-1 py-2 text-[0.9375rem] font-semibold text-text-secondary transition-[background-color,color] duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive/45 hover:text-text-primary active:bg-surface-active/60 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+      href="/exercises"
+    >
+      <span className="flex min-w-0 items-center gap-3">
+        <Dumbbell aria-hidden="true" className="shrink-0 text-steel" size={18} strokeWidth={1.8} />
+        <span>Biblioteca de ejercicios</span>
+      </span>
+      <ChevronRight
+        aria-hidden="true"
+        className="shrink-0 text-steel transition-transform duration-[var(--motion-standard)] ease-[var(--ease-precise)] group-hover:translate-x-0.5 motion-reduce:transition-none"
+        size={18}
+        strokeWidth={1.8}
+      />
+    </Link>
   );
 }
 

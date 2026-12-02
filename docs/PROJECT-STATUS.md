@@ -3,7 +3,7 @@
 ## Visual system
 
 - **Approved canonical direction:** **Inteligencia en movimiento** ([`DESIGN.md`](../DESIGN.md)) is the canonical visual system progressively replacing **Acero Térmico V5**.
-- **Current runtime implementation:** **Fase 01 — Foundations & Shared UI** (`01.A` `e48ced1`, `01.B` `86d2825`, `01.C` consolidated) is implemented and visually approved on `feat/redesign` (automated interactive browser checks remain explicitly documented as pending). Screens, the 5-item V5 navigation shell, Home, Coach and Training compositions have not migrated yet. Next visual milestone: **Fase 02 — Coach Home & AppShell** (awaiting approved visual specification).
+- **Current runtime implementation:** **Fase 01 — Foundations & Shared UI** (`01.A` `e48ced1`, `01.B` `86d2825`, `01.C` `58e7372`) is closed and visually approved on `feat/redesign`. **Fase 02.A — AppShell & Coach First Navigation** is implemented on `feat/redesign` and **pending visual and interactive browser review** (authenticated shell migrated to the 3-destination Coach First navigation `Entrenar · Coach · Mi actividad`; feature screens including Home, Coach, Training, Routines, Progress, History, Exercises and Profile have not been redesigned yet). Next visual milestone: **Fase 02.B — Coach Home V2** (awaiting Fase 02.A visual sign-off).
 - **Migration plan & audit:** [`docs/design-migration.md`](design-migration.md) tracks component inventory, classification, dependencies, risks and phase status.
 - Coach shares the canonical visual system and does not introduce a separate visual identity.
 
@@ -47,7 +47,12 @@
   - Verified total isolation in `frontend/src/components/ui/` and `frontend/src/app/dev/` (0 API calls, mic permissions or feature imports) and 0 unintended changes in `backend/`, `frontend/package.json` or `frontend/public/`.
   - Synchronized `docs/design-system.md`, `.impeccable/design.json` (added `Coach Eyes` and `Voice Mic Button` entries), `docs/design-migration.md` and `docs/PROJECT-STATUS.md`, and completed read-only preliminary inventory for **Fase 02 — Coach Home & AppShell**.
   - Executed `eslint`, `tsc --noEmit`, `next build` (33/33), `check:quick`, `verify-coach-morph.mjs` and production `next start` smoke tests (404 on `/dev/design-system`, 307 on `/`, 200 across 8 representative routes).
-- **Next visual phase: Fase 02 — Coach Home & AppShell — PENDING (awaiting approved visual specification; do not start before design sign-off).**
+- **Fase 02.A — AppShell & Coach First Navigation — IMPLEMENTED (pending visual review and interactive browser QA).**
+  - Migrated `frontend/src/components/layout/app-shell.tsx` to the integrated 3-destination Coach First navigation (`Entrenar` → `/routines`, `Coach` → `/home`, `Mi actividad` → `/progress`) directly on Obsidiana with subtle `#383C42` top divider, no floating card/capsule, Lucide `Dumbbell` / `ChartNoAxesCombined` and compact neutral `CoachEyes` aligned in a common optical box, Manrope `13px/600` labels, `20×2px` thermal active indicator without layout shift, and `aria-current="page"`.
+  - Added segment/tree route resolution in `frontend/src/components/layout/app-navigation.ts` (including `/exercises/[id]/progress` under `Mi actividad`, `/exercises` under `Entrenar`, `/home` and `/coach/*` under `Coach`, `/profile` without ambiguous tab highlight, and preserved immersive bottom-nav exclusions for Training, routine exercise pickers and history detail) and retired `frontend/src/components/layout/bottom-nav-icons.tsx`.
+  - Updated `/home` shell header to official `BrandMark` (144–148px) left + `44×44px` circular account menu (`Perfil` + `Cerrar sesión`) right, centered desktop Coach Home column (`600px` content reference) without narrowing other feature screens, and prepared an optional `bottomSlot` region without rendering a composer or reserving empty space.
+  - Preserved reachability of all existing features without redesigning them by adding minimal contextual links to `/exercises` in `RoutinesContent`, `/history` in `ProgressHubContent` and transitional `/coach` access in `HomeContent`.
+- **Next visual phase: Fase 02.B — Coach Home V2 — PENDING (awaiting Fase 02.A visual review; do not start before sign-off).**
 - **Fases 03–11 (Conversación, Training/Live Coach, Entrenar/Rutinas, Mi actividad, Biblioteca, Onboarding, Auth/Suscripción, Perfil, Validación global) — PENDING (not started).**
 
 ## Current work
