@@ -1,20 +1,32 @@
 "use client";
 
-import { ArrowLeft, ChevronDown } from "lucide-react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  RefreshCw,
+  XCircle,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { CoachEyes } from "@/components/ui/coach-eyes";
+import { Spinner } from "@/components/ui/spinner";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
+import { cn } from "@/lib/class-names";
 import {
   generateRoutinePlannerProposalAction,
   type GenerateRoutinePlannerProposalActionResult,
 } from "../actions/generate-routine-planner-proposal.action";
 import type {
   RoutinePlannerDayOrigin,
+  RoutinePlannerPrescriptionDiagnosticCode,
   RoutinePlannerProposalDay,
   RoutinePlannerProposalResponse,
-  RoutinePlannerPrescriptionDiagnosticCode,
   RoutinePlannerScheduledDay,
   RoutinePlannerSelectionDiagnosticCode,
   RoutinePlannerSessionFocus,
@@ -24,15 +36,44 @@ import type {
 import { RoutinePlannerConfirmationSheet } from "./routine-planner-confirmation-sheet";
 import { RoutinePlannerConversationSheet } from "./routine-planner-conversation-sheet";
 
+const GENERATED_ROUTINE_NAME = "Rutina Entrenate Coach";
+
 type ProposalState =
   | { status: "error" }
   | { status: "loading" }
   | { proposal: RoutinePlannerProposalResponse; status: "ready" };
 
-const feasibilityLabels: Record<RoutineProposalFeasibility, string> = {
-  Feasible: "Factible",
-  FeasibleWithWarnings: "Factible con observaciones",
-  NotFeasible: "No confirmable",
+const feasibilityMeta: Record<
+  RoutineProposalFeasibility,
+  {
+    badgeClassName: string;
+    icon: typeof CheckCircle2;
+    label: string;
+    subtitle: string;
+    title: string;
+  }
+> = {
+  Feasible: {
+    badgeClassName: "text-success",
+    icon: CheckCircle2,
+    label: "Propuesta factible",
+    subtitle: "Revisá los días, los ejercicios y consultame cualquier duda antes de guardarla.",
+    title: "Tu propuesta está lista.",
+  },
+  FeasibleWithWarnings: {
+    badgeClassName: "text-warning",
+    icon: AlertTriangle,
+    label: "Factible con observaciones",
+    subtitle: "Armé una propuesta válida con algunos ajustes para respetar tu disponibilidad.",
+    title: "Tu propuesta está lista.",
+  },
+  NotFeasible: {
+    badgeClassName: "text-error",
+    icon: XCircle,
+    label: "No confirmable",
+    subtitle: "Con las restricciones actuales no se pudo completar una rutina válida.",
+    title: "Necesitamos ajustar tu perfil.",
+  },
 };
 
 const focusLabels: Record<RoutinePlannerSessionFocus, string> = {
@@ -75,12 +116,12 @@ export function RoutinePlannerProposalPreview() {
   const router = useRouter();
   const { invalidateSession } = useTrainingProfileGate();
   const [state, setState] = useState<ProposalState>({ status: "loading" });
-  const mountedRef = useRef(false);
+  const requestEpochRef = useRef(0);
   const requestInFlightRef = useRef(false);
 
   const handleResult = useCallback(
-    (result: GenerateRoutinePlannerProposalActionResult) => {
-      if (!mountedRef.current) return;
+    (result: GenerateRoutinePlannerProposalActionResult, epoch: number) => {
+      if (epoch !== requestEpochRef.current) return;
 
       if (result.status === "unauthenticated") {
         invalidateSession();
@@ -96,34 +137,47 @@ export function RoutinePlannerProposalPreview() {
   const generateProposal = useCallback(async () => {
     if (requestInFlightRef.current) return;
 
+    const epoch = ++requestEpochRef.current;
     requestInFlightRef.current = true;
     setState({ status: "loading" });
 
     try {
-      handleResult(await generateRoutinePlannerProposalAction());
+      const result = await generateRoutinePlannerProposalAction();
+      handleResult(result, epoch);
     } catch {
-      if (mountedRef.current) setState({ status: "error" });
+      if (epoch === requestEpochRef.current) {
+        setState({ status: "error" });
+      }
     } finally {
-      requestInFlightRef.current = false;
+      if (epoch === requestEpochRef.current) {
+        requestInFlightRef.current = false;
+      }
     }
   }, [handleResult]);
 
   useEffect(() => {
-    mountedRef.current = true;
+    const epoch = ++requestEpochRef.current;
+    requestInFlightRef.current = true;
 
-    if (!requestInFlightRef.current) {
-      requestInFlightRef.current = true;
-      void generateRoutinePlannerProposalAction()
-        .then(handleResult, () => {
-          if (mountedRef.current) setState({ status: "error" });
-        })
-        .finally(() => {
+    void generateRoutinePlannerProposalAction()
+      .then(
+        (result) => handleResult(result, epoch),
+        () => {
+          if (epoch === requestEpochRef.current) {
+            setState({ status: "error" });
+          }
+        },
+      )
+      .finally(() => {
+        if (epoch === requestEpochRef.current) {
           requestInFlightRef.current = false;
-        });
-    }
+        }
+      });
 
     return () => {
-      mountedRef.current = false;
+      // Discards late responses locally on unmount without cancelling remote execution.
+      requestEpochRef.current += 1;
+      requestInFlightRef.current = false;
     };
   }, [handleResult]);
 
@@ -131,44 +185,39 @@ export function RoutinePlannerProposalPreview() {
     <section
       aria-busy={state.status === "loading"}
       aria-labelledby="routine-proposal-title"
-      className="mx-auto w-full min-w-0 max-w-xl"
+      className="mx-auto w-full min-w-0 max-w-[37.5rem]"
     >
-      <header className="max-w-lg">
-        <div className="flex min-w-0 items-center gap-1">
+      <header className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-2">
           <Link
             aria-label="Volver al planificador de rutinas"
-            className="flex size-11 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors duration-150 hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+            className="-ml-2 flex size-11 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
             href="/coach/routines"
           >
-            <ArrowLeft aria-hidden="true" size={19} />
+            <ArrowLeft aria-hidden="true" size={20} strokeWidth={2} />
           </Link>
-          <h1
-            className="min-w-0 font-brand text-2xl font-bold leading-tight text-text-primary"
-            id="routine-proposal-title"
-          >
+          <p className="min-w-0 truncate font-brand text-lg font-semibold leading-6 text-text-primary">
             Propuesta de rutina
-          </h1>
+          </p>
         </div>
-        <p className="mt-1.5 pl-12 text-sm leading-6 text-text-secondary">
-          Estructura generada a partir de tu perfil actual.
-        </p>
+
+        {state.status === "ready" ? (
+          <button
+            aria-label="Regenerar propuesta"
+            className="-mr-2 flex size-11 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
+            onClick={() => void generateProposal()}
+            title="Regenerar propuesta"
+            type="button"
+          >
+            <RefreshCw aria-hidden="true" size={18} strokeWidth={2} />
+          </button>
+        ) : null}
       </header>
 
       {state.status === "loading" ? (
-        <ProposalPreviewSkeleton />
+        <ProposalGeneratingState />
       ) : state.status === "error" ? (
-        <div className="mt-8 border-t border-border/70 pt-6" role="alert">
-          <p className="text-sm leading-6 text-text-primary">
-            No pudimos generar la propuesta.
-          </p>
-          <Button
-            className="mt-4"
-            onClick={() => void generateProposal()}
-            variant="secondary"
-          >
-            Reintentar
-          </Button>
-        </div>
+        <ProposalErrorState onRetry={() => void generateProposal()} />
       ) : (
         <ProposalContent
           onRegenerate={generateProposal}
@@ -179,6 +228,70 @@ export function RoutinePlannerProposalPreview() {
   );
 }
 
+function ProposalGeneratingState() {
+  return (
+    <div
+      aria-live="polite"
+      className="mt-10 flex flex-col items-center px-2 py-8 text-center"
+      role="status"
+    >
+      <CoachEyes
+        ambientMotion={false}
+        expression="concentration"
+        operationalState="processing"
+        size={96}
+      />
+      <h1
+        className="mt-4 font-brand text-[1.75rem] font-semibold leading-[1.2] text-text-primary"
+        id="routine-proposal-title"
+      >
+        Preparando tu rutina...
+      </h1>
+      <p className="mt-2 max-w-sm text-[0.9375rem] leading-6 text-text-secondary">
+        Armamos la distribución semanal, los ejercicios y las series según tu perfil actual.
+      </p>
+      <div className="mt-6 flex items-center gap-2.5 text-sm font-medium text-text-muted">
+        <Spinner className="size-4 text-primary" label="Generando propuesta de rutina" />
+        <span>Calculando propuesta</span>
+      </div>
+    </div>
+  );
+}
+
+function ProposalErrorState({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="mt-8 flex flex-col items-center text-center">
+      <CoachEyes
+        ambientMotion
+        expression="concern"
+        operationalState="available"
+        size={76}
+      />
+      <h1
+        className="mt-3 font-brand text-[1.75rem] font-semibold leading-[1.2] text-text-primary"
+        id="routine-proposal-title"
+      >
+        No pudimos generar tu propuesta
+      </h1>
+      <div className="mt-5 w-full rounded-container border border-border bg-surface-elevated p-4 text-left sm:p-5">
+        <Alert variant="error">
+          Revisá tu conexión e intentá nuevamente. Tu perfil de entrenamiento no fue modificado.
+        </Alert>
+        <Button
+          className="mt-4"
+          fullWidth
+          onClick={onRetry}
+          size="lg"
+          variant="primary"
+        >
+          <RefreshCw aria-hidden="true" strokeWidth={2} />
+          Reintentar
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function ProposalContent({
   onRegenerate,
   proposal,
@@ -186,233 +299,182 @@ function ProposalContent({
   onRegenerate: () => Promise<void>;
   proposal: RoutinePlannerProposalResponse;
 }) {
-  const estimatedDuration = formatDurationRange(
+  const meta = feasibilityMeta[proposal.feasibility];
+  const FeasibilityIcon = meta.icon;
+  const isNotFeasible = proposal.feasibility === "NotFeasible";
+
+  const totalDays = proposal.days.length;
+  const totalExerciseOccurrences = proposal.days.reduce(
+    (sum, day) => sum + day.exercises.length,
+    0,
+  );
+  const uniqueExerciseCount = new Set(
+    proposal.days.flatMap((day) => day.exercises.map((item) => item.exerciseId)),
+  ).size;
+  const totalPlannedSets = proposal.days.reduce(
+    (sum, day) =>
+      sum + day.exercises.reduce((daySum, exercise) => daySum + exercise.sets, 0),
+    0,
+  );
+  const estimatedDurationRange = formatDurationRange(
     proposal.days.map((day) => day.estimatedDurationSeconds),
   );
-  const maximumAvailability = proposal.days.length
-    ? `${Math.max(...proposal.days.map((day) => day.targetDurationMinutes))} min`
-    : "—";
   const structure = proposal.days.length
     ? proposal.days.map(formatSessionIdentity).join(" · ")
     : "Sin estructura disponible";
+  const observations = buildProposalObservations(proposal);
 
   return (
-    <div className="mt-8">
-      <section
-        aria-labelledby="proposal-feasibility-title"
-        className="border-y border-border/70 py-6"
-      >
-        <div className="flex items-center gap-3">
-          <span
-            aria-hidden="true"
-            className="h-0.5 w-7 shrink-0 rounded-full bg-thermal-accent"
-          />
-          <h2
-            className="font-brand text-2xl font-bold leading-tight text-text-primary"
-            id="proposal-feasibility-title"
-          >
-            {feasibilityLabels[proposal.feasibility]}
-          </h2>
-        </div>
-
-        <div className="mt-6 border-t border-border/60 pt-5">
-          <p className="text-[0.8125rem] font-semibold leading-5 text-text-secondary">
-            Estructura
-          </p>
-          <p className="mt-1.5 break-words font-brand text-lg font-bold leading-7 text-text-primary">
-            {structure}
-          </p>
-        </div>
-
-        <dl className="mt-6 grid grid-cols-[0.7fr_1.3fr] border-t border-border/60 pt-5 sm:grid-cols-[0.65fr_1.25fr_1.1fr]">
-          <ProposalMetric
-            className="pr-4"
-            label="Días"
-            value={String(proposal.requestedDaysPerWeek)}
-          />
-          <ProposalMetric
-            className="border-l border-border/60 px-4"
-            label="Duración estimada"
-            value={estimatedDuration}
-            valueClassName="whitespace-nowrap text-[0.9375rem] sm:text-[1.0625rem]"
-          />
-          <ProposalMetric
-            className="col-span-2 mt-5 border-t border-border/60 pt-5 sm:col-span-1 sm:mt-0 sm:border-t-0 sm:border-l sm:px-4 sm:pt-0"
-            label="Disponibilidad máxima"
-            value={maximumAvailability}
-          />
-        </dl>
-        <p className="mt-5 text-[0.8125rem] leading-6 text-text-muted">
-          La disponibilidad es un límite por sesión, no una duración que
-          debas completar.
+    <div className="mt-5 space-y-6">
+      <div className="flex flex-col items-center text-center">
+        <CoachEyes
+          ambientMotion
+          expression={isNotFeasible ? "concern" : "neutral"}
+          operationalState="available"
+          size={40}
+        />
+        <h1
+          className="mt-2 font-brand text-[1.75rem] font-semibold leading-[1.2] text-text-primary"
+          id="routine-proposal-title"
+        >
+          {meta.title}
+        </h1>
+        <p className="mt-1.5 max-w-md text-[0.9375rem] leading-6 text-text-secondary">
+          {meta.subtitle}
         </p>
+      </div>
+
+      {/* Protagonist summary card */}
+      <section
+        aria-labelledby="proposal-summary-heading"
+        className="rounded-container border border-border bg-surface-elevated p-4 sm:p-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span
+            className={cn(
+              "inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold leading-5",
+              meta.badgeClassName,
+            )}
+          >
+            <FeasibilityIcon aria-hidden="true" size={16} strokeWidth={2.2} />
+            {meta.label}
+          </span>
+          {proposal.days.length > 0 ? (
+            <span className="inline-flex items-center gap-1 text-[0.8125rem] font-medium leading-5 text-text-muted tabular-data">
+              <Clock aria-hidden="true" size={14} strokeWidth={2} />
+              ~{estimatedDurationRange} est./sesión
+            </span>
+          ) : null}
+        </div>
+
+        <h2
+          className="mt-2 font-brand text-[1.375rem] font-semibold leading-[1.24] text-text-primary"
+          id="proposal-summary-heading"
+        >
+          {GENERATED_ROUTINE_NAME}
+        </h2>
+        <p className="mt-1 break-words text-sm leading-5 text-text-secondary">
+          {structure}
+        </p>
+
+        <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-border/70 pt-4">
+          <div className="min-w-0">
+            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+              Días
+            </dt>
+            <dd className="mt-0.5 font-brand text-xl font-bold leading-7 text-text-primary tabular-data">
+              {totalDays}
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+              Ejercicios
+            </dt>
+            <dd className="mt-0.5 font-brand text-xl font-bold leading-7 text-text-primary tabular-data">
+              {totalExerciseOccurrences}
+            </dd>
+            {uniqueExerciseCount > 0 &&
+            uniqueExerciseCount !== totalExerciseOccurrences ? (
+              <p className="text-[0.75rem] leading-4 text-text-muted tabular-data">
+                {uniqueExerciseCount} únicos
+              </p>
+            ) : null}
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+              Series
+            </dt>
+            <dd className="mt-0.5 font-brand text-xl font-bold leading-7 text-text-primary tabular-data">
+              {totalPlannedSets}
+            </dd>
+          </div>
+        </dl>
       </section>
 
-      <ProposalObservations proposal={proposal} />
-      <WeeklyCalendar days={proposal.days} />
+      {/* Diagnostics — never hidden inside collapsed disclosures */}
+      {observations.length > 0 ? (
+        <Alert
+          title={isNotFeasible ? "Qué limita esta propuesta" : "Observaciones del planificador"}
+          variant={isNotFeasible ? "error" : "warning"}
+        >
+          <ul className="mt-1.5 list-disc space-y-1 pl-4">
+            {observations.map((observation, index) => (
+              <li key={`${observation}-${index}`}>{observation}</li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
+
+      {/* Expandable weekly distribution */}
       <SessionList days={proposal.days} />
-      <div className="mt-10 space-y-3 border-t border-border/70 pt-6">
-        <RoutinePlannerConversationSheet
-          onRegenerate={onRegenerate}
-          proposal={proposal}
-        />
+
+      {/* Expandable weekly effective muscle volume */}
+      {proposal.weeklyVolumes.length > 0 ? (
+        <WeeklyVolumeSection volumes={proposal.weeklyVolumes} />
+      ) : null}
+
+      {/* Primary and secondary actions */}
+      <div className="space-y-3 border-t border-border/70 pt-5 pb-2">
         <RoutinePlannerConfirmationSheet
           onRegenerate={onRegenerate}
           proposal={proposal}
         />
-      </div>
-    </div>
-  );
-}
-
-function ProposalObservations({
-  proposal,
-}: {
-  proposal: RoutinePlannerProposalResponse;
-}) {
-  const observations = buildProposalObservations(proposal);
-
-  if (observations.length === 0) return null;
-
-  const isNotFeasible = proposal.feasibility === "NotFeasible";
-
-  return (
-    <section
-      aria-labelledby="proposal-observations-title"
-      className="mt-10 border-y border-border/70 py-5"
-    >
-      <div className="flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="size-1.5 shrink-0 rounded-full bg-thermal-accent"
+        <RoutinePlannerConversationSheet
+          onRegenerate={onRegenerate}
+          proposal={proposal}
         />
-        <h2
-          className="font-brand text-lg font-bold leading-6 text-text-primary"
-          id="proposal-observations-title"
-        >
-          {isNotFeasible ? "Qué limita la propuesta" : "Observaciones"}
-        </h2>
+        {!isNotFeasible ? (
+          <p className="text-center text-[0.8125rem] leading-5 text-text-muted">
+            Todavía no se guardaron cambios.
+          </p>
+        ) : null}
       </div>
-
-      <ul className="mt-3 divide-y divide-border/50">
-        {observations.map((observation, index) => (
-          <li
-            className="py-3 text-sm leading-6 text-text-secondary first:pt-1 last:pb-0"
-            key={`${observation}-${index}`}
-          >
-            {observation}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
-function ProposalMetric({
-  className,
-  label,
-  value,
-  valueClassName,
-}: {
-  className?: string;
-  label: string;
-  value: string;
-  valueClassName?: string;
-}) {
-  return (
-    <div className={`min-w-0 ${className ?? ""}`}>
-      <dt className="text-[0.8125rem] font-medium leading-5 text-text-secondary">
-        {label}
-      </dt>
-      <dd
-        className={`mt-2 break-words font-brand text-[1.0625rem] font-bold leading-6 text-text-primary tabular-nums ${valueClassName ?? ""}`}
-      >
-        {value}
-      </dd>
     </div>
-  );
-}
-
-function WeeklyCalendar({ days }: { days: RoutinePlannerProposalDay[] }) {
-  return (
-    <section aria-labelledby="proposal-calendar-title" className="mt-11">
-      <h2
-        className="font-brand text-xl font-bold leading-7 text-text-primary"
-        id="proposal-calendar-title"
-      >
-        Semana propuesta
-      </h2>
-
-      <ol className="mt-4 grid grid-cols-7 gap-1.5">
-        {weekDays.map((weekDay) => {
-          const scheduledDay = days.find(
-            (day) => day.scheduledDay === weekDay.value,
-          );
-
-          return (
-            <li
-              aria-label={
-                scheduledDay
-                  ? `${weekDay.label}, ${originLabels[scheduledDay.dayOrigin]}`
-                  : `${weekDay.label}, sin sesión propuesta`
-              }
-              className={`flex min-h-[4.25rem] min-w-0 flex-col items-center justify-center rounded-control-sm border px-1 py-2.5 ${scheduledDay ? "border-border-strong bg-surface-interactive text-text-primary" : "border-border/60 text-text-muted"}`}
-              key={weekDay.value}
-            >
-              <span className="text-[0.8125rem] font-semibold leading-4">
-                {weekDay.shortLabel}
-              </span>
-              {scheduledDay ? (
-                <span
-                  aria-hidden="true"
-                  className={`mt-2 bg-thermal-accent ${scheduledDay.dayOrigin === "Preferred" ? "size-1.5 rounded-full" : "h-0.5 w-3 rounded-full"}`}
-                />
-              ) : (
-                <span aria-hidden="true" className="mt-2 h-1.5" />
-              )}
-            </li>
-          );
-        })}
-      </ol>
-
-      <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-[0.8125rem] leading-5 text-text-secondary">
-        <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="size-1.5 rounded-full bg-thermal-accent"
-          />
-          Preferido
-        </span>
-        <span className="inline-flex items-center gap-2">
-          <span
-            aria-hidden="true"
-            className="h-0.5 w-3 rounded-full bg-thermal-accent"
-          />
-          Sugerido
-        </span>
-      </div>
-    </section>
   );
 }
 
 function SessionList({ days }: { days: RoutinePlannerProposalDay[] }) {
   return (
-    <section aria-labelledby="proposal-sessions-title" className="mt-12">
+    <section aria-labelledby="proposal-sessions-title" className="space-y-3">
       <h2
-        className="font-brand text-xl font-bold leading-7 text-text-primary"
+        className="font-brand text-[1.125rem] font-semibold leading-6 text-text-primary"
         id="proposal-sessions-title"
       >
-        Sesiones
+        Distribución semanal
       </h2>
 
       {days.length === 0 ? (
-        <p className="mt-4 border-y border-border/70 py-5 text-sm leading-6 text-text-secondary">
+        <p className="rounded-card border border-border bg-surface-elevated p-4 text-sm leading-6 text-text-secondary">
           La propuesta no incluye sesiones.
         </p>
       ) : (
-        <div className="mt-4 border-y border-border/70">
+        <div className="space-y-2.5">
           {days.map((day, index) => (
-            <SessionDisclosure day={day} defaultOpen={index === 0} key={day.order} />
+            <SessionDisclosure
+              day={day}
+              defaultOpen={index === 0}
+              key={day.order}
+            />
           ))}
         </div>
       )}
@@ -427,62 +489,67 @@ function SessionDisclosure({
   day: RoutinePlannerProposalDay;
   defaultOpen: boolean;
 }) {
+  const dayLabel = formatDayName(day.scheduledDay);
+
   return (
     <details
-      className="group border-b border-border/60 last:border-b-0"
+      className="group rounded-card border border-border bg-surface-elevated"
       open={defaultOpen || undefined}
     >
-      <summary className="flex min-h-24 cursor-pointer list-none items-center gap-3 rounded-control-sm px-1 py-5 transition-colors hover:bg-surface-interactive/45 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
+      <summary className="flex min-h-[4.5rem] cursor-pointer list-none items-center gap-3 rounded-card px-4 py-3.5 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
         <span className="min-w-0 flex-1">
-          <span className="block font-brand text-lg font-bold leading-6 text-text-primary">
-            {formatDayName(day.scheduledDay)}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <span className="font-brand text-[1.0625rem] font-semibold leading-6 text-text-primary">
+              {formatSessionIdentity(day)}
+            </span>
           </span>
-          <span className="mt-1 block text-[0.8125rem] font-semibold leading-5 text-info">
-            {formatSessionIdentity(day)}
-          </span>
-        </span>
-        <span className="shrink-0 text-right">
-          <span className="block text-[0.8125rem] font-semibold leading-5 text-text-primary tabular-nums">
-            {formatDuration(day.estimatedDurationSeconds)}
-          </span>
-          <span className="mt-0.5 block text-[0.8125rem] leading-5 text-text-secondary">
-            {day.exercises.length}{" "}
-            {day.exercises.length === 1 ? "ejercicio" : "ejercicios"}
+          <span className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.8125rem] leading-5 text-text-secondary">
+            {dayLabel ? (
+              <span>
+                {dayLabel} · {originLabels[day.dayOrigin]}
+              </span>
+            ) : null}
+            <span className="text-text-muted tabular-data">
+              {day.exercises.length}{" "}
+              {day.exercises.length === 1 ? "ejercicio" : "ejercicios"} · ~
+              {formatDuration(day.estimatedDurationSeconds)} est.
+            </span>
           </span>
         </span>
         <ChevronDown
           aria-hidden="true"
-          className="shrink-0 text-text-muted transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
+          className="shrink-0 text-text-muted transition-transform duration-[var(--motion-standard)] ease-[var(--ease-precise)] group-open:rotate-180 motion-reduce:transition-none"
           size={18}
         />
       </summary>
 
-      <div className="border-t border-border/50 px-1 pb-6 pt-4">
+      <div className="border-t border-border/70 px-4 py-2">
         {day.exercises.length === 0 ? (
-          <p className="text-sm leading-6 text-text-secondary">
+          <p className="py-3 text-sm leading-6 text-text-secondary">
             No hay ejercicios asignados a esta sesión.
           </p>
         ) : (
-          <ol className="divide-y divide-border/50">
+          <ol className="divide-y divide-border/60">
             {day.exercises.map((exercise) => (
               <li
-                className="flex min-h-20 items-start gap-3 py-4"
-                key={exercise.exerciseId}
+                className="flex items-start gap-3 py-3.5"
+                key={`${day.order}-${exercise.order}-${exercise.exerciseId}`}
               >
-                <span className="mt-0.5 w-6 shrink-0 text-[0.8125rem] font-semibold leading-5 text-text-muted tabular-nums">
+                <span className="mt-0.5 w-6 shrink-0 font-brand text-[0.8125rem] font-semibold leading-5 text-text-muted tabular-data">
                   {String(exercise.order).padStart(2, "0")}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words text-sm font-semibold leading-5 text-text-primary">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-[0.9375rem] font-semibold leading-5 text-text-primary">
                     {exercise.name}
-                  </span>
-                  <span className="mt-1.5 block text-[0.8125rem] leading-5 text-text-secondary tabular-nums">
-                    {formatSets(exercise.sets)} · {formatRange(exercise.minReps, exercise.maxReps)} reps
-                  </span>
-                  <span className="mt-0.5 block text-[0.8125rem] leading-5 text-text-muted tabular-nums">
-                    RIR {formatRange(exercise.minRir, exercise.maxRir)} · {exercise.restSeconds} s
-                  </span>
-                </span>
+                  </p>
+                  <p className="mt-1 font-brand text-[0.9375rem] font-semibold leading-5 text-text-primary tabular-data">
+                    {formatSets(exercise.sets)} × {formatRange(exercise.minReps, exercise.maxReps)} reps
+                  </p>
+                  <p className="mt-0.5 text-[0.8125rem] leading-5 text-text-muted tabular-data">
+                    RIR {formatRange(exercise.minRir, exercise.maxRir)} · Descanso{" "}
+                    {formatRest(exercise.restSeconds)}
+                  </p>
+                </div>
               </li>
             ))}
           </ol>
@@ -492,53 +559,78 @@ function SessionDisclosure({
   );
 }
 
-function ProposalPreviewSkeleton() {
+function WeeklyVolumeSection({
+  volumes,
+}: {
+  volumes: RoutinePlannerProposalResponse["weeklyVolumes"];
+}) {
+  const sorted = [...volumes].sort(
+    (first, second) => second.effectiveSets - first.effectiveSets,
+  );
+  const maxSets = Math.max(...sorted.map((item) => item.effectiveSets), 1);
+
   return (
-    <div
-      aria-label="Generando propuesta de rutina"
-      className="mt-8 animate-pulse motion-reduce:animate-none"
-      role="status"
-    >
-      <div className="border-y border-border/50 py-6">
-        <div className="h-7 w-2/3 rounded bg-surface-elevated" />
-        <div className="mt-6 h-5 w-full rounded bg-surface-elevated" />
-        <div className="mt-6 grid grid-cols-2 gap-4 border-t border-border/50 pt-5 sm:grid-cols-3">
-          {[0, 1, 2].map((item) => (
-            <div key={item}>
-              <div className="h-3 w-16 rounded bg-surface-elevated" />
-              <div className="mt-2 h-5 w-20 rounded bg-surface-elevated" />
-            </div>
-          ))}
-        </div>
+    <details className="group rounded-card border border-border bg-surface-elevated">
+      <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-card px-4 py-3.5 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus motion-reduce:transition-none [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0">
+          <span className="block font-brand text-[1.0625rem] font-semibold leading-6 text-text-primary">
+            Volumen muscular semanal
+          </span>
+          <span className="block text-[0.8125rem] leading-5 text-text-muted">
+            Series efectivas por grupo muscular ({sorted.length})
+          </span>
+        </span>
+        <ChevronDown
+          aria-hidden="true"
+          className="shrink-0 text-text-muted transition-transform duration-[var(--motion-standard)] ease-[var(--ease-precise)] group-open:rotate-180 motion-reduce:transition-none"
+          size={18}
+        />
+      </summary>
+
+      <div className="border-t border-border/70 px-4 py-4">
+        <p className="mb-3 text-[0.8125rem] leading-5 text-text-muted">
+          Comparación relativa entre los grupos musculares de esta propuesta.
+        </p>
+        <ul className="space-y-3">
+          {sorted.map((item) => {
+            const widthPercent = Math.max(
+              0,
+              Math.min(100, (item.effectiveSets / maxSets) * 100),
+            );
+
+            return (
+              <li className="space-y-1.5" key={item.muscleGroup}>
+                <div className="flex items-baseline justify-between gap-3 text-sm">
+                  <span className="min-w-0 break-words font-medium text-text-primary">
+                    {item.muscleGroup}
+                  </span>
+                  <span className="shrink-0 font-brand text-[0.875rem] font-semibold text-text-secondary tabular-data">
+                    {formatVolumeValue(item.effectiveSets)} series efectivas
+                  </span>
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="h-1.5 w-full overflow-hidden rounded-full bg-surface-active"
+                >
+                  <div
+                    className="h-full rounded-full bg-text-muted"
+                    style={{ width: `${widthPercent}%` }}
+                  />
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       </div>
-      <div className="mt-11 h-6 w-40 rounded bg-surface-elevated" />
-      <div className="mt-4 grid grid-cols-7 gap-1.5">
-        {weekDays.map((day) => (
-          <div
-            className="h-[4.25rem] rounded-control-sm bg-surface-elevated"
-            key={day.value}
-          />
-        ))}
-      </div>
-      <div className="mt-12 h-6 w-24 rounded bg-surface-elevated" />
-      <div className="mt-4 border-y border-border/50">
-        {[0, 1, 2].map((item) => (
-          <div
-            className="h-24 border-b border-border/50 py-5 last:border-b-0"
-            key={item}
-          >
-            <div className="h-5 w-32 rounded bg-surface-elevated" />
-            <div className="mt-2 h-3 w-24 rounded bg-surface-elevated" />
-          </div>
-        ))}
-      </div>
-    </div>
+    </details>
   );
 }
 
 function formatSessionIdentity(day: RoutinePlannerProposalDay): string {
   const variant = variantLabels[day.variant];
-  return variant ? `${focusLabels[day.focus]} · ${variant}` : focusLabels[day.focus];
+  return variant
+    ? `${focusLabels[day.focus]} · ${variant}`
+    : focusLabels[day.focus];
 }
 
 function formatDayName(day: RoutinePlannerScheduledDay): string {
@@ -565,12 +657,26 @@ function formatDuration(totalSeconds: number): string {
   return `${minutes} min ${seconds} s`;
 }
 
+function formatRest(restSeconds: number): string {
+  if (restSeconds < 60) return `${restSeconds} s`;
+  const minutes = Math.floor(restSeconds / 60);
+  const seconds = restSeconds % 60;
+  return seconds === 0 ? `${minutes} min` : `${minutes} min ${seconds} s`;
+}
+
 function formatSets(sets: number): string {
   return `${sets} ${sets === 1 ? "serie" : "series"}`;
 }
 
 function formatRange(minimum: number, maximum: number): string {
   return minimum === maximum ? String(minimum) : `${minimum}–${maximum}`;
+}
+
+function formatVolumeValue(value: number): string {
+  return new Intl.NumberFormat("es-AR", {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 0,
+  }).format(value);
 }
 
 function buildProposalObservations(
