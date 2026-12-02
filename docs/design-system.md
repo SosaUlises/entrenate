@@ -62,7 +62,7 @@ Loaded in `frontend/src/app/layout.tsx` via `next/font/google`:
 
 - **`Space_Grotesk`** (`--font-space-grotesk`, mapped to `--font-brand`): weights `["600", "700"]` (replaces `Raleway`). Used for timers (`64–80px / 700`), hero/protagonist metrics (`40–56px / 700`), operational metrics (`28–36px / 600–700`), hero headings (`32px / 700`), page titles (`28px / 600`) and section titles (`22px / 600`).
   - *Important constraint:* Space Grotesk max weight is `700`. Audit and replace the 20 existing `font-extrabold` / `fontWeight: 800` declarations during Phase 01 / screen migrations so browsers never synthesize faux-bold.
-- **`Manrope`** (`--font-manrope`, mapped to `--font-sans`): weights `["400", "500", "600", "700"]`. Used for component titles (`18px / 700`), conversation (`16px / 500`, `leading-[1.6]`), body (`15px / 400–500`), buttons (`14–16px / 600`), labels (`14px / 600`), metadata (`13px / 500`) and navigation (`13px / 600`).
+- **`Manrope`** (`--font-manrope`, mapped to `--font-sans`): weights `["400", "500", "600", "700"]`. Used for component titles (`18px / 700`), conversation (`16px / 400` with `600–700` for emphasis, `leading-[1.6]`), body (`15px / 400–500`), buttons (`14–16px / 600`), labels (`14px / 600`), metadata (`13px / 500`) and navigation (`13px / 600`).
 - Minimum functional text size: `13px`.
 - Tabular numerals (`tabular-nums`) for timers, weights, reps, positions and comparable metrics. Local `es-AR` numeric formatting (`102,5 kg`, `8.450 kg`). Secondary visible units.
 

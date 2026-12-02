@@ -201,7 +201,7 @@ Usar tokens semánticos y no colores dispersos por feature. Cerámica es el colo
 | Título de página | Space Grotesk | 28 px / 600 |
 | Título de sección | Space Grotesk | 22 px / 600 |
 | Título de componente | Manrope | 18 px / 700 |
-| Conversación | Manrope | 16 px / 500, interlineado 1.6 |
+| Conversación | Manrope | 16 px / 400 (énfasis 600–700), interlineado 1.6 |
 | Cuerpo | Manrope | 15 px / 400–500 |
 | Botones | Manrope | 14–16 px / 600 |
 | Labels | Manrope | 14 px / 600 |
