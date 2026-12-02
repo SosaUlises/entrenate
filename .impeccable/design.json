@@ -109,6 +109,22 @@
       "description": "Navegación equilibrada de 3 destinos (Entrenar · Coach · Mi actividad) en Grafito radio 20px.",
       "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\">Entrenar</a><a class=\"ds-nav-item ds-nav-active\">Coach</a><a class=\"ds-nav-item\">Mi actividad</a></nav>",
       "css": ".ds-nav{display:grid;grid-auto-flow:column;min-height:64px;padding:4px;border:1px solid #383C42;border-radius:20px;background:#202226;box-shadow:0 12px 28px rgba(0,0,0,.28)}.ds-nav-item{position:relative;display:flex;min-height:56px;align-items:center;justify-content:center;border-radius:12px;color:#929DA8;font:600 13px/1.4 Manrope,system-ui,sans-serif}.ds-nav-active{color:#F3F1EB}.ds-nav-active:after{position:absolute;bottom:4px;width:20px;height:2px;border-radius:9999px;background:#FF8055;content:''}"
+    },
+    {
+      "name": "Coach Eyes",
+      "kind": "custom",
+      "refersTo": "card-functional",
+      "description": "Presencia expresiva del Coach mediante dos ojos cerámicos (72u diámetro, 20u separación) con Organic Morph de 12 segmentos cúbicos Bézier.",
+      "html": "<div class=\"ds-coach-eyes\"><svg viewBox=\"-22 -30 208 132\" width=\"128\" height=\"81\" aria-label=\"Coach\"><circle cx=\"36\" cy=\"36\" r=\"36\" fill=\"#F3F1EB\"/><circle cx=\"128\" cy=\"36\" r=\"36\" fill=\"#F3F1EB\"/></svg></div>",
+      "css": ".ds-coach-eyes{display:inline-flex;align-items:center;justify-content:center;padding:12px;border-radius:16px;background:#101113}"
+    },
+    {
+      "name": "Voice Mic Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Botón circular de voz (44/56/76 px): cerámica disponible, térmico escucha activa, grafito procesando/respondiendo.",
+      "html": "<button class=\"ds-mic\" aria-label=\"Iniciar escucha\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"/></svg></button>",
+      "css": ".ds-mic{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border:1px solid transparent;border-radius:9999px;background:#F3F1EB;color:#101113;transition:background-color 180ms cubic-bezier(0.2,0,0,1),transform 180ms cubic-bezier(0.2,0,0,1)}.ds-mic:hover{background:#E2E0DA}.ds-mic:active{background:#CBC9C3;transform:scale(.98)}.ds-mic:focus-visible{outline:2px solid #FF8055;outline-offset:2px}"
     }
   ],
   "narrative": {

@@ -8,7 +8,7 @@ This file is the **frontend implementation contract** for tokens, shared primiti
 
 The inventory, migration plan, phase status and functional dependencies live in [`docs/design-migration.md`](design-migration.md). Real runtime status lives in [`docs/PROJECT-STATUS.md`](PROJECT-STATUS.md).
 
-> **Migration notice (Phase 00):** `frontend/src/` currently still runs **Acero Térmico V5** in production code. Foundations and shared primitives migrate starting in **Phase 01 — Foundations & Shared UI**.
+> **Migration notice (Phase 01 consolidated):** Foundations and shared UI primitives (`Fase 01.A`, `Fase 01.B`, `Fase 01.C`) are implemented and visually approved on `feat/redesign` (with `/dev/design-system` as dev-only internal lab). Screens, the 5-item navigation shell, Home, Coach and Training compositions remain pending migration in Phases 02–11.
 
 ## Foundation token contract
 
@@ -108,9 +108,9 @@ Shared components under `frontend/src/components/ui/` and Coach/layout primitive
   - Ensure `PasswordInput` visibility toggle meets the `>= 44px` touch target minimum (`size-11`).
 - **FormField (`form-field.tsx`), Alert (`alert.tsx`), Spinner (`spinner.tsx`):**
   - Visible labels (`14/600`), helper/error (`13px`), semantic `Alert` with non-color cues, accessible `Spinner` with `motion-reduce:animate-none`.
-- **Additional shared UI primitives (Fase 01.A — implemented; Fase 01.B — pending):**
-  - **Implemented in Fase 01.A:** `Chip` (ceramic filter with check + outlined suggestion), `SegmentedControl` (radiogroup with keyboard arrows and bottom thermal marker), `BottomSheet` (`24px` Grafito `<dialog>` with focus management/return, Escape/backdrop close, internal scroll, safe areas and background scroll lock), `Skeleton` (`bg-surface-active` `#30343A` with discreet `0.72–1.0` opacity pulse and static reduced-motion state, zero shimmer).
-  - **Pending Fase 01.B:** `CoachEyes` (two ceramic circles, ~28% gap, 9 morphed expressions, pause offscreen/background, static reduced motion), `VoiceMicButton` (`44/56/76px`) and `AudioWaveform` (bound to real audio signal).
+- **Additional shared UI primitives (Fase 01.A + Fase 01.B — implemented and visually approved):**
+  - **Selection, overlay and loading (Fase 01.A):** `Chip` (ceramic filter with check + outlined suggestion), `SegmentedControl` (radiogroup with keyboard arrows and bottom thermal marker), `BottomSheet` (`24px` Grafito `<dialog>` with focus management/return, Escape/backdrop close, internal scroll, safe areas and background scroll lock), `Skeleton` (`bg-surface-active` `#30343A` with discreet `0.72–1.0` opacity pulse and static reduced-motion state, zero shimmer).
+  - **Coach Identity & Voice UI (Fase 01.B):** `CoachEyes` (`coach-eyes.tsx` + `coach-eyes-geometry.ts`: two ceramic circles, 72u diameter / 20u gap, explicit visible eye-width `size` inside gesture-safe `viewBox="-22 -30 208 132"`, interruptible 320 ms Organic Morph across 9 expressions via normalized 12-segment clockwise cubic Bezier loops, 9 independent operational states, 9 transient gestures, variable 4–9 s ambient blinks paused offscreen/hidden, optional external audio reactivity never faked, static reduced-motion fallback, zero per-frame React re-renders; reproducible geometric verifier at `frontend/scripts/verify-coach-morph.mjs`), `VoiceMicButton` (`44/56/76px`, 7 states, symmetric 3-column center-locked layout with auxiliary `44px` cancel-capture button, no voice/API coupling) and `AudioWaveform` (thermal listening / ceramic responding / static idle, horizontally symmetric rounded bars, 3 densities, no fabricated signal).
 - **Navigation (`components/layout/app-shell.tsx`):**
   - Target 3-destination navigation (`Entrenar · Coach · Mi actividad`), Coach as initial destination, mobile Bottom Nav Variante A (`64px` + safe area, radius `20px`, Lucide `24px` icons + Coach Eyes, `13/600` labels, `20×2px` thermal active indicator) and desktop sidebar with adapted workspace.
   - Account/profile menu accessible from header, not a bottom tab.
