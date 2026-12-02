@@ -2,10 +2,9 @@
 
 ## Vision
 
-Entrenate Coach is the intelligent layer of Entrenate.
+Entrenate Coach is the central intelligent layer of Entrenate (**Coach First**, **Voice First, no Voice Only**).
 
-It is not a generic chatbot, mascot or animated character. It uses real
-training data to help users make better training decisions.
+It is not a generic chatbot, body mascot, robot avatar or anime character. It uses real training data to help users make better training decisions with minimal friction during and outside sessions (**Menos celular. Más entrenamiento.**).
 
 ## Core principle
 
@@ -19,14 +18,14 @@ The LLM is not the source of truth for training decisions.
 
 ## Identity
 
-- Serious
-- Premium
-- Dark-first
-- Minimal
-- Performance-oriented
+- Athletic, intelligent, human, serious and premium
+- Dark-first, restrained and performance-oriented
+- Expressive presence via **two ceramic eyes** (no pupils, no mouth, no body, no external decorative icons, no glow) as specified in `DESIGN.md`
+- Voice First (never Voice Only): always paired with tactile and text alternatives
 - No GymBro
-- No animated mascot
+- No body mascot or robot avatar
 - No anime identity
+- No separate visual system from Entrenate (`Inteligencia en movimiento`)
 
 ## Versions
 
@@ -92,10 +91,8 @@ Detailed specification:
 - Do not implement later Coach versions while working on an earlier one unless
   an explicit prerequisite requires it.
 
-## Current priority
+## Implementation status & priority
 
-V1 — Progress Coach.
+Use `docs/PROJECT-STATUS.md` as the source of truth for which Coach versions are implemented versus planned (currently Progress Coach V1, Routine Planner V2, Adaptive Training V3 and Live Coach V1 are implemented; V3.1, V4, global V5 and unified global conversational Coach remain planned).
 
-Read:
-
-`docs/coach/v1-progress-coach.md`
+Load only the version-specific specification required by the active task.

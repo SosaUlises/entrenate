@@ -2,14 +2,15 @@
 
 ## Visual system
 
-- Acero Térmico V5 is the official visual system.
-- Training is the visual source of truth.
-- Coach uses Acero Térmico V5 and does not introduce a separate visual identity.
+- **Approved canonical direction:** **Inteligencia en movimiento** ([`DESIGN.md`](../DESIGN.md)) is conceptually approved to progressively replace **Acero Térmico V5**.
+- **Current runtime implementation:** **Acero Térmico V5** remains the visual system currently deployed in `frontend/src/` until the phased migration begins in Fase 01.
+- **Migration plan & audit:** [`docs/design-migration.md`](design-migration.md) tracks component inventory, classification, dependencies, risks and phase status.
+- Coach shares the canonical visual system and does not introduce a separate visual identity.
 
 ## Brand
 
 - The official wordmark uses Blanco Técnico with a ThermalAccent copper detail.
-- Master: `frontend/public/brand/entrenate-wordmark-master.png`.
+- Master: `frontend/public/brand/entrenate-wordmark-master.png` (preserved as official asset; do not recolor or redraw without explicit review).
 - The previous violet and blue branding has been retired.
 
 ## V5 completed
@@ -25,6 +26,15 @@
 - Profile
 - Auth
 - Onboarding
+
+## Visual migration — Inteligencia en movimiento
+
+- **Fase 00 — Consolidación documental y auditoría de migración — COMPLETED (documentation & audit only; zero runtime code changes).**
+  - Consolidated the 11 approved design stages into [`DESIGN.md`](../DESIGN.md) with schema-compatible frontmatter and retired the temporary draft file.
+  - Updated [`docs/design-system.md`](design-system.md) as the frontend implementation contract and synchronized visual/Coach references in `AGENTS.md`, `PRODUCT.md`, `docs/frontend-architecture.md` and `docs/coach.md`.
+  - Audited `frontend/src/` and `frontend/public/` and created [`docs/design-migration.md`](design-migration.md) with component inventory, `REUSE`/`UPDATE`/`CREATE`/`RETIRE`/`BLOCKED` classification, functional dependencies, regression risks and phased rollout plan.
+- **Fase 01 — Foundations & Shared UI — PENDING (not started; awaiting explicit approval).**
+- **Fases 02–11 (Shell/Home Coach, Conversación, Training/Live Coach, Entrenar/Rutinas, Mi actividad, Biblioteca, Onboarding, Auth/Suscripción, Perfil, Validación global) — PENDING (not started).**
 
 ## Current work
 
@@ -315,10 +325,9 @@ Entrenate Coach is the premium intelligent layer of Entrenate.
 
 ### Product placement
 
-- Coach is a standalone premium product area inside Entrenate.
-- Coach has its own entry point in the primary navigation.
-- Coach Hub is the root surface for Coach capabilities.
-- Coach follows the existing Acero Térmico V5 visual system.
+- **Current runtime implementation (Acero Térmico V5):** Coach is a standalone area accessible as a destination in the 5-item Bottom Nav (`Inicio · Rutinas · Coach · Progreso · Ejercicios`), with Coach Hub at `/coach`.
+- **Approved target direction (Inteligencia en movimiento — not yet implemented):** Coach becomes the central initial destination in a 3-destination navigation (`Entrenar · Coach · Mi actividad`), with expressive two-eye ceramic presence and Voice First (never Voice Only) ergonomics.
+- Coach follows the canonical visual system (`DESIGN.md`) and does not introduce a separate visual identity.
 - Planned capabilities must not expose functional flows before implementation.
 - Unavailable capabilities may appear only as clearly disabled / coming-soon entries.
 

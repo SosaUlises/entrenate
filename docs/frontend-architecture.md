@@ -64,12 +64,14 @@ frontend/
 │   │
 │   ├── features/
 │   │   ├── auth/
-│   │   ├── profile/
+│   │   ├── coach/
 │   │   ├── exercises/
-│   │   ├── routines/
-│   │   ├── workouts/
 │   │   ├── history/
-│   │   └── progress/
+│   │   ├── home/
+│   │   ├── progress/
+│   │   ├── routines/
+│   │   ├── training/
+│   │   └── training-profile/
 │   │
 │   ├── lib/
 │   ├── services/
@@ -179,13 +181,14 @@ src/components/layout/
 Examples:
 
 ```text
+app-shell.tsx
 auth-shell.tsx
-app-header.tsx
-mobile-navigation.tsx
-desktop-sidebar.tsx
+onboarding-shell.tsx
+brand-mark.tsx
+main-page-header.tsx
 ```
 
-Only auth layout is needed for the first milestone.
+The approved target navigation architecture (`DESIGN.md`, tracked in `docs/design-migration.md`) consolidates primary navigation into three destinations (`Entrenar · Coach · Mi actividad`), with mobile Bottom Nav Variante A and a desktop sidebar sharing the same three destinations, plus an Active Session Bar outside immersive Training. Preserve existing routes and redirects safely during incremental migration.
 
 ---
 
@@ -380,26 +383,20 @@ Keep `globals.css` focused on:
 
 # 20. Design tokens
 
-Initial semantic tokens:
+Canonical semantic tokens (colors, typography, radii, spacing and motion) are defined in [`DESIGN.md`](../DESIGN.md) and contracted for CSS/Tailwind implementation in [`docs/design-system.md`](design-system.md).
+
+Core token groups:
 
 ```text
-background
-surface
-surface-elevated
-
-primary
-primary-strong
-secondary
-
-text-primary
-text-secondary
-
-success
-warning
-error
+background / surface / surface-elevated / surface-interactive / surface-active
+technical-white / primary / primary-foreground / primary-pressed
+thermal-accent / focus
+text-primary / text-secondary / text-muted
+border / border-strong
+success / warning / error / info
 ```
 
-Exact Tailwind configuration should follow the installed Tailwind version instead of forcing an outdated pattern.
+Exact Tailwind configuration should follow the installed Tailwind version (`@theme inline` in `globals.css`) and maintain transitional aliases only as documented in `docs/design-system.md` during migration.
 
 ---
 
@@ -418,9 +415,7 @@ Do not add a heavy styling abstraction.
 
 # 22. Icons
 
-Use one icon family.
-
-Recommended:
+Use one icon family for functional iconography:
 
 **Lucide React**
 
@@ -430,20 +425,20 @@ Reason:
 - consistent;
 - compatible with the selected visual direction.
 
-Do not mix unrelated icon packs.
+Do not mix unrelated icon packs. The **two ceramic eyes** symbol is reserved exclusively for **Entrenate Coach** identity and navigation (never robots, brains, AI sparkles or legacy cropped wordmarks).
 
 ---
 
 # 23. Fonts
 
-Use:
+Approved typography under **Inteligencia en movimiento** (`DESIGN.md`, implemented starting in Phase 01):
 
-- Raleway → brand, headings, metrics;
-- Manrope → body, forms, navigation, UI.
+- **Space Grotesk** (`600`, `700`) → identity, primary headings, metrics, timers (`--font-brand`);
+- **Manrope** (`400`, `500`, `600`, `700`) → conversation, body, forms, labels, navigation, metadata (`--font-sans`).
 
-Do not use Space Grotesk.
+`Raleway` (Acero Térmico V5) is deprecated and retired progressively starting in Phase 01. Do not use weights above `700` with Space Grotesk.
 
-Prefer Next.js font loading mechanisms.
+Prefer Next.js font loading mechanisms (`next/font/google` in `src/app/layout.tsx`).
 
 ---
 
@@ -636,14 +631,16 @@ Keep product behavior grouped by feature:
 ```text
 features/
 ├── auth/
-├── profile/
+├── coach/
 ├── exercises/
-├── routines/
-├── workouts/
 ├── history/
-└── progress/
+├── home/
+├── progress/
+├── routines/
+├── training/
+└── training-profile/
 ```
 
 The architecture should evolve from real complexity.
 
-Do not create AI, nutrition, social or subscription modules during MVP 1.
+Do not create unimplemented nutrition, social or subscription modules until their product specification and backend contracts are approved.

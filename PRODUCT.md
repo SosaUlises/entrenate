@@ -55,47 +55,44 @@ La evolución del producto busca extender esta continuidad con inteligencia cont
 - Descanso local durante el modo guiado.
 - Recuperación de sesiones activas sin crear sesiones concurrentes.
 - Historial, calendario de actividad y seguimiento del progreso basados en datos reales.
+- Capacidades implementadas de **Entrenate Coach** (ver estado real en `docs/PROJECT-STATUS.md`): Progress Coach, Routine Planner, Adaptive Training y Live Coach V1 en Training e Historial (voz STT/TTS + texto, consultas determinísticas, acciones pendientes confirmables y resumen post-sesión).
 - El backend conserva las reglas centrales del dominio; el frontend no debe inventar contratos ni métricas.
 
 ### Future intelligent capabilities
 
-Entrenate Coach incorporará progresivamente capacidades como:
+Entrenate Coach incorporará progresivamente capacidades adicionales como:
 
-- análisis contextual del progreso;
-- recomendaciones de entrenamiento;
-- asistencia para crear y modificar rutinas;
-- adaptación del entrenamiento ante cambios de tiempo, equipamiento, preferencias o contexto;
-- adaptación conservadora ante molestias o restricciones, sin realizar diagnóstico médico;
-- orientación nutricional general vinculada al entrenamiento;
-- insights proactivos cuando los datos del usuario justifiquen una intervención útil.
+- conversación global unificada fuera de los módulos aislados e historial persistente de conversaciones;
+- adaptación conservadora ante molestias o restricciones, sin realizar diagnóstico médico (V3.1);
+- orientación nutricional general vinculada al entrenamiento (V4);
+- insights proactivos globales más allá de la sesión activa (V5);
+- evolución opcional de experiencia por voz (p. ej. manos libres consciente, streaming STT, preferencias ampliadas de voz/háptica).
 
-Estas capacidades están definidas por versiones en `docs/coach.md`.
+Estas capacidades están definidas por versiones en `docs/coach.md` y sus dependencias se registran en `docs/design-migration.md`.
 
 Documentarlas no implica que estén disponibles actualmente.
 
-### Current MVP exclusions
+### Current exclusions
 
-El MVP actual no incluye todavía:
+El producto actual no incluye todavía:
 
-- Entrenate Coach;
-- recomendaciones automáticas;
-- motor adaptativo;
-- generación inteligente de rutinas;
-- adaptación por molestias;
-- nutrición inteligente;
-- funciones sociales;
-- pagos;
+- Coach conversacional global multi-módulo ni historial persistente de conversaciones;
+- adaptación por molestias y restricciones (V3.1);
+- nutrición inteligente (V4);
+- Proactive Coach global (V5);
+- funciones sociales y tarjetas compartibles;
+- pagos, facturación ni flujo de suscripción implementado (aunque conceptualmente el modelo comercial aprobado es suscripción premium con prueba, sin freemium permanente; duración, precios y contratación no están especificados ni implementados);
 - wearables;
 - gimnasios;
 - gestión de clientes por entrenadores.
 
-Las capacidades del Coach deben habilitarse únicamente a medida que cada versión sea implementada y validada.
+Las capacidades futuras deben habilitarse únicamente a medida que cada versión sea especificada, implementada y validada.
 
 ## Entrenate Coach
 
-**Entrenate Coach** es la futura capa inteligente del producto.
+**Entrenate Coach** es la capa inteligente central del producto (**Coach First**, **Voice First, no Voice Only**).
 
-No es una mascota, personaje animado ni avatar. Su identidad debe integrarse con la dirección seria, premium y orientada al rendimiento de Entrenate.
+No es una mascota con cuerpo, personaje animado ni avatar de robot. Posee una presencia expresiva sobria e integrada al sistema visual de Entrenate mediante **dos ojos vivos cerámicos**, acompañando al usuario durante el entrenamiento y la planificación con la filosofía **Menos celular. Más entrenamiento.**
 
 Su objetivo es utilizar progresivamente información como:
 
@@ -127,9 +124,9 @@ La definición detallada, límites, seguridad y roadmap de Entrenate Coach se en
 
 - El nombre del producto es **Entrenate**.
 - La comunicación utiliza español rioplatense natural, claro y directo.
-- La personalidad debe sentirse premium, tecnológica, deportiva, precisa, moderna y muy fácil de usar.
+- La personalidad debe sentirse atlética, inteligente, humana, precisa, moderna, sobria, premium y muy fácil de usar.
 - La identidad debe surgir de la marca, el sistema visual, la tipografía, el color, el movimiento, la interacción, los datos y la claridad.
-- Entrenate Coach debe formar parte de esta misma identidad y no introducir una mascota, personaje recurrente ni estética separada del producto.
+- Entrenate Coach forma parte central de esta misma identidad mediante dos ojos vivos cerámicos, sin introducir una mascota con cuerpo, robot, anime ni estética separada del producto.
 - Las demostraciones de ejercicios pueden usar una figura humana neutral, sin identidad ni rostro reconocible, exclusivamente para explicar el movimiento.
 - Evitar una identidad cyberpunk, gaming, SaaS genérica, basada en glassmorphism excesivo, en superficies anidadas o en recursos decorativos recurrentes.
 
@@ -168,16 +165,20 @@ La definición detallada, límites, seguridad y roadmap de Entrenate Coach se en
 
 ## Coach product placement
 
-Entrenate Coach is a premium product area within Entrenate.
+Entrenate Coach is the central intelligent experience of Entrenate (**Coach First** · **Voice First, no Voice Only**).
 
-- Coach has its own entry point in the primary navigation.
-- The Coach Hub is the root surface for all Coach capabilities.
-- Current capabilities:
+- **Approved target navigation (`Inteligencia en movimiento`):** three primary destinations in order — **Entrenar · Coach · Mi actividad** — with **Coach** as the initial destination (replacing a separate Home tab), and account/profile access from the header.
+- **Current runtime implementation:** still runs the Acero Térmico V5 5-destination shell (`Inicio · Rutinas · Coach · Progreso · Ejercicios`) with Coach Hub at `/coach` until the scheduled shell migration phase in `docs/design-migration.md`.
+- Current implemented Coach capabilities (source of truth: `docs/PROJECT-STATUS.md`):
   - Progress Coach
-- Planned capabilities:
   - Routine Planner
   - Adaptive Training
-  - Nutrition Coach
+  - Live Coach V1 (in Training and History)
+- Planned Coach capabilities:
+  - Unified global conversational Coach and persistent conversation history
+  - Discomfort & Restrictions (V3.1)
+  - Nutrition Coach (V4)
+  - Global Proactive Coach (V5)
 - Planned capabilities must not expose functional flows before implementation.
-- Unavailable capabilities may appear only as clearly disabled / coming soon entries.
-- Coach uses the Acero Térmico V5 design system and does not introduce a separate visual identity.
+- Unavailable capabilities may appear only as clearly disabled / coming soon entries when justified.
+- Coach shares the canonical **Inteligencia en movimiento** visual system (`DESIGN.md`, progressively replacing Acero Térmico V5) and does not introduce a separate visual identity.
