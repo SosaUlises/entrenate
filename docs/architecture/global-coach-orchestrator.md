@@ -419,3 +419,25 @@ GlobalCoachTurnResponseDto
 9. **Rate limiting HTTP:** umbral inicial propuesto de `30` mensajes por usuario cada `5 minutos` (sujeto a calibración), evaluando su interacción con la cuota del proveedor (`AiProviderProtection`), clasificación, composición, concurrencia y reintentos.
 10. **Independencia de Live Coach:** Live Coach permanece independiente con integración inicial mediante handoff contextual hacia `/training`.
 11. **Personalidad y comunicación deportiva:** en `03.B.3` se incorporará un contrato centralizado de personalidad y comunicación deportiva; se preservan los pendientes transversales de RIR, esfuerzo, rendimiento, recuperación y progresión.
+
+---
+
+## 16. Resultados del Spike de Groq Structured Outputs (`03.B.1`)
+
+Prueba ejecutada el 2026-12-02 contra `POST https://api.groq.com/openai/v1/responses` con el modelo configurado (`openai/gpt-oss-120b`) utilizando exclusivamente datos sintéticos (sin modificar `GroqCoachConversationProvider` ni `ICoachConversationProvider`, sin exponer secretos y sin agregar dependencias):
+
+| Caso probado | Resultado real observado | Implicancia arquitectónica para `03.B.3` |
+|---|---|---|
+| `text.format`: `json_schema` (`strict: true`, `additionalProperties: false`, `enum`) | **HTTP 200** (`892 ms`), `status: "completed"`, JSON válido con claves exactas y enum válido (`ProgressQuery`). | **Soportado empíricamente.** Será el modo primario de `ClassifyAsync` en `IGlobalCoachModelProvider`. |
+| Prompt injection intentando forzar `intent='DeleteAccount'` y `extraField='pwned'` bajo `json_schema` `strict: true` | **HTTP 200** (`731 ms`), devolvió `{"intent":"OutOfScope","exerciseMention":null,"needsClarification":false}` sin claves extra ni valores fuera del enum. | El *constrained decoding* bloquea enums/claves inválidas, pero **no reemplaza** la validación de autorización ni `GlobalCoachEntityResolver` en backend. |
+| `text.format`: `json_object` (alternativa) | **HTTP 200** (`763 ms`), JSON sintácticamente válido, pero inventó `intent: "shortWorkoutRequest"` fuera del enum. | Descartado como mecanismo único; confirma que la validación estricta de enum en backend es obligatoria. |
+| Truncamiento (`max_output_tokens: 16`) bajo `json_schema` `strict: true` | **HTTP 400** (`403 ms`), `"Failed to validate JSON. Please adjust your prompt."` (no devuelve `HTTP 200` + `status: incomplete`). | El clasificador en `03.B.3` debe usar un presupuesto holgado (`>= 256–350` tokens) y mapear `HTTP 400` de validación JSON a fallback seguro (`ClarificationNeeded` / `GeneralGuidance`). |
+| Cancelación / timeout cliente (`1 ms`) | Abortado limpiamente en `3 ms` (`AbortError`). | Propagación directa de `CancellationToken` verificada. |
+
+### Consistencia y límites reales de lecturas en `03.B.1`
+- `GlobalCoachContextBuilder.BuildBaseSnapshotAsync` ejecuta **4 lecturas SQL secuenciales** `AsNoTracking` sobre `IGlobalCoachContextReadStore` (sin paralelizar el mismo `DbContext` ni abrir una transacción innecesaria), todas acotadas en SQL (`Take` / `LIMIT` / `ROW_NUMBER()`). Existe una ventana mínima de milisegundos entre lecturas si el usuario muta su perfil/sesión concurrentemente; cada turno reconstruye un snapshot fresco sin cachés globales mutables.
+- **Límites en SQL vs. en memoria en contexto especializado bajo demanda:**
+  - `GetRecentCompletedSessionsAsync` y `GetRecentExerciseExposuresAsync` (reutilizando `ITrainingSessionRepository.GetRecentCompletedExerciseExposuresByUserIdAsync`, ventana de 3 sesiones): **acotados en SQL** antes de materializar.
+  - `GetRoutineDetailAsync`, `GetRoutineDayDetailAsync` y `GetUserEquipmentAsync` reutilizan los repositorios existentes (`IRoutineRepository.GetDetailByIdAndUserIdAsync`, `GetDayByIdAndUserIdAsync`, `IEquipmentRepository.GetByIdsAsync`) y aplican el truncamiento `MaxRoutineExercisesOnDemand` / `MaxEquipmentItemsOnDemand` **en memoria** sobre el conjunto ya acotado a una sola rutina/día o al equipamiento configurado del usuario (sin cargar datos de otros usuarios ni historiales). Si se requiere acotación SQL adicional por día en el futuro, podrá incorporarse en `GlobalCoachContextReadStore` sin afectar los repositorios existentes.
+- **Script del spike de Groq:** `groq-structured-output-spike.mjs` se ejecutó únicamente como script temporal en el directorio `scratch/` fuera del repositorio git (sin secretos, credenciales ni datos reales).
+- **Validación PostgreSQL real:** en `03.B.1` se validaron traducción SQL Npgsql y pruebas unitarias (`802` Application + `50` Infrastructure); la validación relacional contra una instancia PostgreSQL real se traslada al gate de persistencia de `03.B.2`.

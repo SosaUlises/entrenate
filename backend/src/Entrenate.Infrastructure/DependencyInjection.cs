@@ -1,3 +1,4 @@
+using Entrenate.Application.Coach.GlobalCoach.Context;
 using Entrenate.Application.Coach.LiveCoach.Actions;
 using Entrenate.Application.Coach.LiveCoach.Clarifications;
 using Entrenate.Application.Coach.LiveCoach.Conversation;
@@ -5,6 +6,7 @@ using Entrenate.Application.Common.Interfaces;
 using Entrenate.Application.Common.Settings;
 using Entrenate.Infrastructure.Authentication;
 using Entrenate.Infrastructure.Coach.Conversation;
+using Entrenate.Infrastructure.Coach.GlobalCoach;
 using Entrenate.Infrastructure.Coach.LiveCoach;
 using Entrenate.Infrastructure.Email;
 using Entrenate.Infrastructure.Identity;
@@ -185,6 +187,15 @@ namespace Entrenate.Infrastructure
                     "Frontend:BaseUrl es obligatorio.")
                 .ValidateOnStart();
 
+            // Global Coach Context Options
+            services
+                .AddOptions<GlobalCoachContextOptions>()
+                .Bind(configuration.GetSection(GlobalCoachContextOptions.SectionName))
+                .Validate(
+                    settings => GlobalCoachContextOptions.Validate(settings).Count == 0,
+                    "La configuración de GlobalCoachContext contiene valores fuera de rango.")
+                .ValidateOnStart();
+
             // Groq Coach Conversation
             services
                 .AddOptions<GroqSettings>()
@@ -318,6 +329,7 @@ namespace Entrenate.Infrastructure
             services.AddScoped<IExerciseRepository, ExerciseRepository>();
             services.AddScoped<IRoutineRepository, RoutineRepository>();
             services.AddScoped<ITrainingSessionRepository, TrainingSessionRepository>();
+            services.AddScoped<IGlobalCoachContextReadStore, GlobalCoachContextReadStore>();
             services.AddSingleton<MemoryLiveCoachResponseCache>();
             services.AddSingleton<ILiveCoachResponseCache>(services => services.GetRequiredService<MemoryLiveCoachResponseCache>());
             services.AddSingleton<MemoryLiveCoachPendingActionStore>();

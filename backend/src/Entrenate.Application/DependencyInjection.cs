@@ -1,6 +1,7 @@
 using Entrenate.Application.Coach.AdaptiveTraining.Proposal;
-using Entrenate.Application.Coach.LiveCoach.Context;
+using Entrenate.Application.Coach.GlobalCoach.Context;
 using Entrenate.Application.Coach.LiveCoach.Actions;
+using Entrenate.Application.Coach.LiveCoach.Context;
 using Entrenate.Application.Coach.LiveCoach.Prompt;
 using Entrenate.Application.Coach.LiveCoach.Routing;
 using Entrenate.Application.Coach.LiveCoach.Tools;
@@ -30,6 +31,9 @@ namespace Entrenate.Application
 
             services.AddScoped<RoutinePlannerProposalGenerator>();
             services.AddScoped<SessionAdaptationProposalGenerator>();
+
+            // Global Coach (03.B.1 Context Foundation)
+            services.AddScoped<IGlobalCoachContextBuilder, GlobalCoachContextBuilder>();
 
             // Live Coach
             services.AddScoped<ILiveCoachContextBuilder, LiveCoachContextBuilder>();
