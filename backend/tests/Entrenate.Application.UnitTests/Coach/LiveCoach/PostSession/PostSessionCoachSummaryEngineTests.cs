@@ -204,7 +204,163 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.PostSession
                 PostSessionCoachAnswerResolver.Resolve(summary, "¿Qué adaptaciones hicimos?"));
         }
 
+        [Fact]
+        public void Resolve_RepsMetWithRirZeroBelowTarget_DistinguishesEffortFromPoorPerformance()
+        {
+            var session = CreateCustomSession(("Press banca", 2, 6, 12, 3, 4));
+            var press = session.Ejercicios.Single();
+            Register(press, 1, 100, 8, 0);
+            Register(press, 2, 90, 10, 0);
+            Complete(session);
+
+            var summary = PostSessionCoachSummaryEngine.Create(session);
+            var overview = PostSessionCoachAnswerResolver.Resolve(summary, "¿Cómo me fue hoy?");
+            var positive = PostSessionCoachAnswerResolver.Resolve(summary, "¿Qué salió bien?");
+            var worst = PostSessionCoachAnswerResolver.Resolve(summary, "¿Dónde rendí peor?");
+            var next = PostSessionCoachAnswerResolver.Resolve(summary, "¿Qué debería mirar la próxima vez?");
+
+            Assert.Equal(0, summary.UnderperformanceEvents);
+            Assert.Equal(2, summary.ExcessiveEffortEvents);
+            Assert.Equal(2, summary.Exercises.Single().RepetitionTargetMetSets);
+            Assert.Contains("Todas las series evaluadas cumplieron las repeticiones previstas", overview);
+            Assert.Contains("mayor esfuerzo del previsto", overview);
+            Assert.Contains("Press banca (2)", positive);
+            Assert.Contains("No hubo repeticiones por debajo del objetivo", worst);
+            Assert.Contains("no equivale necesariamente a bajo rendimiento", worst);
+            Assert.Contains("Press banca: RIR por debajo del objetivo en 2 series", worst);
+            Assert.Contains("No hubo repeticiones por debajo del objetivo", next);
+            Assert.Contains("proximidad al fallo", next);
+        }
+
+        [Fact]
+        public void Create_RepsBelowTargetWithRirInRange_ReportsOnlyRepetitionMiss()
+        {
+            var session = CreateCustomSession(("Sentadilla", 2, 6, 10, 2, 3));
+            var squat = session.Ejercicios.Single();
+            Register(squat, 1, 120, 5, 2);
+            Register(squat, 2, 120, 8, 3);
+            Complete(session);
+
+            var summary = PostSessionCoachSummaryEngine.Create(session);
+            var overview = PostSessionCoachAnswerResolver.Resolve(summary, "¿Cómo me fue hoy?");
+            var worst = PostSessionCoachAnswerResolver.Resolve(summary, "¿Dónde rendí peor?");
+
+            Assert.Equal(1, summary.UnderperformanceEvents);
+            Assert.Equal(0, summary.ExcessiveEffortEvents);
+            Assert.Contains("Repeticiones por debajo del objetivo en 1 de 2 evaluadas", overview);
+            Assert.Contains("repeticiones por debajo del objetivo en 1", worst);
+            Assert.DoesNotContain("RIR", worst);
+        }
+
+        [Fact]
+        public void Create_RirAboveTarget_IsNotCountedAsExcessiveEffort()
+        {
+            var session = CreateCustomSession(("Remo", 2, 8, 12, 2, 3));
+            var row = session.Ejercicios.Single();
+            Register(row, 1, 70, 10, 5);
+            Register(row, 2, 70, 9, 4);
+            Complete(session);
+
+            var summary = PostSessionCoachSummaryEngine.Create(session);
+            var worst = PostSessionCoachAnswerResolver.Resolve(summary, "¿Dónde rendí peor?");
+
+            Assert.Equal(0, summary.UnderperformanceEvents);
+            Assert.Equal(0, summary.ExcessiveEffortEvents);
+            Assert.Equal(0, summary.Exercises.Single().AffectedSets);
+            Assert.Contains("No hubo repeticiones por debajo del objetivo", worst);
+        }
+
+        [Fact]
+        public void Create_MissingRir_DoesNotInterpretNullAsZero()
+        {
+            var session = CreateCustomSession(("Press militar", 2, 6, 10, 2, 3));
+            var ohp = session.Ejercicios.Single();
+            Register(ohp, 1, 50, 8, null);
+            Register(ohp, 2, 50, 7, null);
+            Complete(session);
+
+            var summary = PostSessionCoachSummaryEngine.Create(session);
+            var overview = PostSessionCoachAnswerResolver.Resolve(summary, "¿Cómo me fue hoy?");
+
+            Assert.Equal(0, summary.UnderperformanceEvents);
+            Assert.Equal(0, summary.ExcessiveEffortEvents);
+            Assert.Equal(2, summary.Exercises.Single().RepetitionTargetMetSets);
+            Assert.DoesNotContain("mayor esfuerzo del previsto", overview);
+        }
+
+        [Fact]
+        public void Create_ExtraSetWithoutRirTarget_DoesNotCountEffortDeviationWhenRirIsZero()
+        {
+            var session = CreateCustomSession(("Curl bíceps", 1, 8, 12, 2, 3));
+            var curl = session.Ejercicios.Single();
+            Register(curl, 1, 20, 10, 2);
+            // Extra set (numeroSerie 2 > seriesObjetivo 1) without RIR target snapshot.
+            curl.RegistrarOActualizarSerie(2, 20, 10, 0, NowUtc.AddMinutes(2));
+            var extraSet = curl.Series.Single(item => item.NumeroSerie == 2);
+            typeof(SerieEntrenamiento).GetProperty("RirObjetivoMinimo", BindingFlags.Public | BindingFlags.Instance)!
+                .SetValue(extraSet, null);
+            typeof(SerieEntrenamiento).GetProperty("RirObjetivoMaximo", BindingFlags.Public | BindingFlags.Instance)!
+                .SetValue(extraSet, null);
+            Complete(session);
+
+            var summary = PostSessionCoachSummaryEngine.Create(session);
+
+            Assert.Equal(0, summary.UnderperformanceEvents);
+            Assert.Equal(0, summary.ExcessiveEffortEvents);
+        }
+
+        [Fact]
+        public void Create_SameSetWithBothRepMissAndRirZero_SeparatesBothSignalsInAnswers()
+        {
+            var session = CreateCustomSession(("Press inclinado", 1, 8, 12, 2, 3));
+            Register(session.Ejercicios.Single(), 1, 80, 6, 0);
+            Complete(session);
+
+            var summary = PostSessionCoachSummaryEngine.Create(session);
+            var overview = PostSessionCoachAnswerResolver.Resolve(summary, "¿Cómo me fue hoy?");
+            var worst = PostSessionCoachAnswerResolver.Resolve(summary, "¿Dónde rendí peor?");
+
+            Assert.Equal(1, summary.UnderperformanceEvents);
+            Assert.Equal(1, summary.ExcessiveEffortEvents);
+            Assert.Equal(1, summary.Exercises.Single().AffectedSets);
+            Assert.Contains("repeticiones por debajo del objetivo en 1 serie", overview);
+            Assert.Contains("mayor esfuerzo del previsto (RIR por debajo del objetivo) en 1 serie", overview);
+            Assert.Contains("repeticiones por debajo del objetivo en 1", worst);
+            Assert.Contains("mayor esfuerzo del previsto (RIR por debajo del objetivo en 1)", worst);
+        }
+
+        [Fact]
+        public void Resolve_AllRepsMetWithMultipleEffortDeviationsAcrossExercises_RecognizesRepComplianceFirst()
+        {
+            var session = CreateCustomSession(("Press banca", 2, 6, 12, 3, 4), ("Remo con barra", 2, 8, 12, 2, 3));
+            var press = session.Ejercicios.First();
+            var row = session.Ejercicios.Last();
+            Register(press, 1, 100, 8, 0);
+            Register(press, 2, 90, 10, 0);
+            Register(row, 1, 80, 10, 0);
+            Register(row, 2, 80, 9, 1);
+            Complete(session);
+
+            var summary = PostSessionCoachSummaryEngine.Create(session);
+            var overview = PostSessionCoachAnswerResolver.Resolve(summary, "¿Cómo me fue hoy?");
+            var worst = PostSessionCoachAnswerResolver.Resolve(summary, "¿Dónde rendí peor?");
+            var next = PostSessionCoachAnswerResolver.Resolve(summary, "¿Qué debería mirar la próxima vez?");
+
+            Assert.Equal(0, summary.UnderperformanceEvents);
+            Assert.Equal(4, summary.ExcessiveEffortEvents);
+            Assert.Contains("Todas las series evaluadas cumplieron las repeticiones previstas", overview);
+            Assert.Contains("En 4 series entrenaste con mayor esfuerzo del previsto", overview);
+            Assert.Contains("no equivale necesariamente a bajo rendimiento", worst);
+            Assert.Contains("Press banca", worst);
+            Assert.Contains("Remo con barra", worst);
+            Assert.Contains("ejercicios con mayor esfuerzo del previsto", next);
+        }
+
         private static SesionEntrenamiento CreateSession(params (string Name, int Sets)[] values)
+            => CreateCustomSession(values.Select(item => (item.Name, item.Sets, 8, 10, 1, 2)).ToArray());
+
+        private static SesionEntrenamiento CreateCustomSession(
+            params (string Name, int Sets, int RepMin, int RepMax, int RirMin, int RirMax)[] values)
         {
             var exercises = values.Select((value, index) =>
             {
@@ -213,7 +369,15 @@ namespace Entrenate.Application.UnitTests.Coach.LiveCoach.PostSession
                     Id = Guid.NewGuid(), Nombre = value.Name,
                     GrupoMuscularPrincipal = "General", Activo = true
                 };
-                var exercise = new EjercicioSesion(definition.Id, index + 1, value.Sets, 8, 10, 1, 2, 90);
+                var exercise = new EjercicioSesion(
+                    definition.Id,
+                    index + 1,
+                    value.Sets,
+                    value.RepMin,
+                    value.RepMax,
+                    value.RirMin,
+                    value.RirMax,
+                    90);
                 typeof(EjercicioSesion).GetProperty("Ejercicio", BindingFlags.Public | BindingFlags.Instance)!
                     .SetValue(exercise, definition);
                 return exercise;
