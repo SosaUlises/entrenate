@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.GlobalCoach.Context;
+using Entrenate.Application.Coach.GlobalCoach.Persistence;
 using Entrenate.Application.Coach.LiveCoach.Actions;
 using Entrenate.Application.Coach.LiveCoach.Clarifications;
 using Entrenate.Application.Coach.LiveCoach.Conversation;
@@ -196,6 +197,15 @@ namespace Entrenate.Infrastructure
                     "La configuración de GlobalCoachContext contiene valores fuera de rango.")
                 .ValidateOnStart();
 
+            // Global Coach Conversation Persistence Options
+            services
+                .AddOptions<GlobalCoachPersistenceOptions>()
+                .Bind(configuration.GetSection(GlobalCoachPersistenceOptions.SectionName))
+                .Validate(
+                    settings => GlobalCoachPersistenceOptions.Validate(settings).Count == 0,
+                    "La configuración de GlobalCoachPersistence contiene valores fuera de rango.")
+                .ValidateOnStart();
+
             // Groq Coach Conversation
             services
                 .AddOptions<GroqSettings>()
@@ -330,6 +340,7 @@ namespace Entrenate.Infrastructure
             services.AddScoped<IRoutineRepository, RoutineRepository>();
             services.AddScoped<ITrainingSessionRepository, TrainingSessionRepository>();
             services.AddScoped<IGlobalCoachContextReadStore, GlobalCoachContextReadStore>();
+            services.AddScoped<IGlobalCoachConversationStore, GlobalCoachConversationStore>();
             services.AddSingleton<MemoryLiveCoachResponseCache>();
             services.AddSingleton<ILiveCoachResponseCache>(services => services.GetRequiredService<MemoryLiveCoachResponseCache>());
             services.AddSingleton<MemoryLiveCoachPendingActionStore>();
