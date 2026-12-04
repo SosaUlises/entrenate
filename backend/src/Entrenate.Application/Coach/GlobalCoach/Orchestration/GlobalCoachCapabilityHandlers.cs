@@ -1,0 +1,673 @@
+using System.Text.Json;
+using Entrenate.Application.Coach.GlobalCoach.Context;
+using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.LiveCoach.PostSession;
+using Entrenate.Application.Coach.Progress.Queries.GetCoachProgress;
+using Entrenate.Domain.Enums;
+using MediatR;
+
+namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
+{
+    public sealed record GlobalCoachCapabilityExecutionResult(
+        string DeterministicFallbackAnswer,
+        bool SkipLlmComposer,
+        object? GroundedFacts,
+        GlobalCoachStructuredContentDto? StructuredContent,
+        GlobalCoachClarificationDto? Clarification,
+        GlobalCoachHandoffDto? Handoff,
+        GlobalCoachStructuredState UpdatedState,
+        GlobalCoachGroundingExpectations? GroundingExpectations = null);
+
+    public interface IGlobalCoachCapabilityDispatcher
+    {
+        Task<GlobalCoachCapabilityExecutionResult> ExecuteAsync(
+            GlobalCoachRoutingDecision routing,
+            string userMessage,
+            GlobalCoachSnapshot snapshot,
+            GlobalCoachModelContext modelContext,
+            GlobalCoachStructuredState? currentState,
+            CancellationToken cancellationToken = default);
+    }
+
+    public sealed class GlobalCoachCapabilityDispatcher : IGlobalCoachCapabilityDispatcher
+    {
+        private readonly IGlobalCoachContextBuilder _contextBuilder;
+        private readonly IGlobalCoachEntityResolver _entityResolver;
+        private readonly ISender _sender;
+
+        public GlobalCoachCapabilityDispatcher(
+            IGlobalCoachContextBuilder contextBuilder,
+            IGlobalCoachEntityResolver entityResolver,
+            ISender sender)
+        {
+            _contextBuilder = contextBuilder;
+            _entityResolver = entityResolver;
+            _sender = sender;
+        }
+
+        public async Task<GlobalCoachCapabilityExecutionResult> ExecuteAsync(
+            GlobalCoachRoutingDecision routing,
+            string userMessage,
+            GlobalCoachSnapshot snapshot,
+            GlobalCoachModelContext modelContext,
+            GlobalCoachStructuredState? currentState,
+            CancellationToken cancellationToken = default)
+        {
+            var result = routing.Intent switch
+            {
+                GlobalCoachIntent.TrainingProfileQuery => HandleTrainingProfile(snapshot, userMessage),
+                GlobalCoachIntent.ActiveRoutineQuery => await HandleActiveRoutineAsync(snapshot, cancellationToken),
+                GlobalCoachIntent.TrainingScheduleQuery => HandleTrainingSchedule(snapshot),
+                GlobalCoachIntent.TrainingHistoryQuery => await HandleTrainingHistoryAsync(cancellationToken),
+                GlobalCoachIntent.ProgressQuery => await HandleProgressQueryAsync(routing, userMessage, snapshot, currentState, cancellationToken),
+                GlobalCoachIntent.PostSessionReview => await HandlePostSessionReviewAsync(routing, userMessage, snapshot, currentState, cancellationToken),
+                GlobalCoachIntent.ActiveSessionQuery => HandleActiveSessionQuery(snapshot),
+                GlobalCoachIntent.ActiveSessionHandoff => HandleActiveSessionHandoff(snapshot),
+                GlobalCoachIntent.RoutinePlanning => HandleRoutinePlanningHandoff(),
+                GlobalCoachIntent.SessionAdaptation => HandleSessionAdaptationHandoff(snapshot),
+                GlobalCoachIntent.ClarificationNeeded => HandleClarificationNeeded(routing, currentState),
+                GlobalCoachIntent.OutOfScope => HandleOutOfScope(),
+                _ => HandleGeneralGuidance(modelContext)
+            };
+
+            if (routing.HasMultipleIntents && result.Clarification is null)
+            {
+                var multiNote = " Si querés, en el próximo mensaje vemos la otra consulta por separado.";
+                result = result with
+                {
+                    DeterministicFallbackAnswer = result.DeterministicFallbackAnswer + multiNote
+                };
+            }
+
+            return result;
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleTrainingProfile(
+            GlobalCoachSnapshot snapshot,
+            string userMessage)
+        {
+            if (snapshot.Profile is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Todavía no tenés un perfil de entrenamiento completo. Podés configurarlo en tu perfil para que pueda orientarte mejor.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("profile", "Completar mi perfil", "/profile"),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.TrainingProfileQuery)));
+            }
+
+            var p = snapshot.Profile;
+            var answer = BuildProportionateProfileAnswer(p, userMessage);
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: answer,
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: new GlobalCoachStructuredContentDto(
+                    SchemaVersion: 1,
+                    Kind: "training_profile",
+                    Title: "Tu perfil de entrenamiento",
+                    Metrics:
+                    [
+                        new("Objetivo", FormatGoal(p.Goal)),
+                        new("Frecuencia", $"{p.TrainingDaysPerWeek} días/sem"),
+                        new("Duración", $"{p.SessionDurationMinutes} min"),
+                        new("Equipamiento", $"{p.ConfiguredEquipmentCount} ítems")
+                    ]),
+                Clarification: null,
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.TrainingProfileQuery)));
+        }
+
+        private static string BuildProportionateProfileAnswer(
+            GlobalCoachProfileContext p,
+            string userMessage)
+        {
+            var text = GlobalCoachEntityResolver.NormalizeText(userMessage);
+            var asksGoal = text.Contains("objetivo") || text.Contains("meta");
+            var asksDays = text.Contains("cuantos dias") || text.Contains("frecuencia") ||
+                text.Contains("dias por semana") || text.Contains("que dias") || text.Contains("dias entreno");
+            var asksDuration = text.Contains("duracion") || text.Contains("cuanto dura") ||
+                text.Contains("minutos") || text.Contains("tiempo por sesion");
+            var asksEnvironment = text.Contains("entorno") || text.Contains("equipamiento") ||
+                text.Contains("donde entreno") || text.Contains("gimnasio") || text.Contains("en casa");
+            var asksLevel = text.Contains("nivel") || text.Contains("experiencia");
+
+            var specificCount = (asksGoal ? 1 : 0) + (asksDays ? 1 : 0) + (asksDuration ? 1 : 0) +
+                (asksEnvironment ? 1 : 0) + (asksLevel ? 1 : 0);
+
+            if (specificCount == 1)
+            {
+                if (asksGoal)
+                {
+                    return $"Tu objetivo actual es {FormatGoal(p.Goal)}.";
+                }
+
+                if (asksDays)
+                {
+                    var dayUnit = p.TrainingDaysPerWeek == 1 ? "día" : "días";
+                    return p.PreferredDays.Count > 0
+                        ? $"Tenés configurados {p.TrainingDaysPerWeek} {dayUnit} de entrenamiento por semana: {FormatPreferredDays(p.PreferredDays)}."
+                        : $"Tenés configurados {p.TrainingDaysPerWeek} {dayUnit} de entrenamiento por semana, sin días preferidos cargados.";
+                }
+
+                if (asksDuration)
+                {
+                    return $"Tenés configuradas sesiones de {p.SessionDurationMinutes} minutos.";
+                }
+
+                if (asksEnvironment)
+                {
+                    var equipText = p.ConfiguredEquipmentCount == 1
+                        ? "1 elemento de equipamiento cargado"
+                        : $"{p.ConfiguredEquipmentCount} elementos de equipamiento cargados";
+                    return $"Tu perfil está configurado para entrenar {FormatEnvironment(p.TrainingEnvironment)}, con {equipText}.";
+                }
+
+                if (asksLevel)
+                {
+                    return $"Tu nivel de experiencia configurado es {FormatExperienceLevel(p.ExperienceLevel)}.";
+                }
+            }
+
+            var daysText = p.PreferredDays.Count > 0
+                ? $" ({FormatPreferredDays(p.PreferredDays)})"
+                : string.Empty;
+
+            return $"Tu perfil está configurado para {FormatGoal(p.Goal)} con nivel {FormatExperienceLevel(p.ExperienceLevel)}: " +
+                $"{p.TrainingDaysPerWeek} días por semana{daysText}, sesiones de {p.SessionDurationMinutes} minutos, {FormatEnvironment(p.TrainingEnvironment)}.";
+        }
+
+        private static string FormatPreferredDays(IReadOnlyList<DiaSemana> days)
+        {
+            var names = days.Select(d => d.ToString().ToLowerInvariant()).ToArray();
+            return names.Length switch
+            {
+                0 => string.Empty,
+                1 => names[0],
+                _ => string.Join(", ", names[..^1]) + " y " + names[^1]
+            };
+        }
+
+        private static string FormatExperienceLevel(NivelExperiencia level) => level switch
+        {
+            NivelExperiencia.Principiante => "principiante",
+            NivelExperiencia.Intermedio => "intermedio",
+            NivelExperiencia.Avanzado => "avanzado",
+            _ => level.ToString().ToLowerInvariant()
+        };
+
+        private async Task<GlobalCoachCapabilityExecutionResult> HandleActiveRoutineAsync(
+            GlobalCoachSnapshot snapshot,
+            CancellationToken cancellationToken)
+        {
+            if (snapshot.ActiveRoutine is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "No tenés ninguna rutina activa en este momento. Podés crear una o generar una propuesta con el planificador de rutinas.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("routine_planner", "Ir al planificador de rutinas", "/coach/routines"),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.ActiveRoutineQuery)));
+            }
+
+            var detail = await _contextBuilder.GetRoutineDetailAsync(
+                snapshot.ActiveRoutine.RoutineId,
+                cancellationToken);
+
+            var dayHighlights = (detail?.Days.Select(d =>
+                {
+                    var exNames = d.Exercises.Count > 0
+                        ? string.Join(", ", d.Exercises.Select(e => e.ExerciseName))
+                        : "sin ejercicios";
+                    return $"Día {d.Order} ({d.Name}): {exNames}";
+                })
+                ?? snapshot.ActiveRoutine.Days.Select(d =>
+                    $"Día {d.Order}: {d.Name} ({d.ExerciseCount} {(d.ExerciseCount == 1 ? "ejercicio" : "ejercicios")})"))
+                .ToArray();
+
+            var answer = $"Tu rutina activa es «{snapshot.ActiveRoutine.Name}» y tiene {snapshot.ActiveRoutine.TotalDays} " +
+                $"{(snapshot.ActiveRoutine.TotalDays == 1 ? "día" : "días")}. {string.Join(" · ", dayHighlights)}.";
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: answer,
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: new GlobalCoachStructuredContentDto(
+                    SchemaVersion: 1,
+                    Kind: "routine_summary",
+                    Title: snapshot.ActiveRoutine.Name,
+                    Subtitle: $"{snapshot.ActiveRoutine.TotalDays} {(snapshot.ActiveRoutine.TotalDays == 1 ? "día configurado" : "días configurados")}",
+                    Highlights: dayHighlights),
+                Clarification: null,
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.ActiveRoutineQuery),
+                    SelectedRoutineId: snapshot.ActiveRoutine.RoutineId));
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleTrainingSchedule(GlobalCoachSnapshot snapshot)
+        {
+            if (snapshot.ActiveRoutine is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "No tenés una rutina activa para revisar la planificación semanal.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("routines", "Ver mis rutinas", "/routines"),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.TrainingScheduleQuery)));
+            }
+
+            var days = snapshot.ActiveRoutine.Days
+                .Select(d => d.DayOfWeek.HasValue
+                    ? $"{d.DayOfWeek.Value}: {d.Name}"
+                    : $"Día {d.Order} (sin día fijo): {d.Name}")
+                .ToArray();
+
+            var ambiguityNote = snapshot.ActiveRoutine.HasScheduleAmbiguity
+                ? " Como algunos días no tienen un día de la semana asignado, no puedo asumir automáticamente cuál te toca hoy; elegí el día que quieras entrenar."
+                : " Para confirmar cuál te corresponde hoy según tu hora local, indicame qué día querés revisar.";
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: $"Tu rutina «{snapshot.ActiveRoutine.Name}» está organizada así: {string.Join(" · ", days)}.{ambiguityNote}",
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: new GlobalCoachStructuredContentDto(
+                    SchemaVersion: 1,
+                    Kind: "routine_summary",
+                    Title: $"Planificación · {snapshot.ActiveRoutine.Name}",
+                    Highlights: days),
+                Clarification: null,
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.TrainingScheduleQuery),
+                    SelectedRoutineId: snapshot.ActiveRoutine.RoutineId));
+        }
+
+        private async Task<GlobalCoachCapabilityExecutionResult> HandleTrainingHistoryAsync(
+            CancellationToken cancellationToken)
+        {
+            var history = await _contextBuilder.GetRecentCompletedSessionsAsync(
+                cancellationToken: cancellationToken);
+
+            if (history.Sessions.Count == 0)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "No encontré sesiones completadas recientes en tu historial.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("history", "Ver historial", "/history"),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.TrainingHistoryQuery)));
+            }
+
+            var highlights = history.Sessions
+                .Select(s =>
+                {
+                    var label = string.IsNullOrWhiteSpace(s.RoutineDayName) ? "Entrenamiento" : s.RoutineDayName;
+                    var date = (s.CompletedAtUtc ?? s.StartedAtUtc).ToString("dd/MM/yyyy");
+                    return $"{date} · {label} ({s.CompletedSets} series)";
+                })
+                .ToArray();
+
+            var answer = $"Revisé tus últimas {history.Sessions.Count} sesiones completadas (ventana acotada de hasta {history.AppliedLimit} sesiones recientes): " +
+                $"{string.Join("; ", highlights)}. Si necesitás consultar sesiones anteriores a esta ventana, podés ver el historial completo.";
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: answer,
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: new GlobalCoachStructuredContentDto(
+                    SchemaVersion: 1,
+                    Kind: "recent_history",
+                    Title: "Historial reciente",
+                    Subtitle: $"Últimas {history.Sessions.Count} sesiones completadas (máx. {history.AppliedLimit})",
+                    Highlights: highlights),
+                Clarification: null,
+                Handoff: new GlobalCoachHandoffDto("history", "Ver historial completo", "/history"),
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.TrainingHistoryQuery),
+                    ReferencedSessionId: history.Sessions[0].SessionId));
+        }
+
+        private async Task<GlobalCoachCapabilityExecutionResult> HandleProgressQueryAsync(
+            GlobalCoachRoutingDecision routing,
+            string userMessage,
+            GlobalCoachSnapshot snapshot,
+            GlobalCoachStructuredState? currentState,
+            CancellationToken cancellationToken)
+        {
+            var resolution = await _entityResolver.ResolveExerciseAsync(
+                routing.ExerciseMention,
+                snapshot,
+                currentState,
+                cancellationToken);
+
+            if (resolution.Status == EntityResolutionStatus.Ambiguous)
+            {
+                var optionsText = string.Join(" o ", resolution.AmbiguousOptions);
+                var question = $"¿A cuál ejercicio te referís: {optionsText}?";
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: question,
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: new GlobalCoachClarificationDto("select_exercise", question, resolution.AmbiguousOptions),
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.ProgressQuery),
+                        PendingClarificationCode: "select_exercise"));
+            }
+
+            if (resolution.Status == EntityResolutionStatus.NotFound || !resolution.ExerciseId.HasValue)
+            {
+                const string question = "¿Sobre qué ejercicio querés revisar tu progreso?";
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: question,
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: new GlobalCoachClarificationDto("select_exercise", question, []),
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.ProgressQuery),
+                        PendingClarificationCode: "select_exercise"));
+            }
+
+            var progress = await _sender.Send(
+                new GetCoachProgressQuery(resolution.ExerciseId.Value),
+                cancellationToken);
+
+            var exposures = await _contextBuilder.GetRecentExerciseExposuresAsync(
+                resolution.ExerciseId.Value,
+                cancellationToken);
+
+            var exerciseName = resolution.ExerciseName ?? "ese ejercicio";
+            var grounding = GlobalCoachProgressGrounding.Build(exerciseName, progress, exposures);
+            var isDirectEffort = GlobalCoachProgressGrounding.IsDirectEffortQuestion(userMessage);
+            var skipLlm = isDirectEffort || progress.Analysis.ValidExposureCount == 0;
+
+            var highlights = new List<string>();
+            if (!string.IsNullOrWhiteSpace(progress.Explanation.Detection))
+                highlights.Add(progress.Explanation.Detection);
+            if (!string.IsNullOrWhiteSpace(progress.Explanation.Recommendation))
+                highlights.Add(progress.Explanation.Recommendation);
+            if (!string.IsNullOrWhiteSpace(progress.Explanation.Rationale))
+                highlights.Add(progress.Explanation.Rationale);
+
+            var structured = new GlobalCoachStructuredContentDto(
+                SchemaVersion: 1,
+                Kind: "exercise_progress",
+                Title: exerciseName,
+                Subtitle: progress.Explanation.Detection,
+                Metrics:
+                [
+                    new("Sesiones analizadas", progress.Analysis.DistinctSessionCount.ToString()),
+                    new("Sesiones comparables", progress.Analysis.ComparableExposureCount.ToString()),
+                    new("Evidencia", FormatEvidenceLevel(progress.Recommendation.EvidenceLevel))
+                ],
+                Highlights: highlights);
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: isDirectEffort
+                    ? grounding.DeterministicEffortAnswer
+                    : grounding.DeterministicProgressFallback,
+                SkipLlmComposer: skipLlm,
+                GroundedFacts: skipLlm ? null : grounding.GroundedFactsForModel,
+                StructuredContent: structured,
+                Clarification: null,
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.ProgressQuery),
+                    SelectedExerciseId: resolution.ExerciseId.Value,
+                    PendingClarificationCode: null),
+                GroundingExpectations: grounding.Expectations);
+        }
+
+        private static string FormatEvidenceLevel(string evidenceLevel) => evidenceLevel switch
+        {
+            "High" or "Sufficient" => "Suficiente",
+            "Medium" or "Moderate" => "Moderada",
+            "Low" => "Limitada",
+            "None" or "Insufficient" => "Insuficiente",
+            _ => evidenceLevel
+        };
+
+        private async Task<GlobalCoachCapabilityExecutionResult> HandlePostSessionReviewAsync(
+            GlobalCoachRoutingDecision routing,
+            string userMessage,
+            GlobalCoachSnapshot snapshot,
+            GlobalCoachStructuredState? currentState,
+            CancellationToken cancellationToken)
+        {
+            var sessionRef = await _entityResolver.ResolveCompletedSessionAsync(
+                routing.SessionReference,
+                snapshot,
+                currentState,
+                cancellationToken);
+
+            if (sessionRef is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Todavía no tenés un entrenamiento completado para analizar.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.PostSessionReview)));
+            }
+
+            var summary = await _sender.Send(
+                new GetPostSessionCoachSummaryQuery(sessionRef.SessionId),
+                cancellationToken);
+
+            // Map natural Global Coach phrasings to PostSessionCoachAnswerResolver's deterministic intents
+            var normalizedQuestion = GlobalCoachEntityResolver.NormalizeText(userMessage);
+            var asksAboutRirZero = normalizedQuestion.Contains("rir 0");
+            var effectiveQuestion = normalizedQuestion.Contains("rendi mal") || asksAboutRirZero
+                ? "¿Dónde rendí peor?"
+                : normalizedQuestion.Contains("mejorar")
+                    ? "¿Qué debería mirar la próxima vez?"
+                    : userMessage;
+
+            // 100% deterministic Post-Session resolver preserving V2.1 Performance Semantics Polish
+            var answer = PostSessionCoachAnswerResolver.Resolve(summary, effectiveQuestion);
+            if (asksAboutRirZero
+                && summary.ExcessiveEffortEvents > 0
+                && !answer.Contains("no implica necesariamente", StringComparison.OrdinalIgnoreCase))
+            {
+                answer = "Entrenar con RIR 0 indica mayor proximidad al fallo y no implica necesariamente bajo rendimiento si cumpliste las repeticiones previstas. " + answer;
+            }
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: answer,
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: new GlobalCoachStructuredContentDto(
+                    SchemaVersion: 1,
+                    Kind: "post_session_summary",
+                    Title: string.IsNullOrWhiteSpace(sessionRef.RoutineDayName)
+                        ? "Último entrenamiento completado"
+                        : sessionRef.RoutineDayName,
+                    Metrics:
+                    [
+                        new("Ejercicios", $"{summary.CompletedExercises}/{summary.TotalExercises}"),
+                        new("Series", summary.CompletedSets.ToString()),
+                        new("Duración", sessionRef.DurationMinutes.HasValue ? $"{sessionRef.DurationMinutes} min" : "—")
+                    ]),
+                Clarification: null,
+                Handoff: new GlobalCoachHandoffDto("history", "Ver detalle de la sesión", $"/history/{sessionRef.SessionId}"),
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.PostSessionReview),
+                    ReferencedSessionId: sessionRef.SessionId));
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleActiveSessionQuery(GlobalCoachSnapshot snapshot)
+        {
+            if (snapshot.ActiveSession is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "No tenés ninguna sesión de entrenamiento en curso en este momento.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.ActiveSessionQuery)));
+            }
+
+            var s = snapshot.ActiveSession;
+            var name = string.IsNullOrWhiteSpace(s.RoutineDayName) ? "tu entrenamiento actual" : $"«{s.RoutineDayName}»";
+            var answer = $"Tenés una sesión en curso ({name}) con {s.CompletedSets} " +
+                $"{(s.CompletedSets == 1 ? "serie completada" : "series completadas")} sobre {s.TotalExercises} ejercicios.";
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: answer,
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: null,
+                Clarification: null,
+                Handoff: new GlobalCoachHandoffDto("training", "Retomar entrenamiento", "/training"),
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.ActiveSessionQuery),
+                    ReferencedSessionId: s.SessionId));
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleActiveSessionHandoff(GlobalCoachSnapshot snapshot)
+        {
+            if (snapshot.ActiveSession is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "No tenés una sesión en curso en este momento. Para registrar series o usar el Coach en vivo, iniciá un entrenamiento desde Entrenar.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("routines", "Elegir sesión para entrenar", "/routines"),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.ActiveSessionHandoff)));
+            }
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: "Para registrar series, manejar descansos o hacer ajustes durante tu entrenamiento en curso, continuá en la pantalla de Entrenamiento con el Coach en vivo.",
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: null,
+                Clarification: null,
+                Handoff: new GlobalCoachHandoffDto(
+                    "training",
+                    "Ir al entrenamiento en curso",
+                    "/training",
+                    "El Coach global no modifica tu sesión activa directamente."),
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.ActiveSessionHandoff),
+                    ReferencedSessionId: snapshot.ActiveSession.SessionId));
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleRoutinePlanningHandoff()
+        {
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: "Todavía no puedo generar ni guardar rutinas directamente desde esta conversación, pero podés armar una propuesta personalizada en el Planificador de rutinas.",
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: null,
+                Clarification: null,
+                Handoff: new GlobalCoachHandoffDto(
+                    "routine_planner",
+                    "Abrir Planificador de rutinas",
+                    "/coach/routines",
+                    "Generación y confirmación guiada con tu perfil actual."),
+                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning)));
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleSessionAdaptationHandoff(GlobalCoachSnapshot snapshot)
+        {
+            var note = snapshot.Availability.HasActiveRoutine
+                ? "Elegí el día de tu rutina activa para adaptar tiempo, equipo o esfuerzo."
+                : "Primero necesitás una rutina activa para adaptar una sesión.";
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: $"Todavía no puedo aplicar adaptaciones directamente desde esta conversación, pero podés hacerlo desde Entrenar en la opción «Adaptar hoy». {note}",
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: null,
+                Clarification: null,
+                Handoff: new GlobalCoachHandoffDto("adaptive_training", "Ir a mis rutinas para adaptar", "/routines", note),
+                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation)));
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleClarificationNeeded(
+            GlobalCoachRoutingDecision routing,
+            GlobalCoachStructuredState? currentState)
+        {
+            var question = string.IsNullOrWhiteSpace(routing.ClarificationReason)
+                ? "¿Podés contarme un poco más qué querés revisar? Puedo ayudarte con tu rutina, tu progreso en un ejercicio o tu último entrenamiento."
+                : $"{routing.ClarificationReason} ¿Querés revisar tu rutina, un ejercicio en particular o tu último entrenamiento?";
+
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: question,
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: null,
+                Clarification: new GlobalCoachClarificationDto("clarify_intent", question, []),
+                Handoff: null,
+                UpdatedState: currentState is null
+                    ? new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.ClarificationNeeded))
+                    : currentState with { ActiveIntent = nameof(GlobalCoachIntent.ClarificationNeeded) });
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleOutOfScope()
+        {
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: "Eso queda fuera de lo que puedo cubrir acá. Puedo ayudarte con dudas de entrenamiento de fuerza e hipertrofia, tu rutina activa, tu progreso por ejercicio y el análisis de tus sesiones completadas. Si se trata de dolor, lesión o un tema médico, consultá con un profesional de salud.",
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: null,
+                Clarification: null,
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.OutOfScope)));
+        }
+
+        private static GlobalCoachCapabilityExecutionResult HandleGeneralGuidance(GlobalCoachModelContext modelContext)
+        {
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: "Puedo orientarte con conceptos de entrenamiento de fuerza e hipertrofia o ayudarte a revisar tu rutina, historial y progreso registrado en Entrenate.",
+                SkipLlmComposer: false,
+                GroundedFacts: new
+                {
+                    mode = "general_guidance",
+                    note = "Orientación general de entrenamiento; distinguir claramente de conclusiones basadas en registros.",
+                    userContext = modelContext
+                },
+                StructuredContent: null,
+                Clarification: null,
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.GeneralGuidance)));
+        }
+
+        private static string FormatGoal(ObjetivoEntrenamiento goal) => goal switch
+        {
+            ObjetivoEntrenamiento.GanarMasaMuscular => "ganar masa muscular",
+            ObjetivoEntrenamiento.GanarFuerza => "ganar fuerza",
+            ObjetivoEntrenamiento.GanarmasaMuscularYFuerza => "ganar masa muscular y fuerza",
+            ObjetivoEntrenamiento.AcondicionamientoGeneral => "acondicionamiento general",
+            _ => "entrenamiento general"
+        };
+
+        private static string FormatEnvironment(EntornoEntrenamiento env) => env switch
+        {
+            EntornoEntrenamiento.Casa => "en casa",
+            EntornoEntrenamiento.GimnasioPequeno => "en gimnasio pequeño",
+            EntornoEntrenamiento.Calistenia => "calistenia",
+            EntornoEntrenamiento.GimnasioComercial => "en gimnasio comercial",
+            _ => "entorno configurado"
+        };
+    }
+}

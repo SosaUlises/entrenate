@@ -7,6 +7,7 @@ namespace Entrenate.Domain.Entidades
         public const int MaxClientTurnIdChars = 128;
         public const int MaxMensajeUsuarioChars = 500;
         public const int MaxRespuestaCoachChars = 8000;
+        public const int MaxPayloadEstructuradoChars = 8000;
         public const int MaxCodigoErrorChars = 100;
         public const int MaxMensajeErrorSeguroChars = 300;
 
@@ -23,6 +24,8 @@ namespace Entrenate.Domain.Entidades
         public string MensajeUsuario { get; private set; } = string.Empty;
 
         public string? RespuestaCoach { get; private set; }
+
+        public string? PayloadEstructuradoJson { get; private set; }
 
         public EstadoTurnoConversacionalCoach Estado { get; private set; }
 

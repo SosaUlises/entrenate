@@ -38,6 +38,18 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             return _store.GetConversationAsync(conversationId, userId, cancellationToken);
         }
 
+        public Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(
+            int? maxCount = null,
+            CancellationToken cancellationToken = default)
+        {
+            var userId = RequireAuthenticatedUserId();
+            var bounded = maxCount.HasValue
+                ? Math.Clamp(maxCount.Value, 1, _options.MaxHistoryPageSize)
+                : Math.Min(20, _options.MaxHistoryPageSize);
+
+            return _store.ListConversationsAsync(userId, bounded, cancellationToken);
+        }
+
         public Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(
             Guid conversationId,
             int? pageSize = null,
@@ -114,6 +126,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             string coachResponse,
             GlobalCoachStructuredState? updatedStructuredState = null,
             bool updateStructuredState = false,
+            string? structuredPayloadJson = null,
             CancellationToken cancellationToken = default)
         {
             var userId = RequireAuthenticatedUserId();
@@ -130,6 +143,14 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
                 throw new ArgumentException("AttemptId es obligatorio.", nameof(attemptId));
 
             var normalizedResponse = ValidateCoachResponse(coachResponse);
+            if (structuredPayloadJson is not null &&
+                structuredPayloadJson.Length > TurnoConversacionalCoach.MaxPayloadEstructuradoChars)
+            {
+                throw new ArgumentException(
+                    "El payload estructurado excede el límite permitido.",
+                    nameof(structuredPayloadJson));
+            }
+
             string? serializedState = null;
             var stateVersion = 0;
             if (updateStructuredState)
@@ -152,6 +173,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
                 stateVersion,
                 updateStructuredState,
                 DateTime.UtcNow,
+                structuredPayloadJson,
                 cancellationToken);
         }
 

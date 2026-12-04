@@ -34,6 +34,9 @@ namespace Entrenate.Infrastructure.Persistence.Configurations
             builder.Property(x => x.RespuestaCoach)
                 .HasMaxLength(TurnoConversacionalCoach.MaxRespuestaCoachChars);
 
+            builder.Property(x => x.PayloadEstructuradoJson)
+                .HasMaxLength(TurnoConversacionalCoach.MaxPayloadEstructuradoChars);
+
             builder.Property(x => x.Estado)
                 .IsRequired();
 

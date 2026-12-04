@@ -181,6 +181,9 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
             public Task<GlobalCoachConversationSummaryDto?> GetConversationAsync(Guid conversationId, string userId, CancellationToken cancellationToken = default)
                 => Task.FromResult<GlobalCoachConversationSummaryDto?>(null);
 
+            public Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(string userId, int maxCount, CancellationToken cancellationToken = default)
+                => Task.FromResult<IReadOnlyList<GlobalCoachConversationSummaryDto>>([]);
+
             public Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(Guid conversationId, string userId, int pageSize, int? beforeSequence, CancellationToken cancellationToken = default)
                 => Task.FromResult<GlobalCoachTurnPageDto?>(null);
 
@@ -198,7 +201,7 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
                     attemptId));
             }
 
-            public Task<CompleteGlobalCoachTurnResult> CompleteTurnAsync(Guid conversationId, string userId, Guid turnId, Guid attemptId, string coachResponse, string? structuredStateJson, int structuredStateVersion, bool updateStructuredState, DateTime nowUtc, CancellationToken cancellationToken = default)
+            public Task<CompleteGlobalCoachTurnResult> CompleteTurnAsync(Guid conversationId, string userId, Guid turnId, Guid attemptId, string coachResponse, string? structuredStateJson, int structuredStateVersion, bool updateStructuredState, DateTime nowUtc, string? structuredPayloadJson = null, CancellationToken cancellationToken = default)
                 => Task.FromResult(new CompleteGlobalCoachTurnResult(CompleteGlobalCoachTurnOutcome.Completed, null));
 
             public Task<FailGlobalCoachTurnResult> FailTurnAsync(Guid conversationId, string userId, Guid turnId, Guid attemptId, string safeErrorCode, string safeErrorMessage, DateTime nowUtc, CancellationToken cancellationToken = default)

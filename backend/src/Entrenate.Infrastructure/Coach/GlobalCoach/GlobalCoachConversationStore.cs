@@ -42,6 +42,22 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             return conversation is null ? null : MapSummary(conversation);
         }
 
+        public async Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(
+            string userId,
+            int maxCount,
+            CancellationToken cancellationToken = default)
+        {
+            var rows = await _context.ConversacionesCoach
+                .AsNoTracking()
+                .Where(x => x.UsuarioId == userId)
+                .OrderByDescending(x => x.UltimaActividadUtc)
+                .ThenByDescending(x => x.Id)
+                .Take(Math.Max(1, maxCount))
+                .ToListAsync(cancellationToken);
+
+            return rows.Select(MapSummary).ToArray();
+        }
+
         public async Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(
             Guid conversationId,
             string userId,
@@ -307,6 +323,7 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             int structuredStateVersion,
             bool updateStructuredState,
             DateTime nowUtc,
+            string? structuredPayloadJson = null,
             CancellationToken cancellationToken = default)
         {
             await using var tx = await _context.Database
@@ -325,6 +342,7 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                 .ExecuteUpdateAsync(
                     setters => setters
                         .SetProperty(x => x.RespuestaCoach, coachResponse)
+                        .SetProperty(x => x.PayloadEstructuradoJson, structuredPayloadJson)
                         .SetProperty(x => x.Estado, EstadoTurnoConversacionalCoach.Completado)
                         .SetProperty(x => x.ProcesandoExpiraUtc, (DateTime?)null)
                         .SetProperty(x => x.CodigoError, (string?)null)
@@ -599,7 +617,8 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                 ErrorCode: t.CodigoError,
                 SafeErrorMessage: t.MensajeErrorSeguro,
                 CreatedAtUtc: t.CreadoUtc,
-                CompletedAtUtc: t.CompletadoUtc);
+                CompletedAtUtc: t.CompletadoUtc,
+                StructuredPayloadJson: t.PayloadEstructuradoJson);
 
         private enum ConditionalFailureKind
         {

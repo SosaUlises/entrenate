@@ -31,6 +31,7 @@ builder.Services.AddConfiguredCors(
 
 builder.Services.AddTrustedForwarding(builder.Configuration);
 builder.Services.AddAuthRateLimiting(builder.Configuration);
+builder.Services.AddGlobalCoachRateLimiting(builder.Configuration);
 
 builder.Services.AddHealthChecks();
 

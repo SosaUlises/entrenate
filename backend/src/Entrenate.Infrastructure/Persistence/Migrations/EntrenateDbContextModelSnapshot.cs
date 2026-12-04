@@ -808,6 +808,10 @@ namespace Entrenate.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<string>("PayloadEstructuradoJson")
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
                     b.Property<DateTime?>("ProcesandoExpiraUtc")
                         .HasColumnType("timestamp with time zone");
 

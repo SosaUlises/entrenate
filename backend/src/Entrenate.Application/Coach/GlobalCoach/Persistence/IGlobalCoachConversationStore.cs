@@ -12,6 +12,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             string userId,
             CancellationToken cancellationToken = default);
 
+        Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(
+            string userId,
+            int maxCount,
+            CancellationToken cancellationToken = default);
+
         Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(
             Guid conversationId,
             string userId,
@@ -44,6 +49,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             int structuredStateVersion,
             bool updateStructuredState,
             DateTime nowUtc,
+            string? structuredPayloadJson = null,
             CancellationToken cancellationToken = default);
 
         Task<FailGlobalCoachTurnResult> FailTurnAsync(

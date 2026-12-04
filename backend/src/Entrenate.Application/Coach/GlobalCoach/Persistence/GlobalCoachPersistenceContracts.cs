@@ -21,7 +21,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         string? ErrorCode,
         string? SafeErrorMessage,
         DateTime CreatedAtUtc,
-        DateTime? CompletedAtUtc);
+        DateTime? CompletedAtUtc,
+        string? StructuredPayloadJson = null);
 
     public sealed record GlobalCoachTurnPageDto(
         Guid ConversationId,

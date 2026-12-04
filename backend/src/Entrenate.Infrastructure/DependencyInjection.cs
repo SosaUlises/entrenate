@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.GlobalCoach.Context;
+using Entrenate.Application.Coach.GlobalCoach.Model;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
 using Entrenate.Application.Coach.LiveCoach.Actions;
 using Entrenate.Application.Coach.LiveCoach.Clarifications;
@@ -206,6 +207,15 @@ namespace Entrenate.Infrastructure
                     "La configuración de GlobalCoachPersistence contiene valores fuera de rango.")
                 .ValidateOnStart();
 
+            // Global Coach Model Options (03.B.3)
+            services
+                .AddOptions<GlobalCoachModelOptions>()
+                .Bind(configuration.GetSection(GlobalCoachModelOptions.SectionName))
+                .Validate(
+                    settings => GlobalCoachModelOptions.Validate(settings).Count == 0,
+                    "La configuración de GlobalCoachModel contiene valores fuera de rango.")
+                .ValidateOnStart();
+
             // Groq Coach Conversation
             services
                 .AddOptions<GroqSettings>()
@@ -254,6 +264,24 @@ namespace Entrenate.Infrastructure
                         settings.BaseUrl.TrimEnd('/') + "/");
                     client.Timeout = TimeSpan.FromSeconds(
                         settings.TimeoutSeconds);
+                    client.DefaultRequestHeaders.Authorization =
+                        new AuthenticationHeaderValue(
+                            "Bearer",
+                            settings.ApiKey);
+                }).ProtectAiProvider(AiProviderOperation.Conversation);
+            services.AddHttpClient<
+                IGlobalCoachModelProvider,
+                GroqGlobalCoachModelProvider>((serviceProvider, client) =>
+                {
+                    var settings = serviceProvider
+                        .GetRequiredService<
+                            Microsoft.Extensions.Options.IOptions<GroqSettings>>()
+                        .Value;
+
+                    client.BaseAddress = new Uri(
+                        settings.BaseUrl.TrimEnd('/') + "/");
+                    client.Timeout = TimeSpan.FromSeconds(
+                        Math.Max(settings.TimeoutSeconds, 35));
                     client.DefaultRequestHeaders.Authorization =
                         new AuthenticationHeaderValue(
                             "Bearer",
