@@ -644,3 +644,25 @@ features/
 The architecture should evolve from real complexity.
 
 Do not create unimplemented nutrition, social or subscription modules until their product specification and backend contracts are approved.
+
+---
+
+# 36. Global Coach Frontend Foundation (`features/coach/global/`)
+
+Global Coach frontend access is centralized under `frontend/src/features/coach/global/`:
+
+- `types/global-coach.types.ts`: strict TypeScript contracts matching `docs/architecture/global-coach-contracts.md`.
+- `utils/global-coach-validation.ts`: defensive runtime payload normalization (`schemaVersion === 1`), strict internal route allowlist for `handoff.route` and `executionResult.route`, and turn pagination merging.
+- `utils/global-coach-errors.ts`: safe HTTP/provider/conflict error mapping without inferring conflict subtypes from raw backend text.
+- `utils/global-coach-handoff-draft.ts`: transient, TTL-bounded (5 min), user-scoped handoff for Home → `/coach/c/[conversationId]` initial messages (never in URL params, never stored in `localStorage`, cleared only after backend confirmation or logout/user switch).
+- `services/global-coach.service.ts`: typed `apiRequest` wrappers exclusively targeting `/api/coach/global/...`.
+- `actions/global-coach.actions.ts`: `"use server"` actions using `getAuthToken()` / `clearAuthSession()`.
+- `hooks/use-global-coach-conversation.ts`: `useGlobalCoachConversation` and `useGlobalCoachStarter` with `clientTurnId` retry stability, double-submit guards, pagination merge, and `requestEpochRef` stale-response isolation.
+
+### Idempotency boundaries
+
+- `POST /api/coach/global/conversations` is **not** idempotent: if the network response is lost after server creation, an empty conversation may remain on the backend (covered by scheduled 90-day retention).
+- `POST /api/coach/global/conversations/{id}/turns` **is** idempotent via `clientTurnId` (same `(conversationId, clientTurnId, message)` replays; different message with same `clientTurnId` returns `409 Conflict`).
+- Discarding a stale client response on route change or unmount does **not** cancel an in-flight backend turn.
+
+*(Browser + live backend validation for Global Coach is executed starting in Fase `03.C.2`.)*

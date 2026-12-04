@@ -48,11 +48,16 @@ export function isHistoryDetailPath(pathname: string): boolean {
   return /^\/history\/[^/]+$/.test(normalizePathname(pathname));
 }
 
+export function isGlobalCoachConversationPath(pathname: string): boolean {
+  return /^\/coach\/c\/[^/]+$/.test(normalizePathname(pathname));
+}
+
 export function shouldShowBottomNav(pathname: string): boolean {
   return (
     !isTrainingPath(pathname) &&
     !isRoutineExercisePickerPath(pathname) &&
-    !isHistoryDetailPath(pathname)
+    !isHistoryDetailPath(pathname) &&
+    !isGlobalCoachConversationPath(pathname)
   );
 }
 

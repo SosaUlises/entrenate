@@ -8,9 +8,9 @@ web
 
 ## Users
 
-Entrenate está dirigido a personas que entrenan fuerza e hipertrofia por su cuenta, desde principiantes hasta avanzadas.
+Entrenate está dirigido principalmente a personas principiantes o con poca experiencia en entrenamiento de fuerza e hipertrofia, sin excluir a personas intermedias o avanzadas.
 
-Debe ser suficientemente simple para quien recién empieza y suficientemente sólido para personas con años de entrenamiento. Su uso principal ocurre desde el teléfono, incluso durante una sesión real en el gimnasio. La claridad y facilidad de uso también deben contemplar a adultos mayores.
+El Coach debe reducir la complejidad deportiva percibida con lenguaje claro, cercano y guiado, y sus sugerencias contextuales cumplen una función educativa y conversacional. Debe ser suficientemente simple para quien recién empieza y suficientemente sólido para personas con años de entrenamiento. Su uso principal ocurre desde el teléfono, incluso durante una sesión real en el gimnasio. La claridad y facilidad de uso también deben contemplar a adultos mayores.
 
 ## Product Purpose
 
