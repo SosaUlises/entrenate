@@ -1,6 +1,7 @@
 using Entrenate.Application.Coach.GlobalCoach.Context;
 using Entrenate.Application.Coach.GlobalCoach.Model;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
 using Entrenate.Application.Coach.LiveCoach.Actions;
 using Entrenate.Application.Coach.LiveCoach.Clarifications;
 using Entrenate.Application.Coach.LiveCoach.Conversation;
@@ -367,8 +368,14 @@ namespace Entrenate.Infrastructure
             services.AddScoped<IExerciseRepository, ExerciseRepository>();
             services.AddScoped<IRoutineRepository, RoutineRepository>();
             services.AddScoped<ITrainingSessionRepository, TrainingSessionRepository>();
+            services.AddOptions<GlobalCoachProposalOptions>()
+                .Bind(configuration.GetSection(GlobalCoachProposalOptions.SectionName))
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
+
             services.AddScoped<IGlobalCoachContextReadStore, GlobalCoachContextReadStore>();
             services.AddScoped<IGlobalCoachConversationStore, GlobalCoachConversationStore>();
+            services.AddScoped<IGlobalCoachProposalStore, GlobalCoachProposalStore>();
             services.AddSingleton<MemoryLiveCoachResponseCache>();
             services.AddSingleton<ILiveCoachResponseCache>(services => services.GetRequiredService<MemoryLiveCoachResponseCache>());
             services.AddSingleton<MemoryLiveCoachPendingActionStore>();

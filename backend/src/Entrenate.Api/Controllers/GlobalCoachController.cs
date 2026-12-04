@@ -2,6 +2,7 @@ using Entrenate.Api.Configuration;
 using Entrenate.Api.Requests.Coach;
 using Entrenate.Application.Coach.GlobalCoach.Orchestration;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -15,13 +16,16 @@ namespace Entrenate.Api.Controllers
     {
         private readonly IGlobalCoachConversationService _conversationService;
         private readonly IGlobalCoachOrchestrator _orchestrator;
+        private readonly IGlobalCoachProposalService _proposalService;
 
         public GlobalCoachController(
             IGlobalCoachConversationService conversationService,
-            IGlobalCoachOrchestrator orchestrator)
+            IGlobalCoachOrchestrator orchestrator,
+            IGlobalCoachProposalService proposalService)
         {
             _conversationService = conversationService;
             _orchestrator = orchestrator;
+            _proposalService = proposalService;
         }
 
         [HttpPost]
@@ -88,6 +92,50 @@ namespace Entrenate.Api.Controllers
                 cancellationToken);
 
             return deleted ? NoContent() : NotFound();
+        }
+
+        [HttpGet("{conversationId:guid}/proposals/{proposalId:guid}")]
+        public async Task<ActionResult<GlobalCoachProposalDetailDto>> GetProposal(
+            Guid conversationId,
+            Guid proposalId,
+            CancellationToken cancellationToken)
+        {
+            var proposal = await _proposalService.GetProposalAsync(
+                conversationId,
+                proposalId,
+                cancellationToken);
+
+            return proposal is null ? NotFound() : Ok(proposal);
+        }
+
+        [HttpPost("{conversationId:guid}/proposals/{proposalId:guid}/confirm")]
+        [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachTurns)]
+        public async Task<ActionResult<GlobalCoachProposalConfirmationResponseDto>> ConfirmProposal(
+            Guid conversationId,
+            Guid proposalId,
+            CancellationToken cancellationToken)
+        {
+            var result = await _proposalService.ConfirmProposalAsync(
+                conversationId,
+                proposalId,
+                cancellationToken);
+
+            return Ok(result);
+        }
+
+        [HttpPost("{conversationId:guid}/proposals/{proposalId:guid}/cancel")]
+        [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachTurns)]
+        public async Task<ActionResult<GlobalCoachProposalCancelResponseDto>> CancelProposal(
+            Guid conversationId,
+            Guid proposalId,
+            CancellationToken cancellationToken)
+        {
+            var result = await _proposalService.CancelProposalAsync(
+                conversationId,
+                proposalId,
+                cancellationToken);
+
+            return Ok(result);
         }
     }
 }

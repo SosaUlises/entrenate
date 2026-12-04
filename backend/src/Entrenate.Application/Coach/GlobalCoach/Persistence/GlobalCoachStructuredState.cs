@@ -15,7 +15,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         Guid? SelectedRoutineDayId = null,
         Guid? ReferencedSessionId = null,
         string? PendingClarificationCode = null,
-        GlobalCoachStructuredConstraints? UserConstraints = null)
+        GlobalCoachStructuredConstraints? UserConstraints = null,
+        Guid? ActiveProposalId = null,
+        string? ActiveProposalType = null)
     {
         public const int CurrentSchemaVersion = 1;
         public const int MaxCodeFieldChars = 64;
@@ -40,6 +42,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
 
             ValidateCodeField(state.ActiveIntent, nameof(state.ActiveIntent));
             ValidateCodeField(state.PendingClarificationCode, nameof(state.PendingClarificationCode));
+            ValidateCodeField(state.ActiveProposalType, nameof(state.ActiveProposalType));
 
             if (state.UserConstraints is not null)
             {
@@ -95,5 +98,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
     public sealed record GlobalCoachStructuredConstraints(
         int? AvailableMinutes = null,
         string? EffortPreference = null,
-        bool? LimitedEquipmentMentioned = null);
+        bool? LimitedEquipmentMentioned = null,
+        string? EquipmentMode = null,
+        IReadOnlyList<string>? EquipmentNames = null,
+        IReadOnlyList<string>? ExcludedExerciseNames = null);
 }

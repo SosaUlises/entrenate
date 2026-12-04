@@ -41,6 +41,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             GlobalCoachStructuredState? updatedStructuredState = null,
             bool updateStructuredState = false,
             string? structuredPayloadJson = null,
+            GlobalCoachPendingProposalCommit? pendingProposal = null,
             CancellationToken cancellationToken = default);
 
         Task<FailGlobalCoachTurnResult> FailTurnAsync(

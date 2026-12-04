@@ -201,7 +201,7 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
                     attemptId));
             }
 
-            public Task<CompleteGlobalCoachTurnResult> CompleteTurnAsync(Guid conversationId, string userId, Guid turnId, Guid attemptId, string coachResponse, string? structuredStateJson, int structuredStateVersion, bool updateStructuredState, DateTime nowUtc, string? structuredPayloadJson = null, CancellationToken cancellationToken = default)
+            public Task<CompleteGlobalCoachTurnResult> CompleteTurnAsync(Guid conversationId, string userId, Guid turnId, Guid attemptId, string coachResponse, string? structuredStateJson, int structuredStateVersion, bool updateStructuredState, DateTime nowUtc, string? structuredPayloadJson = null, GlobalCoachPendingProposalCommit? pendingProposal = null, CancellationToken cancellationToken = default)
                 => Task.FromResult(new CompleteGlobalCoachTurnResult(CompleteGlobalCoachTurnOutcome.Completed, null));
 
             public Task<FailGlobalCoachTurnResult> FailTurnAsync(Guid conversationId, string userId, Guid turnId, Guid attemptId, string safeErrorCode, string safeErrorMessage, DateTime nowUtc, CancellationToken cancellationToken = default)

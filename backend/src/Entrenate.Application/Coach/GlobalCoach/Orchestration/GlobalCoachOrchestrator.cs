@@ -103,6 +103,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     turnBudgetCts.Token);
 
                 var capabilityResult = await _capabilityDispatcher.ExecuteAsync(
+                    conversationId,
+                    turn.TurnId,
                     routing,
                     turn.UserMessage,
                     snapshot,
@@ -120,10 +122,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     SchemaVersion: GlobalCoachPersistedTurnPayload.CurrentSchemaVersion,
                     StructuredContent: capabilityResult.StructuredContent,
                     Clarification: capabilityResult.Clarification,
-                    Handoff: capabilityResult.Handoff);
+                    Handoff: capabilityResult.Handoff,
+                    Proposal: capabilityResult.Proposal);
                 var payloadJson = GlobalCoachPersistedTurnPayload.Serialize(payload);
 
-                // Step 3: Conditional persistence guarded by AttemptId + ownership
+                // Step 3: Conditional atomic persistence of turn + optional proposal guarded by AttemptId + ownership
                 var completed = await _conversationService.CompleteTurnAsync(
                     conversationId,
                     turn.TurnId,
@@ -132,6 +135,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     updatedStructuredState: capabilityResult.UpdatedState,
                     updateStructuredState: true,
                     structuredPayloadJson: payloadJson,
+                    pendingProposal: capabilityResult.PendingProposalCommit,
                     cancellationToken: CancellationToken.None);
 
                 if (completed.Outcome == CompleteGlobalCoachTurnOutcome.ConversationNotFound)
@@ -150,7 +154,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     WasReplayed: false,
                     StructuredContent: capabilityResult.StructuredContent,
                     Clarification: capabilityResult.Clarification,
-                    Handoff: capabilityResult.Handoff);
+                    Handoff: capabilityResult.Handoff,
+                    Proposal: capabilityResult.Proposal);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -235,7 +240,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 WasReplayed: true,
                 StructuredContent: payload?.StructuredContent,
                 Clarification: payload?.Clarification,
-                Handoff: payload?.Handoff);
+                Handoff: payload?.Handoff,
+                Proposal: payload?.Proposal);
         }
     }
 }

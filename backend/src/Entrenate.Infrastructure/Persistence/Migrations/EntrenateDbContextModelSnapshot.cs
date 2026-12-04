@@ -465,6 +465,109 @@ namespace Entrenate.Infrastructure.Persistence.Migrations
                     b.ToTable("PerfilEquipamientos", (string)null);
                 });
 
+            modelBuilder.Entity("Entrenate.Domain.Entidades.PropuestaConversacionCoach", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("ActualizadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ConfirmacionAttemptId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ConfirmandoExpiraUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ConversacionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreadoEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("EsFactible")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("Estado")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime>("ExpiraEnUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ExternalProposalId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("ProposalHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("RecursoCreadoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("RequestSnapshotJson")
+                        .IsRequired()
+                        .HasMaxLength(8000)
+                        .HasColumnType("character varying(8000)");
+
+                    b.Property<string>("ResultadoEjecucionJson")
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)");
+
+                    b.Property<string>("ResumenEstructuradoJson")
+                        .IsRequired()
+                        .HasMaxLength(64000)
+                        .HasColumnType("character varying(64000)");
+
+                    b.Property<uint>("RowVersion")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<int>("Tipo")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("TurnoOrigenId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("UltimoCodigoError")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("UltimoMensajeErrorSeguro")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("UsuarioId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("character varying(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversacionId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_PropuestasConversacionCoach_Conversacion_Confirmando")
+                        .HasFilter("\"Estado\" = 2");
+
+                    b.HasIndex("TurnoOrigenId");
+
+                    b.HasIndex("ConversacionId", "Estado")
+                        .HasDatabaseName("IX_PropuestasConversacionCoach_Conversacion_Estado");
+
+                    b.HasIndex("UsuarioId", "ConversacionId", "CreadoEnUtc")
+                        .HasDatabaseName("IX_PropuestasConversacionCoach_Usuario_Conversacion_Creado");
+
+                    b.ToTable("PropuestasConversacionCoach", (string)null);
+                });
+
             modelBuilder.Entity("Entrenate.Domain.Entidades.Rutina", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1164,6 +1267,25 @@ namespace Entrenate.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PerfilEntrenamientoId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Entrenate.Domain.Entidades.PropuestaConversacionCoach", b =>
+                {
+                    b.HasOne("Entrenate.Domain.Entidades.ConversacionCoach", "Conversacion")
+                        .WithMany()
+                        .HasForeignKey("ConversacionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("Entrenate.Domain.Entidades.TurnoConversacionalCoach", "TurnoOrigen")
+                        .WithMany()
+                        .HasForeignKey("TurnoOrigenId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Conversacion");
+
+                    b.Navigation("TurnoOrigen");
                 });
 
             modelBuilder.Entity("Entrenate.Domain.Entidades.SerieEntrenamiento", b =>

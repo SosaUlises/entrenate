@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
 using Entrenate.Domain.Enums;
 
 namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
@@ -15,6 +16,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         GlobalCoachStructuredContentDto? StructuredContent = null,
         GlobalCoachClarificationDto? Clarification = null,
         GlobalCoachHandoffDto? Handoff = null,
+        GlobalCoachProposalSummaryDto? Proposal = null,
         GlobalCoachRecoverableErrorDto? Error = null);
 
     public sealed record GlobalCoachStructuredContentDto(
@@ -53,7 +55,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         int SchemaVersion,
         GlobalCoachStructuredContentDto? StructuredContent,
         GlobalCoachClarificationDto? Clarification,
-        GlobalCoachHandoffDto? Handoff)
+        GlobalCoachHandoffDto? Handoff,
+        GlobalCoachProposalSummaryDto? Proposal = null)
     {
         public const int CurrentSchemaVersion = 1;
         public const int MaxSerializedChars = 8000;

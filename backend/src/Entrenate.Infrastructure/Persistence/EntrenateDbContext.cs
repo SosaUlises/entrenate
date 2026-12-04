@@ -75,6 +75,9 @@ namespace Entrenate.Infrastructure.Persistence
         public DbSet<TurnoConversacionalCoach> TurnosConversacionalesCoach =>
             Set<TurnoConversacionalCoach>();
 
+        public DbSet<PropuestaConversacionCoach> PropuestasConversacionCoach =>
+            Set<PropuestaConversacionCoach>();
+
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);

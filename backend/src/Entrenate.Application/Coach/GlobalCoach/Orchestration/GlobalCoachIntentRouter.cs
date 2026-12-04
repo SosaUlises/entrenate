@@ -109,6 +109,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     UsedDeterministicRoute: true);
             }
 
+            // 0b. Verbal confirmation attempt while a proposal is active -> NEVER execute mutation!
+            if (state?.ActiveProposalId is not null &&
+                GlobalCoachProposalParameterExtractor.IsVerbalConfirmationPhrase(userMessage))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.ClarificationNeeded,
+                    null, null, null, false,
+                    ClarificationReason: "verbal_confirmation_blocked",
+                    UsedDeterministicRoute: true);
+            }
+
             // 1. Direct answer to a pending exercise clarification ONLY when the user did NOT switch topic
             if (string.Equals(state?.PendingClarificationCode, "select_exercise", StringComparison.Ordinal) &&
                 !looksLikeQuestion &&
@@ -125,6 +136,53 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     SessionReference: null,
                     HasMultipleIntents: false,
                     ClarificationReason: null,
+                    UsedDeterministicRoute: true);
+            }
+
+            // 1b. Direct answer to a pending routine-day clarification for Adaptive Training
+            if (string.Equals(state?.PendingClarificationCode, "select_routine_day", StringComparison.Ordinal) &&
+                !looksLikeQuestion &&
+                text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 6 &&
+                !text.Contains("perfil") &&
+                !text.Contains("registra"))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.SessionAdaptation,
+                    ExerciseMention: null,
+                    RoutineDayMention: userMessage.Trim(),
+                    SessionReference: null,
+                    HasMultipleIntents: false,
+                    ClarificationReason: null,
+                    UsedDeterministicRoute: true);
+            }
+
+            // 1c. Adaptive training multi-turn refinement (e.g. "Hacela más liviana también", "Sin equipamiento")
+            if (string.Equals(state?.ActiveIntent, nameof(GlobalCoachIntent.SessionAdaptation), StringComparison.Ordinal) &&
+                (text.Contains("mas livian") ||
+                 text.Contains("menor esfuerzo") ||
+                 text.Contains("esfuerzo normal") ||
+                 text.Contains("sin equip") ||
+                 text.Contains("peso corporal") ||
+                 text.Contains("equipo habitual") ||
+                 text.Contains("solo tengo") ||
+                 text.Contains("exclui") ||
+                 text.Contains("saca ") ||
+                 text.Contains("evita ") ||
+                 (text.Contains("minutos") && !text.Contains("duran mis sesiones"))))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.SessionAdaptation,
+                    null, null, null, false, null,
+                    UsedDeterministicRoute: true);
+            }
+
+            // 1d. Confirmation to use current profile after RoutinePlanning mismatch clarification
+            if (string.Equals(state?.PendingClarificationCode, "confirm_routine_with_current_profile", StringComparison.Ordinal) &&
+                GlobalCoachProposalParameterExtractor.ExplicitlyAcceptsCurrentProfile(userMessage))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.RoutinePlanning,
+                    null, null, null, false, null,
                     UsedDeterministicRoute: true);
             }
 
@@ -247,6 +305,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
             if (text.Contains("armame una rutina") ||
                 text.Contains("creame una rutina") ||
+                text.Contains("preparame una rutina") ||
+                text.Contains("generame una rutina") ||
                 text.Contains("quiero una rutina nueva") ||
                 text.Contains("cambiame mi rutina"))
             {
@@ -259,8 +319,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             if (text.Contains("adapta mi sesion") ||
                 text.Contains("adaptar mi entrenamiento") ||
                 text.Contains("adapta el entrenamiento") ||
+                text.Contains("adapta la sesion") ||
+                text.Contains("adaptar la sesion") ||
                 text.Contains("entrenar mas liviano") ||
-                (text.Contains("minutos") && text.Contains("entrenar")))
+                text.Contains("entrenar sin equipamiento") ||
+                text.Contains("entrenar sin equipo") ||
+                (text.Contains("minutos") && (text.Contains("entrenar") || text.Contains("sesion") || text.Contains("hoy"))))
             {
                 return new GlobalCoachRoutingDecision(
                     GlobalCoachIntent.SessionAdaptation,

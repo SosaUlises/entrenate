@@ -1,8 +1,13 @@
 using System.Text.Json;
+using Entrenate.Application.Coach.AdaptiveTraining.Proposal;
+using Entrenate.Application.Coach.AdaptiveTraining.Queries.GenerateSessionAdaptationProposal;
 using Entrenate.Application.Coach.GlobalCoach.Context;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
 using Entrenate.Application.Coach.LiveCoach.PostSession;
 using Entrenate.Application.Coach.Progress.Queries.GetCoachProgress;
+using Entrenate.Application.Coach.RoutinePlanner.Queries.GenerateRoutineProposal;
+using Entrenate.Application.Common.Interfaces;
 using Entrenate.Domain.Enums;
 using MediatR;
 
@@ -16,11 +21,15 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         GlobalCoachClarificationDto? Clarification,
         GlobalCoachHandoffDto? Handoff,
         GlobalCoachStructuredState UpdatedState,
-        GlobalCoachGroundingExpectations? GroundingExpectations = null);
+        GlobalCoachGroundingExpectations? GroundingExpectations = null,
+        GlobalCoachProposalSummaryDto? Proposal = null,
+        GlobalCoachPendingProposalCommit? PendingProposalCommit = null);
 
     public interface IGlobalCoachCapabilityDispatcher
     {
         Task<GlobalCoachCapabilityExecutionResult> ExecuteAsync(
+            Guid conversationId,
+            Guid turnId,
             GlobalCoachRoutingDecision routing,
             string userMessage,
             GlobalCoachSnapshot snapshot,
@@ -34,18 +43,29 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         private readonly IGlobalCoachContextBuilder _contextBuilder;
         private readonly IGlobalCoachEntityResolver _entityResolver;
         private readonly ISender _sender;
+        private readonly IGlobalCoachProposalService? _proposalService;
+        private readonly IEquipmentRepository? _equipmentRepository;
+        private readonly IExerciseRepository? _exerciseRepository;
 
         public GlobalCoachCapabilityDispatcher(
             IGlobalCoachContextBuilder contextBuilder,
             IGlobalCoachEntityResolver entityResolver,
-            ISender sender)
+            ISender sender,
+            IGlobalCoachProposalService? proposalService = null,
+            IEquipmentRepository? equipmentRepository = null,
+            IExerciseRepository? exerciseRepository = null)
         {
             _contextBuilder = contextBuilder;
             _entityResolver = entityResolver;
             _sender = sender;
+            _proposalService = proposalService;
+            _equipmentRepository = equipmentRepository;
+            _exerciseRepository = exerciseRepository;
         }
 
         public async Task<GlobalCoachCapabilityExecutionResult> ExecuteAsync(
+            Guid conversationId,
+            Guid turnId,
             GlobalCoachRoutingDecision routing,
             string userMessage,
             GlobalCoachSnapshot snapshot,
@@ -63,8 +83,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 GlobalCoachIntent.PostSessionReview => await HandlePostSessionReviewAsync(routing, userMessage, snapshot, currentState, cancellationToken),
                 GlobalCoachIntent.ActiveSessionQuery => HandleActiveSessionQuery(snapshot),
                 GlobalCoachIntent.ActiveSessionHandoff => HandleActiveSessionHandoff(snapshot),
-                GlobalCoachIntent.RoutinePlanning => HandleRoutinePlanningHandoff(),
-                GlobalCoachIntent.SessionAdaptation => HandleSessionAdaptationHandoff(snapshot),
+                GlobalCoachIntent.RoutinePlanning => await HandleRoutinePlanningAsync(conversationId, turnId, userMessage, snapshot, currentState, cancellationToken),
+                GlobalCoachIntent.SessionAdaptation => await HandleSessionAdaptationAsync(conversationId, turnId, routing, userMessage, snapshot, currentState, cancellationToken),
                 GlobalCoachIntent.ClarificationNeeded => HandleClarificationNeeded(routing, currentState),
                 GlobalCoachIntent.OutOfScope => HandleOutOfScope(),
                 _ => HandleGeneralGuidance(modelContext)
@@ -571,42 +591,380 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ReferencedSessionId: snapshot.ActiveSession.SessionId));
         }
 
-        private static GlobalCoachCapabilityExecutionResult HandleRoutinePlanningHandoff()
+        private async Task<GlobalCoachCapabilityExecutionResult> HandleRoutinePlanningAsync(
+            Guid conversationId,
+            Guid turnId,
+            string userMessage,
+            GlobalCoachSnapshot snapshot,
+            GlobalCoachStructuredState? currentState,
+            CancellationToken cancellationToken)
         {
+            if (_proposalService is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Todavía no puedo generar ni guardar rutinas directamente desde esta conversación, pero podés armar una propuesta personalizada en el Planificador de rutinas.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto(
+                        "routine_planner",
+                        "Abrir Planificador de rutinas",
+                        "/coach/routines",
+                        "Generación y confirmación guiada con tu perfil actual."),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning)));
+            }
+
+            if (snapshot.Profile is null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Para preparar una propuesta de rutina primero necesito que completes tu perfil de entrenamiento (objetivo, días, duración y equipamiento). Podés configurarlo en tu perfil.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("profile", "Completar mi perfil", "/profile"),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning)));
+            }
+
+            var mismatch = GlobalCoachProposalParameterExtractor.DetectRoutineProfileMismatch(
+                userMessage,
+                snapshot.Profile);
+
+            if (mismatch.HasMismatch)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: mismatch.Explanation!,
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: new GlobalCoachClarificationDto(
+                        "confirm_routine_with_current_profile",
+                        mismatch.Explanation!,
+                        ["Usar mi perfil actual"]),
+                    Handoff: new GlobalCoachHandoffDto(
+                        "profile",
+                        "Actualizar mi perfil",
+                        "/profile",
+                        "El planificador usa siempre tu perfil guardado."),
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                        PendingClarificationCode: "confirm_routine_with_current_profile"));
+            }
+
+            var proposal = await _sender.Send(new GenerateRoutineProposalQuery(), cancellationToken);
+            var prepared = _proposalService.PrepareRoutineProposal(conversationId, proposal);
+            var summary = prepared.Summary;
+
+            var answer = summary.IsFeasible
+                ? $"Preparé una propuesta de rutina basada en tu perfil ({proposal.Days.Count} días por semana) para que la revises. Todavía no se creó ni modificó ninguna rutina; podés ver el detalle completo y confirmarla o cancelarla explícitamente."
+                : $"Generé una propuesta basada en tu perfil, pero con la configuración actual no es viable y no puede confirmarse. Revisá tu perfil o equipamiento disponible antes de intentarlo de nuevo.";
+
+            var structured = new GlobalCoachStructuredContentDto(
+                SchemaVersion: 1,
+                Kind: "routine_proposal",
+                Title: summary.Title,
+                Subtitle: summary.Subtitle,
+                Metrics: summary.Metrics,
+                Highlights: summary.Highlights);
+
             return new GlobalCoachCapabilityExecutionResult(
-                DeterministicFallbackAnswer: "Todavía no puedo generar ni guardar rutinas directamente desde esta conversación, pero podés armar una propuesta personalizada en el Planificador de rutinas.",
+                DeterministicFallbackAnswer: answer,
                 SkipLlmComposer: true,
                 GroundedFacts: null,
-                StructuredContent: null,
+                StructuredContent: structured,
                 Clarification: null,
-                Handoff: new GlobalCoachHandoffDto(
-                    "routine_planner",
-                    "Abrir Planificador de rutinas",
-                    "/coach/routines",
-                    "Generación y confirmación guiada con tu perfil actual."),
-                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning)));
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                    PendingClarificationCode: null,
+                    ActiveProposalId: summary.ProposalId,
+                    ActiveProposalType: summary.Type),
+                Proposal: summary,
+                PendingProposalCommit: prepared.CommitPayload);
         }
 
-        private static GlobalCoachCapabilityExecutionResult HandleSessionAdaptationHandoff(GlobalCoachSnapshot snapshot)
+        private async Task<GlobalCoachCapabilityExecutionResult> HandleSessionAdaptationAsync(
+            Guid conversationId,
+            Guid turnId,
+            GlobalCoachRoutingDecision routing,
+            string userMessage,
+            GlobalCoachSnapshot snapshot,
+            GlobalCoachStructuredState? currentState,
+            CancellationToken cancellationToken)
         {
-            var note = snapshot.Availability.HasActiveRoutine
-                ? "Elegí el día de tu rutina activa para adaptar tiempo, equipo o esfuerzo."
-                : "Primero necesitás una rutina activa para adaptar una sesión.";
+            if (_proposalService is null)
+            {
+                var note = snapshot.Availability.HasActiveRoutine
+                    ? "Elegí el día de tu rutina activa para adaptar tiempo, equipo o esfuerzo."
+                    : "Primero necesitás una rutina activa para adaptar una sesión.";
+
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: $"Todavía no puedo aplicar adaptaciones directamente desde esta conversación, pero podés hacerlo desde Entrenar en la opción «Adaptar hoy». {note}",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("adaptive_training", "Ir a mis rutinas para adaptar", "/routines", note),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation)));
+            }
+
+            if (snapshot.ActiveRoutine is null || snapshot.ActiveRoutine.Days.Count == 0)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "No tenés una rutina activa con días configurados para adaptar una sesión. Podés activar o crear una rutina primero.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("routines", "Ver mis rutinas", "/routines"),
+                    UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation)));
+            }
+
+            if (snapshot.Availability.HasActiveSession)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Ya tenés una sesión de entrenamiento en curso, así que no puedo iniciar una nueva sesión adaptada hasta que la termines o la canceles desde Entrenamiento.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("training", "Ir al entrenamiento en curso", "/training"),
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        ReferencedSessionId: snapshot.ActiveSession?.SessionId));
+            }
+
+            // Merge newly extracted parameters with prior pending adaptive constraints (for multi-turn refinement)
+            var extracted = GlobalCoachProposalParameterExtractor.ExtractAdaptiveParameters(userMessage);
+            var isRefining = string.Equals(currentState?.ActiveIntent, nameof(GlobalCoachIntent.SessionAdaptation), StringComparison.Ordinal);
+            var prior = isRefining ? currentState?.UserConstraints : null;
+
+            var mergedMinutes = extracted.AvailableMinutes ?? prior?.AvailableMinutes;
+            if (mergedMinutes is < 15 or > 240)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "El tiempo disponible para adaptar una sesión debe estar entre 15 y 240 minutos. Indícame cuántos minutos tenés disponibles hoy.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: new GlobalCoachClarificationDto("invalid_minutes", "¿Cuántos minutos tenés disponibles (entre 15 y 240)?", ["30 minutos", "40 minutos", "45 minutos", "60 minutos"]),
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                        SelectedRoutineDayId: isRefining ? currentState?.SelectedRoutineDayId : null,
+                        PendingClarificationCode: "invalid_minutes"));
+            }
+
+            var mergedEffort = extracted.EffortPreference
+                ?? (string.Equals(prior?.EffortPreference, nameof(SessionEffortPreference.Lighter), StringComparison.OrdinalIgnoreCase)
+                    ? SessionEffortPreference.Lighter
+                    : SessionEffortPreference.Normal);
+
+            var mergedEquipmentMode = extracted.EquipmentMode ?? prior?.EquipmentMode ?? "Habitual";
+            var mergedEquipmentNames = extracted.EquipmentMode == "Custom"
+                ? extracted.EquipmentKeywords
+                : mergedEquipmentMode == "Custom"
+                    ? prior?.EquipmentNames
+                    : null;
+
+            var mergedExcludedNames = extracted.ExcludedExerciseKeywords is { Count: > 0 }
+                ? extracted.ExcludedExerciseKeywords
+                : prior?.ExcludedExerciseNames;
+
+            var mergedConstraints = new GlobalCoachStructuredConstraints(
+                AvailableMinutes: mergedMinutes,
+                EffortPreference: mergedEffort.ToString(),
+                LimitedEquipmentMentioned: mergedEquipmentMode != "Habitual",
+                EquipmentMode: mergedEquipmentMode,
+                EquipmentNames: mergedEquipmentNames,
+                ExcludedExerciseNames: mergedExcludedNames);
+
+            // Resolve target routine day (never guess from UTC!)
+            GlobalCoachRoutineDayRef? resolvedDay = null;
+            if (snapshot.ActiveRoutine.Days.Count == 1)
+            {
+                resolvedDay = snapshot.ActiveRoutine.Days[0];
+            }
+            else
+            {
+                var dayMention = routing.RoutineDayMention;
+                if (string.IsNullOrWhiteSpace(dayMention))
+                {
+                    // Check if the user mentioned a day name or weekday directly in the message
+                    var normalizedMsg = GlobalCoachEntityResolver.NormalizeText(userMessage);
+                    var directMatch = snapshot.ActiveRoutine.Days
+                        .Where(d =>
+                            normalizedMsg.Contains(GlobalCoachEntityResolver.NormalizeText(d.Name), StringComparison.Ordinal) ||
+                            (d.DayOfWeek.HasValue && normalizedMsg.Contains(GlobalCoachEntityResolver.NormalizeText(d.DayOfWeek.Value.ToString()), StringComparison.Ordinal)))
+                        .ToArray();
+                    if (directMatch.Length == 1)
+                        resolvedDay = directMatch[0];
+                }
+
+                if (resolvedDay is null)
+                {
+                    var dayResolution = _entityResolver.ResolveRoutineDay(
+                        dayMention,
+                        snapshot,
+                        isRefining ? currentState : null);
+
+                    if (dayResolution.Status == EntityResolutionStatus.Resolved)
+                    {
+                        resolvedDay = dayResolution.Day;
+                    }
+                    else
+                    {
+                        var options = dayResolution.AmbiguousOptions.Count > 0
+                            ? dayResolution.AmbiguousOptions
+                            : snapshot.ActiveRoutine.Days.Take(4).Select(d => d.Name).ToArray();
+                        var question = $"¿Qué día de tu rutina «{snapshot.ActiveRoutine.Name}» querés adaptar: {string.Join(", ", options)}?";
+
+                        return new GlobalCoachCapabilityExecutionResult(
+                            DeterministicFallbackAnswer: question,
+                            SkipLlmComposer: true,
+                            GroundedFacts: null,
+                            StructuredContent: null,
+                            Clarification: new GlobalCoachClarificationDto("select_routine_day", question, options),
+                            Handoff: null,
+                            UpdatedState: new GlobalCoachStructuredState(
+                                ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                                SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                                PendingClarificationCode: "select_routine_day",
+                                UserConstraints: mergedConstraints));
+                    }
+                }
+            }
+
+            var equipmentIds = await ResolveEquipmentIdsAsync(mergedEquipmentMode, mergedEquipmentNames, cancellationToken);
+            var excludedIds = await ResolveExcludedExerciseIdsAsync(mergedExcludedNames, cancellationToken);
+
+            var proposal = await _sender.Send(
+                new GenerateSessionAdaptationProposalQuery(
+                    RoutineDayId: resolvedDay!.RoutineDayId,
+                    AvailableMinutes: mergedMinutes,
+                    AvailableEquipmentIds: equipmentIds,
+                    ExcludedExerciseIds: excludedIds,
+                    EffortPreference: mergedEffort),
+                cancellationToken);
+
+            var requestSnapshot = new AdaptiveProposalRequestSnapshotV1(
+                RoutineDayId: resolvedDay.RoutineDayId,
+                RoutineDayName: resolvedDay.Name,
+                AvailableMinutes: mergedMinutes,
+                AvailableEquipmentIds: equipmentIds?.ToArray(),
+                ExcludedExerciseIds: excludedIds?.ToArray(),
+                EffortPreference: mergedEffort);
+
+            var prepared = _proposalService.PrepareAdaptationProposal(
+                conversationId,
+                proposal,
+                requestSnapshot);
+            var summary = prepared.Summary;
+
+            var origMin = (int)Math.Round(proposal.OriginalDurationSeconds / 60.0);
+            var adaptMin = (int)Math.Round(proposal.AdaptedDurationSeconds / 60.0);
+            var effortNote = mergedEffort == SessionEffortPreference.Lighter ? " con esfuerzo más liviano" : string.Empty;
+            var answer = summary.IsFeasible
+                ? $"Preparé una propuesta de adaptación para «{resolvedDay.Name}»{effortNote} (~{origMin} min estimados originales → ~{adaptMin} min estimados adaptados, con {proposal.Changes.Count} ajustes). La duración es estimada y tu rutina original no se modifica. Todavía no inicié la sesión; podés revisarla y confirmarla o cancelarla explícitamente."
+                : $"Evalué la adaptación para «{resolvedDay.Name}», pero con estas restricciones no resultó viable y no puede confirmarse. Podés ajustar el tiempo o el equipamiento para generar otra propuesta.";
+
+            var structured = new GlobalCoachStructuredContentDto(
+                SchemaVersion: 1,
+                Kind: "session_adaptation_proposal",
+                Title: summary.Title,
+                Subtitle: summary.Subtitle,
+                Metrics: summary.Metrics,
+                Highlights: summary.Highlights);
 
             return new GlobalCoachCapabilityExecutionResult(
-                DeterministicFallbackAnswer: $"Todavía no puedo aplicar adaptaciones directamente desde esta conversación, pero podés hacerlo desde Entrenar en la opción «Adaptar hoy». {note}",
+                DeterministicFallbackAnswer: answer,
                 SkipLlmComposer: true,
                 GroundedFacts: null,
-                StructuredContent: null,
+                StructuredContent: structured,
                 Clarification: null,
-                Handoff: new GlobalCoachHandoffDto("adaptive_training", "Ir a mis rutinas para adaptar", "/routines", note),
-                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation)));
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                    SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                    SelectedRoutineDayId: resolvedDay.RoutineDayId,
+                    PendingClarificationCode: null,
+                    UserConstraints: mergedConstraints,
+                    ActiveProposalId: summary.ProposalId,
+                    ActiveProposalType: summary.Type),
+                Proposal: summary,
+                PendingProposalCommit: prepared.CommitPayload);
+        }
+
+        private async Task<IReadOnlyCollection<Guid>?> ResolveEquipmentIdsAsync(
+            string equipmentMode,
+            IReadOnlyList<string>? equipmentNames,
+            CancellationToken cancellationToken)
+        {
+            if (string.Equals(equipmentMode, "None", StringComparison.OrdinalIgnoreCase))
+                return Array.Empty<Guid>();
+
+            if (!string.Equals(equipmentMode, "Custom", StringComparison.OrdinalIgnoreCase) ||
+                equipmentNames is null || equipmentNames.Count == 0 || _equipmentRepository is null)
+                return null;
+
+            var catalog = await _equipmentRepository.GetActiveAsync(cancellationToken);
+            var matched = new HashSet<Guid>();
+            foreach (var keyword in equipmentNames)
+            {
+                var norm = GlobalCoachEntityResolver.NormalizeText(keyword);
+                foreach (var eq in catalog)
+                {
+                    var eqName = GlobalCoachEntityResolver.NormalizeText(eq.Nombre);
+                    if (eqName.Contains(norm, StringComparison.Ordinal) || norm.Contains(eqName, StringComparison.Ordinal))
+                        matched.Add(eq.Id);
+                }
+            }
+
+            return matched.ToArray();
+        }
+
+        private async Task<IReadOnlyCollection<Guid>?> ResolveExcludedExerciseIdsAsync(
+            IReadOnlyList<string>? excludedNames,
+            CancellationToken cancellationToken)
+        {
+            if (excludedNames is null || excludedNames.Count == 0 || _exerciseRepository is null)
+                return null;
+
+            var catalog = await _exerciseRepository.GetActiveAsync(cancellationToken);
+            var matched = new HashSet<Guid>();
+            foreach (var keyword in excludedNames)
+            {
+                var norm = GlobalCoachEntityResolver.NormalizeText(keyword);
+                foreach (var ex in catalog)
+                {
+                    var exName = GlobalCoachEntityResolver.NormalizeText(ex.Nombre);
+                    if (exName.Contains(norm, StringComparison.Ordinal) || norm.Contains(exName, StringComparison.Ordinal))
+                        matched.Add(ex.Id);
+                }
+            }
+
+            return matched.Count == 0 ? null : matched.ToArray();
         }
 
         private static GlobalCoachCapabilityExecutionResult HandleClarificationNeeded(
             GlobalCoachRoutingDecision routing,
             GlobalCoachStructuredState? currentState)
         {
+            if (string.Equals(routing.ClarificationReason, "verbal_confirmation_blocked", StringComparison.Ordinal))
+            {
+                const string msg = "La propuesta está lista para revisar, pero no puedo confirmarla ni ejecutar cambios deportivos desde un mensaje de texto. Usá la acción explícita de confirmación sobre la propuesta (o cancelala si no querés aplicarla).";
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: msg,
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: new GlobalCoachClarificationDto("explicit_confirmation_required", msg, []),
+                    Handoff: null,
+                    UpdatedState: currentState ?? new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.ClarificationNeeded)));
+            }
+
             var question = string.IsNullOrWhiteSpace(routing.ClarificationReason)
                 ? "¿Podés contarme un poco más qué querés revisar? Puedo ayudarte con tu rutina, tu progreso en un ejercicio o tu último entrenamiento."
                 : $"{routing.ClarificationReason} ¿Querés revisar tu rutina, un ejercicio en particular o tu último entrenamiento?";

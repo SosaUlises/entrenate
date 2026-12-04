@@ -188,6 +188,8 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Orchestration
                 new StubSender());
 
             var goalRes = await dispatcher.ExecuteAsync(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
                 new GlobalCoachRoutingDecision(GlobalCoachIntent.TrainingProfileQuery, null, null, null, false, null, true),
                 "¿Cuál es mi objetivo actual?",
                 snapshot,
@@ -199,6 +201,8 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Orchestration
             Assert.Equal("training_profile", goalRes.StructuredContent!.Kind);
 
             var daysRes = await dispatcher.ExecuteAsync(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
                 new GlobalCoachRoutingDecision(GlobalCoachIntent.TrainingProfileQuery, null, null, null, false, null, true),
                 "¿Cuántos días entreno por semana?",
                 snapshot,
@@ -583,7 +587,7 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Orchestration
                 return Task.FromResult(new BeginGlobalCoachTurnResult(beginOutcome, turn, attemptId));
             }
 
-            public Task<CompleteGlobalCoachTurnResult> CompleteTurnAsync(Guid conversationId, Guid turnId, Guid attemptId, string coachResponse, GlobalCoachStructuredState? updatedStructuredState = null, bool updateStructuredState = false, string? structuredPayloadJson = null, CancellationToken cancellationToken = default)
+            public Task<CompleteGlobalCoachTurnResult> CompleteTurnAsync(Guid conversationId, Guid turnId, Guid attemptId, string coachResponse, GlobalCoachStructuredState? updatedStructuredState = null, bool updateStructuredState = false, string? structuredPayloadJson = null, GlobalCoachPendingProposalCommit? pendingProposal = null, CancellationToken cancellationToken = default)
                 => Task.FromResult(new CompleteGlobalCoachTurnResult(completeOutcome, null));
             public Task<FailGlobalCoachTurnResult> FailTurnAsync(Guid conversationId, Guid turnId, Guid attemptId, string safeErrorCode, string safeErrorMessage, CancellationToken cancellationToken = default)
             {

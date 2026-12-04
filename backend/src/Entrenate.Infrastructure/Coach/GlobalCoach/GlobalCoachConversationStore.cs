@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Common.Exceptions;
 using Entrenate.Domain.Entidades;
 using Entrenate.Domain.Enums;
 using Entrenate.Infrastructure.Persistence;
@@ -324,6 +325,7 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             bool updateStructuredState,
             DateTime nowUtc,
             string? structuredPayloadJson = null,
+            GlobalCoachPendingProposalCommit? pendingProposal = null,
             CancellationToken cancellationToken = default)
         {
             await using var tx = await _context.Database
@@ -366,6 +368,55 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                             ? CompleteGlobalCoachTurnOutcome.TurnNotFound
                             : CompleteGlobalCoachTurnOutcome.StaleAttempt,
                     null);
+            }
+
+            if (pendingProposal is not null)
+            {
+                var hasInFlight = await _context.PropuestasConversacionCoach
+                    .AsNoTracking()
+                    .AnyAsync(
+                        p => p.ConversacionId == conversationId &&
+                             p.UsuarioId == userId &&
+                             (p.Estado == EstadoPropuestaConversacionCoach.Confirmando ||
+                              p.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto),
+                        cancellationToken);
+
+                if (hasInFlight)
+                {
+                    await tx.RollbackAsync(cancellationToken);
+                    throw new ConflictException(
+                        "Hay una propuesta en confirmación o pendiente de reconciliación en esta conversación. Esperá a que finalice antes de generar otra.");
+                }
+
+                await _context.PropuestasConversacionCoach
+                    .Where(p => p.ConversacionId == conversationId &&
+                                p.UsuarioId == userId &&
+                                p.Estado == EstadoPropuestaConversacionCoach.PendienteConfirmacion)
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(p => p.Estado, EstadoPropuestaConversacionCoach.Reemplazada)
+                            .SetProperty(p => p.ConfirmacionAttemptId, (Guid?)null)
+                            .SetProperty(p => p.ConfirmandoExpiraUtc, (DateTime?)null)
+                            .SetProperty(p => p.ActualizadoEnUtc, nowUtc),
+                        cancellationToken);
+
+                var proposalEntity = new PropuestaConversacionCoach(
+                    conversacionId: conversationId,
+                    turnoOrigenId: turnId,
+                    usuarioId: userId,
+                    tipo: pendingProposal.Type,
+                    externalProposalId: pendingProposal.ExternalProposalId,
+                    proposalHash: pendingProposal.ProposalHash,
+                    schemaVersion: pendingProposal.SchemaVersion,
+                    requestSnapshotJson: pendingProposal.RequestSnapshotJson,
+                    resumenEstructuradoJson: pendingProposal.ReviewablePayloadJson,
+                    esFactible: pendingProposal.IsFeasible,
+                    creadoEnUtc: nowUtc,
+                    expiraEnUtc: pendingProposal.ExpiresAtUtc,
+                    id: pendingProposal.ProposalId);
+
+                _context.PropuestasConversacionCoach.Add(proposalEntity);
+                await _context.SaveChangesAsync(cancellationToken);
             }
 
             if (updateStructuredState)
@@ -464,6 +515,21 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             string userId,
             CancellationToken cancellationToken = default)
         {
+            var hasUncertainOrConfirming = await _context.PropuestasConversacionCoach
+                .AsNoTracking()
+                .AnyAsync(
+                    p => p.ConversacionId == conversationId &&
+                         p.UsuarioId == userId &&
+                         (p.Estado == EstadoPropuestaConversacionCoach.Confirmando ||
+                          p.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto),
+                    cancellationToken);
+
+            if (hasUncertainOrConfirming)
+            {
+                throw new ConflictException(
+                    "No se puede eliminar la conversación mientras exista una propuesta en confirmación o pendiente de reconciliación.");
+            }
+
             var deleted = await _context.ConversacionesCoach
                 .Where(x => x.Id == conversationId && x.UsuarioId == userId)
                 .ExecuteDeleteAsync(cancellationToken);
@@ -476,8 +542,13 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             DateTime cutoffUtc,
             CancellationToken cancellationToken = default)
         {
+            // Never purge conversations that still hold an in-flight or uncertain proposal needing reconciliation
             var deleted = await _context.ConversacionesCoach
-                .Where(x => x.UltimaActividadUtc < cutoffUtc)
+                .Where(x => x.UltimaActividadUtc < cutoffUtc &&
+                            !_context.PropuestasConversacionCoach.Any(p =>
+                                p.ConversacionId == x.Id &&
+                                (p.Estado == EstadoPropuestaConversacionCoach.Confirmando ||
+                                 p.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto)))
                 .ExecuteDeleteAsync(cancellationToken);
 
             _context.ChangeTracker.Clear();

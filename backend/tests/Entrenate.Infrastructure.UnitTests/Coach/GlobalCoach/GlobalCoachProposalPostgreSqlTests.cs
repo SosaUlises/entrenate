@@ -1,0 +1,297 @@
+using System.Diagnostics;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
+using Entrenate.Application.Common.Exceptions;
+using Entrenate.Domain.Entidades;
+using Entrenate.Domain.Enums;
+using Entrenate.Infrastructure.Coach.GlobalCoach;
+using Entrenate.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Npgsql;
+using Xunit;
+
+namespace Entrenate.Infrastructure.UnitTests.Coach.GlobalCoach
+{
+    /// <summary>
+    /// Real PostgreSQL 19 relational integration tests for GlobalCoachProposalStore:
+    /// migrations, partial unique indexes, replacement, concurrent confirmations,
+    /// reconciliation against real Rutinas / SesionesAdaptacion tables, and
+    /// delete protection for conversations with in-flight/uncertain proposals.
+    /// </summary>
+    public sealed class GlobalCoachProposalPostgreSqlTests : IAsyncLifetime
+    {
+        private string? _adminConnectionString;
+        private string? _testDbName;
+        private string? _testConnectionString;
+
+        public async Task InitializeAsync()
+        {
+            var baseConnectionString = ResolveLocalBaseConnectionString();
+            Assert.False(string.IsNullOrWhiteSpace(baseConnectionString));
+
+            var builder = new NpgsqlConnectionStringBuilder(baseConnectionString);
+            Assert.True(IsLocalHost(builder.Host));
+
+            _testDbName = $"entrenate_test_03b4_{Guid.NewGuid():N}";
+            _adminConnectionString = new NpgsqlConnectionStringBuilder(baseConnectionString) { Database = "postgres", Pooling = false }.ConnectionString;
+            _testConnectionString = new NpgsqlConnectionStringBuilder(baseConnectionString) { Database = _testDbName, Pooling = false }.ConnectionString;
+
+            await using (var conn = new NpgsqlConnection(_adminConnectionString))
+            {
+                await conn.OpenAsync();
+                await using var cmd = conn.CreateCommand();
+                cmd.CommandText = $"CREATE DATABASE \"{_testDbName}\";";
+                await cmd.ExecuteNonQueryAsync();
+            }
+
+            await using var ctx = CreateContext();
+            await ctx.Database.MigrateAsync();
+        }
+
+        public async Task DisposeAsync()
+        {
+            if (string.IsNullOrWhiteSpace(_adminConnectionString) || string.IsNullOrWhiteSpace(_testDbName))
+                return;
+
+            await using var conn = new NpgsqlConnection(_adminConnectionString);
+            await conn.OpenAsync();
+            await using (var termCmd = conn.CreateCommand())
+            {
+                termCmd.CommandText = $"SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{_testDbName}' AND pid <> pg_backend_pid();";
+                await termCmd.ExecuteNonQueryAsync();
+            }
+            await using (var dropCmd = conn.CreateCommand())
+            {
+                dropCmd.CommandText = $"DROP DATABASE IF EXISTS \"{_testDbName}\";";
+                await dropCmd.ExecuteNonQueryAsync();
+            }
+        }
+
+        [Fact]
+        public async Task CreateReplaceOwnershipAndConcurrentConfirmation_EnforcedByPostgreSql()
+        {
+            var now = new DateTime(2026, 12, 3, 21, 0, 0, DateTimeKind.Utc);
+            var (convId, turn1Id) = await SeedConversationAndTurnAsync("user-a", "t-1", now);
+
+            Guid p1Id;
+            Guid p2Id;
+            await using (var ctx = CreateContext())
+            {
+                var store = new GlobalCoachProposalStore(ctx);
+                var p1 = await store.CreatePendingProposalAsync(
+                    "user-a", convId, turn1Id, TipoPropuestaConversacionCoach.PlanificacionRutina,
+                    Guid.NewGuid().ToString(), "hash-1", 1, "{}", "{}", true, now, now.AddMinutes(30));
+                p1Id = p1.ProposalId;
+
+                // Creating a second proposal atomically marks p1 as Reemplazada
+                var p2 = await store.CreatePendingProposalAsync(
+                    "user-a", convId, turn1Id, TipoPropuestaConversacionCoach.PlanificacionRutina,
+                    Guid.NewGuid().ToString(), "hash-2", 1, "{}", "{}", true, now.AddSeconds(5), now.AddMinutes(30));
+                p2Id = p2.ProposalId;
+
+                var p1Reload = await store.GetByIdAsync("user-a", convId, p1Id);
+                Assert.Equal(EstadoPropuestaConversacionCoach.Reemplazada, p1Reload!.Status);
+
+                // Cross-user isolation
+                Assert.Null(await store.GetByIdAsync("user-b", convId, p2Id));
+            }
+
+            // Concurrent confirmation race across two separate DbContexts -> exactly ONE Reserved, ONE AlreadyConfirming
+            var task1 = Task.Run(async () =>
+            {
+                await using var c1 = CreateContext();
+                return await new GlobalCoachProposalStore(c1).BeginConfirmationAsync(
+                    "user-a", convId, p2Id, now.AddSeconds(10), now.AddSeconds(70));
+            });
+            var task2 = Task.Run(async () =>
+            {
+                await using var c2 = CreateContext();
+                return await new GlobalCoachProposalStore(c2).BeginConfirmationAsync(
+                    "user-a", convId, p2Id, now.AddSeconds(10), now.AddSeconds(70));
+            });
+
+            var results = await Task.WhenAll(task1, task2);
+            Assert.Single(results, r => r.Outcome == ReserveProposalConfirmationOutcome.Reserved);
+            Assert.Single(results, r => r.Outcome == ReserveProposalConfirmationOutcome.AlreadyConfirming);
+
+            // Cannot cancel OR replace OR delete conversation while proposal is Confirmando
+            await using (var ctx = CreateContext())
+            {
+                var propStore = new GlobalCoachProposalStore(ctx);
+                var convStore = new GlobalCoachConversationStore(ctx);
+
+                Assert.Null(await propStore.CancelPendingAsync("user-a", convId, p2Id, now.AddSeconds(15)));
+
+                await Assert.ThrowsAsync<ConflictException>(() =>
+                    propStore.CreatePendingProposalAsync(
+                        "user-a", convId, turn1Id, TipoPropuestaConversacionCoach.PlanificacionRutina,
+                        Guid.NewGuid().ToString(), "hash-3", 1, "{}", "{}", true, now.AddSeconds(15), now.AddMinutes(30)));
+
+                await Assert.ThrowsAsync<ConflictException>(() =>
+                    convStore.DeleteConversationAsync(convId, "user-a"));
+            }
+        }
+
+        [Fact]
+        public async Task FindReconciledResourceAsync_FindsCommittedRoutineAndPreservesRoutineOnConversationDelete()
+        {
+            var now = new DateTime(2026, 12, 3, 21, 0, 0, DateTimeKind.Utc);
+            var (convId, turnId) = await SeedConversationAndTurnAsync("user-rec", "t-rec", now);
+            var extPropId = Guid.NewGuid();
+            var hash = new string('a', 64);
+
+            // Seed a real Rutina committed by Routine Planner with matching PlannerProposalId + PlannerProposalHash
+            Guid routineId;
+            await using (var ctx = CreateContext())
+            {
+                var routine = new Rutina("user-rec", "Rutina Entrenate Coach", null, extPropId, hash);
+                routine.Activar();
+                ctx.Rutinas.Add(routine);
+                await ctx.SaveChangesAsync();
+                routineId = routine.Id;
+
+                var propStore = new GlobalCoachProposalStore(ctx);
+                var prop = await propStore.CreatePendingProposalAsync(
+                    "user-rec", convId, turnId, TipoPropuestaConversacionCoach.PlanificacionRutina,
+                    extPropId.ToString(), hash, 1, "{}", "{}", true, now, now.AddMinutes(30));
+
+                var res = await propStore.BeginConfirmationAsync("user-rec", convId, prop.ProposalId, now.AddSeconds(1), now.AddSeconds(61));
+                await propStore.MarkUncertainAsync("user-rec", convId, prop.ProposalId, res.AttemptId!.Value, "Crash", "Simulated", now.AddSeconds(2));
+
+                // Reconcile against real Rutinas table
+                var found = await propStore.FindReconciledResourceAsync(
+                    "user-rec", TipoPropuestaConversacionCoach.PlanificacionRutina, extPropId.ToString(), hash);
+                Assert.NotNull(found);
+                Assert.Equal(routineId, found!.ResourceId);
+                Assert.Equal("routine", found.ResourceKind);
+
+                // Mark executed, then delete conversation -> Rutina MUST remain intact!
+                await propStore.MarkExecutedAsync("user-rec", convId, prop.ProposalId, null, routineId, "{}", now.AddSeconds(3));
+                var deleted = await new GlobalCoachConversationStore(ctx).DeleteConversationAsync(convId, "user-rec");
+                Assert.True(deleted);
+                Assert.True(await ctx.Rutinas.AnyAsync(r => r.Id == routineId));
+            }
+        }
+
+        [Fact]
+        public async Task AtomicTurnProposalPublication_StaleAttemptLeavesZeroOrphanProposals()
+        {
+            var now = new DateTime(2026, 12, 3, 21, 0, 0, DateTimeKind.Utc);
+            var (convId, turnId) = await SeedConversationAndTurnAsync("user-atomic", "t-atomic", now);
+
+            await using var ctx = CreateContext();
+            var convStore = new GlobalCoachConversationStore(ctx);
+            var propStore = new GlobalCoachProposalStore(ctx);
+            var proposalId = Guid.NewGuid();
+            var commit = new Entrenate.Application.Coach.GlobalCoach.Persistence.GlobalCoachPendingProposalCommit(
+                proposalId,
+                TipoPropuestaConversacionCoach.PlanificacionRutina,
+                Guid.NewGuid().ToString(),
+                new string('b', 64),
+                1,
+                "{}",
+                "{}",
+                true,
+                now.AddMinutes(30));
+
+            // Attempt with WRONG AttemptId -> must fail with StaleAttempt and leave ZERO proposals in DB!
+            var staleResult = await convStore.CompleteTurnAsync(
+                convId, "user-atomic", turnId, Guid.NewGuid(), "Respuesta", null, 0, false, now.AddSeconds(2), null, commit);
+
+            Assert.Equal(Entrenate.Application.Coach.GlobalCoach.Persistence.CompleteGlobalCoachTurnOutcome.StaleAttempt, staleResult.Outcome);
+            Assert.Null(await propStore.GetByIdAsync("user-atomic", convId, proposalId));
+        }
+
+        [Fact]
+        public async Task FindReconciledResourceAsync_FindsCommittedAdaptiveSessionEvenAfterExpirationAndLeaseExpiry()
+        {
+            var now = new DateTime(2026, 12, 3, 21, 0, 0, DateTimeKind.Utc);
+            var (convId, turnId) = await SeedConversationAndTurnAsync("user-adapt-rec", "t-adapt-rec", now);
+            var extPropId = Guid.NewGuid().ToString();
+            var hash = new string('c', 64);
+
+            Guid sessionId;
+            await using (var ctx = CreateContext())
+            {
+                var rutina = new Rutina("user-adapt-rec", "Rutina Adapt", null);
+                var dia = rutina.AgregarDia("Empuje A", null, 1, DiaSemana.Lunes);
+                ctx.Rutinas.Add(rutina);
+                await ctx.SaveChangesAsync();
+
+                var session = new SesionEntrenamiento("user-adapt-rec", dia.Id, now, Array.Empty<EjercicioSesion>());
+                ctx.SesionesEntrenamiento.Add(session);
+                var adaptation = new SesionAdaptacion(
+                    session.Id, "user-adapt-rec", extPropId, hash, "v1",
+                    FactibilidadAdaptacionSesion.FactibleConCambios, PreferenciaEsfuerzoSesion.Liviana,
+                    40, now, [], []);
+                ctx.SesionesAdaptacion.Add(adaptation);
+                await ctx.SaveChangesAsync();
+                sessionId = session.Id;
+
+                var propStore = new GlobalCoachProposalStore(ctx);
+                var prop = await propStore.CreatePendingProposalAsync(
+                    "user-adapt-rec", convId, turnId, TipoPropuestaConversacionCoach.AdaptacionSesion,
+                    extPropId, hash, 1, "{}", "{}", true, now, now.AddMinutes(30));
+
+                // Reserve confirmation, let BOTH lease AND proposal expire (> 30 min later)
+                await propStore.BeginConfirmationAsync("user-adapt-rec", convId, prop.ProposalId, now.AddSeconds(1), now.AddSeconds(61));
+                var afterExpiry = await propStore.BeginConfirmationAsync("user-adapt-rec", convId, prop.ProposalId, now.AddMinutes(45), now.AddMinutes(46));
+                Assert.Equal(ReserveProposalConfirmationOutcome.NeedsReconciliation, afterExpiry.Outcome);
+
+                var found = await propStore.FindReconciledResourceAsync(
+                    "user-adapt-rec", TipoPropuestaConversacionCoach.AdaptacionSesion, extPropId, hash);
+                Assert.NotNull(found);
+                Assert.Equal(sessionId, found!.ResourceId);
+                Assert.Equal("training_session", found.ResourceKind);
+                Assert.Equal("/training", found.Route);
+            }
+        }
+
+        private async Task<(Guid ConvId, Guid TurnId)> SeedConversationAndTurnAsync(string userId, string clientTurnId, DateTime now)
+        {
+            await using var ctx = CreateContext();
+            var convStore = new GlobalCoachConversationStore(ctx);
+            var conv = await convStore.CreateConversationAsync(userId, now);
+            var turn = await convStore.BeginTurnAsync(conv.ConversationId, userId, clientTurnId, "Preparame una rutina", now, TimeSpan.FromSeconds(60));
+            return (conv.ConversationId, turn.Turn!.TurnId);
+        }
+
+        private EntrenateDbContext CreateContext()
+        {
+            var options = new DbContextOptionsBuilder<EntrenateDbContext>()
+                .UseNpgsql(_testConnectionString)
+                .Options;
+            return new EntrenateDbContext(options);
+        }
+
+        private static string? ResolveLocalBaseConnectionString()
+        {
+            var env = Environment.GetEnvironmentVariable("ConnectionStrings__PostgreConnectionString");
+            if (!string.IsNullOrWhiteSpace(env))
+                return env;
+
+            var apiProject = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "..", "src", "Entrenate.Api", "Entrenate.Api.csproj"));
+            if (!File.Exists(apiProject))
+                return null;
+
+            using var process = Process.Start(new ProcessStartInfo("dotnet", $"user-secrets list --project \"{apiProject}\"")
+            {
+                RedirectStandardOutput = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            });
+            if (process is null)
+                return null;
+
+            var output = process.StandardOutput.ReadToEnd();
+            process.WaitForExit(10000);
+            var line = output.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault(l => l.StartsWith("ConnectionStrings:PostgreConnectionString", StringComparison.OrdinalIgnoreCase));
+            return line is null ? null : line[(line.IndexOf('=') + 1)..].Trim();
+        }
+
+        private static bool IsLocalHost(string? host)
+            => string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(host, "127.0.0.1", StringComparison.OrdinalIgnoreCase) ||
+               string.Equals(host, "::1", StringComparison.OrdinalIgnoreCase);
+    }
+}

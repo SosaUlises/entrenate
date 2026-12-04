@@ -127,6 +127,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             GlobalCoachStructuredState? updatedStructuredState = null,
             bool updateStructuredState = false,
             string? structuredPayloadJson = null,
+            GlobalCoachPendingProposalCommit? pendingProposal = null,
             CancellationToken cancellationToken = default)
         {
             var userId = RequireAuthenticatedUserId();
@@ -174,6 +175,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
                 updateStructuredState,
                 DateTime.UtcNow,
                 structuredPayloadJson,
+                pendingProposal,
                 cancellationToken);
         }
 

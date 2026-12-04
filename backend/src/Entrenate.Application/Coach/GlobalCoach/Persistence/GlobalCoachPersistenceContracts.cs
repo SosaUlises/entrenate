@@ -81,6 +81,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         FailGlobalCoachTurnOutcome Outcome,
         GlobalCoachTurnDto? Turn);
 
+    public sealed record GlobalCoachPendingProposalCommit(
+        Guid ProposalId,
+        TipoPropuestaConversacionCoach Type,
+        string ExternalProposalId,
+        string ProposalHash,
+        int SchemaVersion,
+        string RequestSnapshotJson,
+        string ReviewablePayloadJson,
+        bool IsFeasible,
+        DateTime ExpiresAtUtc);
+
     public sealed record PurgeExpiredConversationsResult(
         int DeletedConversationsCount,
         DateTime CutoffUtc);

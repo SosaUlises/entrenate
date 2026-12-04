@@ -93,6 +93,6 @@ Detailed specification:
 
 ## Implementation status & priority
 
-Use `docs/PROJECT-STATUS.md` as the source of truth for which Coach versions are implemented versus planned (currently Progress Coach V1, Routine Planner V2, Adaptive Training V3, Live Coach V1, Post-Session Coach and Global Coach Orchestrator Read-Only API `03.B.3` are implemented in backend; global proposals `03.B.4`, Home integration `03.C`, global voice `03.D`, V3.1, V4 and global V5 remain planned).
+Use `docs/PROJECT-STATUS.md` as the source of truth for which Coach versions are implemented versus planned (currently Progress Coach V1, Routine Planner V2, Adaptive Training V3, Live Coach V1, Post-Session Coach, Global Coach Read-Only `03.B.3` and Global Coach Proposal Orchestration `03.B.4` are implemented in backend; hardening/cleanup job `03.B.5`, Home integration `03.C`, global voice `03.D`, V3.1, V4 and global V5 remain planned).
 
 Load only the version-specific specification required by the active task.

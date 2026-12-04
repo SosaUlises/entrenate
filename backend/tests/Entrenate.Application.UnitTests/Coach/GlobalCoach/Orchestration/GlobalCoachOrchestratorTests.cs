@@ -482,7 +482,7 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Orchestration
             public Task<CompleteGlobalCoachTurnResult> CompleteTurnAsync(
                 Guid conversationId, Guid turnId, Guid attemptId, string coachResponse,
                 GlobalCoachStructuredState? updatedStructuredState = null, bool updateStructuredState = false,
-                string? structuredPayloadJson = null, CancellationToken cancellationToken = default)
+                string? structuredPayloadJson = null, GlobalCoachPendingProposalCommit? pendingProposal = null, CancellationToken cancellationToken = default)
             {
                 var idx = _turns.FindIndex(t => t.TurnId == turnId);
                 var updated = _turns[idx] with

@@ -2,6 +2,7 @@ using Entrenate.Application.Coach.AdaptiveTraining.Proposal;
 using Entrenate.Application.Coach.GlobalCoach.Context;
 using Entrenate.Application.Coach.GlobalCoach.Orchestration;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
 using Entrenate.Application.Coach.LiveCoach.Actions;
 using Entrenate.Application.Coach.LiveCoach.Context;
 using Entrenate.Application.Coach.LiveCoach.Prompt;
@@ -34,9 +35,10 @@ namespace Entrenate.Application
             services.AddScoped<RoutinePlannerProposalGenerator>();
             services.AddScoped<SessionAdaptationProposalGenerator>();
 
-            // Global Coach (03.B.1 Context + 03.B.2 Persistence + 03.B.3 Read-Only Orchestration)
+            // Global Coach (03.B.1 Context + 03.B.2 Persistence + 03.B.3 Read-Only + 03.B.4 Proposals)
             services.AddScoped<IGlobalCoachContextBuilder, GlobalCoachContextBuilder>();
             services.AddScoped<IGlobalCoachConversationService, GlobalCoachConversationService>();
+            services.AddScoped<IGlobalCoachProposalService, GlobalCoachProposalService>();
             services.AddScoped<IGlobalCoachEntityResolver, GlobalCoachEntityResolver>();
             services.AddScoped<IGlobalCoachIntentRouter, GlobalCoachIntentRouter>();
             services.AddScoped<IGlobalCoachCapabilityDispatcher, GlobalCoachCapabilityDispatcher>();
