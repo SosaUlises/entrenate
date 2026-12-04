@@ -29,6 +29,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpPost]
+        [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachManagement)]
         public async Task<ActionResult<GlobalCoachConversationSummaryDto>> CreateConversation(
             CancellationToken cancellationToken)
         {
@@ -40,6 +41,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpGet]
+        [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachManagement)]
         public async Task<ActionResult<IReadOnlyList<GlobalCoachConversationSummaryDto>>> ListConversations(
             [FromQuery] int? limit,
             CancellationToken cancellationToken)
@@ -51,6 +53,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpGet("{conversationId:guid}/turns")]
+        [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachManagement)]
         public async Task<ActionResult<GlobalCoachTurnPageDto>> GetTurns(
             Guid conversationId,
             [FromQuery] int? pageSize,
@@ -63,7 +66,30 @@ namespace Entrenate.Api.Controllers
                 beforeSequence,
                 cancellationToken);
 
-            return page is null ? NotFound() : Ok(page);
+            if (page is null)
+                return NotFound();
+
+            // Hydrate live proposal status/confirmability so historical turns never show stale PendienteConfirmacion
+            var hydratedTurns = new List<GlobalCoachTurnDto>(page.Turns.Count);
+            foreach (var turn in page.Turns)
+            {
+                var payload = GlobalCoachPersistedTurnPayload.DeserializeSafe(turn.StructuredPayloadJson);
+                if (payload?.Proposal is not null)
+                {
+                    var liveProposal = await _proposalService.RefreshProposalSummaryAsync(
+                        conversationId,
+                        payload.Proposal,
+                        cancellationToken);
+                    var updatedPayloadJson = GlobalCoachPersistedTurnPayload.Serialize(payload with { Proposal = liveProposal });
+                    hydratedTurns.Add(turn with { StructuredPayloadJson = updatedPayloadJson });
+                }
+                else
+                {
+                    hydratedTurns.Add(turn);
+                }
+            }
+
+            return Ok(page with { Turns = hydratedTurns });
         }
 
         [HttpPost("{conversationId:guid}/turns")]
@@ -83,6 +109,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpDelete("{conversationId:guid}")]
+        [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachManagement)]
         public async Task<IActionResult> DeleteConversation(
             Guid conversationId,
             CancellationToken cancellationToken)
@@ -95,6 +122,7 @@ namespace Entrenate.Api.Controllers
         }
 
         [HttpGet("{conversationId:guid}/proposals/{proposalId:guid}")]
+        [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachManagement)]
         public async Task<ActionResult<GlobalCoachProposalDetailDto>> GetProposal(
             Guid conversationId,
             Guid proposalId,

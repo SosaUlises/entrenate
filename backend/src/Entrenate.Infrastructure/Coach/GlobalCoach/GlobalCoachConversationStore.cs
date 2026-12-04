@@ -540,19 +540,48 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
 
         public async Task<PurgeExpiredConversationsResult> PurgeExpiredConversationsAsync(
             DateTime cutoffUtc,
+            int batchSize = 100,
             CancellationToken cancellationToken = default)
         {
-            // Never purge conversations that still hold an in-flight or uncertain proposal needing reconciliation
-            var deleted = await _context.ConversacionesCoach
+            var effectiveBatch = Math.Clamp(batchSize, 1, 1000);
+
+            // Count expired conversations deferred because of an in-flight or uncertain proposal
+            var deferredCount = await _context.ConversacionesCoach
+                .AsNoTracking()
+                .Where(x => x.UltimaActividadUtc < cutoffUtc &&
+                            _context.PropuestasConversacionCoach.Any(p =>
+                                p.ConversacionId == x.Id &&
+                                (p.Estado == EstadoPropuestaConversacionCoach.Confirmando ||
+                                 p.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto)))
+                .CountAsync(cancellationToken);
+
+            // Bounded batch deletion: never delete conversations needing proposal reconciliation
+            var eligibleIds = await _context.ConversacionesCoach
+                .AsNoTracking()
                 .Where(x => x.UltimaActividadUtc < cutoffUtc &&
                             !_context.PropuestasConversacionCoach.Any(p =>
                                 p.ConversacionId == x.Id &&
                                 (p.Estado == EstadoPropuestaConversacionCoach.Confirmando ||
                                  p.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto)))
-                .ExecuteDeleteAsync(cancellationToken);
+                .OrderBy(x => x.UltimaActividadUtc)
+                .Take(effectiveBatch)
+                .Select(x => x.Id)
+                .ToListAsync(cancellationToken);
+
+            var deleted = 0;
+            if (eligibleIds.Count > 0)
+            {
+                deleted = await _context.ConversacionesCoach
+                    .Where(x => eligibleIds.Contains(x.Id) &&
+                                !_context.PropuestasConversacionCoach.Any(p =>
+                                    p.ConversacionId == x.Id &&
+                                    (p.Estado == EstadoPropuestaConversacionCoach.Confirmando ||
+                                     p.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto)))
+                    .ExecuteDeleteAsync(cancellationToken);
+            }
 
             _context.ChangeTracker.Clear();
-            return new PurgeExpiredConversationsResult(deleted, cutoffUtc);
+            return new PurgeExpiredConversationsResult(deleted, cutoffUtc, deferredCount);
         }
 
         private async Task<TurnoConversacionalCoach?> ResolveActiveProcessingTurnAsync(

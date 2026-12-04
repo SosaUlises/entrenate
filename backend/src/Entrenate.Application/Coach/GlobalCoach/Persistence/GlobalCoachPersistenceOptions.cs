@@ -15,6 +15,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         public const int DefaultMaxHistoryPageSize = 50;
         public const int DefaultProcessingLeaseSeconds = 60;
         public const int DefaultRetentionDays = 90;
+        public const int DefaultRetentionPurgeIntervalMinutes = 60;
+        public const int DefaultRetentionPurgeBatchSize = 100;
 
         public int MaxUserMessageChars { get; set; } = DefaultMaxUserMessageChars;
 
@@ -29,6 +31,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         public int ProcessingLeaseSeconds { get; set; } = DefaultProcessingLeaseSeconds;
 
         public int RetentionDays { get; set; } = DefaultRetentionDays;
+
+        public int RetentionPurgeIntervalMinutes { get; set; } = DefaultRetentionPurgeIntervalMinutes;
+
+        public int RetentionPurgeBatchSize { get; set; } = DefaultRetentionPurgeBatchSize;
+
+        public bool EnableScheduledRetentionPurge { get; set; } = true;
 
         public static IReadOnlyList<string> Validate(GlobalCoachPersistenceOptions? options)
         {
@@ -57,6 +65,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
 
             if (options.RetentionDays is < 1 or > 365)
                 errors.Add("GlobalCoachPersistence:RetentionDays debe estar entre 1 y 365.");
+
+            if (options.RetentionPurgeIntervalMinutes is < 1 or > 1440)
+                errors.Add("GlobalCoachPersistence:RetentionPurgeIntervalMinutes debe estar entre 1 y 1440.");
+
+            if (options.RetentionPurgeBatchSize is < 1 or > 1000)
+                errors.Add("GlobalCoachPersistence:RetentionPurgeBatchSize debe estar entre 1 y 1000.");
 
             return errors;
         }

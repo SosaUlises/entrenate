@@ -70,6 +70,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
 
         Task<PurgeExpiredConversationsResult> PurgeExpiredConversationsAsync(
             DateTime cutoffUtc,
+            int batchSize = 100,
             CancellationToken cancellationToken = default);
     }
 }

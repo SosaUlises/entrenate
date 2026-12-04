@@ -210,7 +210,7 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
             public Task<bool> DeleteConversationAsync(Guid conversationId, string userId, CancellationToken cancellationToken = default)
                 => Task.FromResult(true);
 
-            public Task<PurgeExpiredConversationsResult> PurgeExpiredConversationsAsync(DateTime cutoffUtc, CancellationToken cancellationToken = default)
+            public Task<PurgeExpiredConversationsResult> PurgeExpiredConversationsAsync(DateTime cutoffUtc, int batchSize = 100, CancellationToken cancellationToken = default)
                 => Task.FromResult(new PurgeExpiredConversationsResult(0, cutoffUtc));
         }
     }

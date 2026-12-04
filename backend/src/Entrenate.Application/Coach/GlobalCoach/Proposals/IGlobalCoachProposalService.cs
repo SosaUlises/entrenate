@@ -37,6 +37,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
             Guid proposalId,
             CancellationToken cancellationToken = default);
 
+        Task<GlobalCoachProposalSummaryDto> RefreshProposalSummaryAsync(
+            Guid conversationId,
+            GlobalCoachProposalSummaryDto cachedSummary,
+            CancellationToken cancellationToken = default);
+
         Task<GlobalCoachProposalConfirmationResponseDto> ConfirmProposalAsync(
             Guid conversationId,
             Guid proposalId,

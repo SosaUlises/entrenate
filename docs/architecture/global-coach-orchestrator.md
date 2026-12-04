@@ -492,3 +492,20 @@ Prueba ejecutada el 2026-12-02 contra `POST https://api.groq.com/openai/v1/respo
   - Ante `ResultadoIncierto` o lease vencido en `Confirmando`, `FindReconciledResourceAsync` inspecciona `Rutinas` (`PlannerProposalId` + `PlannerProposalHash`) o `SesionesAdaptacion` (`AdaptationProposalId` + `ProposalHash`) antes de permitir reintentos, reconciliando a `Ejecutada` sin duplicar.
   - `DeleteConversationAsync` y `PurgeExpiredConversationsAsync` protegen conversaciones con propuestas en `Confirmando` o `ResultadoIncierto` para no perder datos de reconciliación; los registros deportivos creados nunca dependen de la conversación.
 - **Limitaciones y pendientes:** sin integración Home (`03.C`), sin voz global (`03.D`), sin confirmación verbal, sin edición arbitraria de rutinas ni overrides temporales en Routine Planner; pendientes `03.B.5` (hardening y job automático de purga) y revisión deportiva transversal preservados.
+
+---
+
+## 20. Backend Integration & Hardening implementado (`03.B.5`)
+
+- **Retención automática programada (`GlobalCoachRetentionCleanupService`):**
+  - `BackgroundService` registrado vía `AddHostedService`, con configuración validada al inicio (`RetentionDays = 90`, `RetentionPurgeIntervalMinutes = 60`, `RetentionPurgeBatchSize = 100`, `EnableScheduledRetentionPurge = true`).
+  - Purga en lotes acotados (`Take(batchSize)`), propaga `CancellationToken`, preserva íntegramente todas las tablas deportivas y difiere conversaciones con propuestas en `Confirmando` o `ResultadoIncierto`, reportando `DeferredForReconciliationCount` mediante log/métrica privacy-safe para seguimiento operativo (evitando retención silenciosa indefinida).
+  - La política de retención automática de 90 días es operativa de desarrollo y se distingue expresamente de la política definitiva de privacidad/retención de producción.
+- **Frescura de estado vivo de propuestas:** `RefreshProposalSummaryAsync` hidrata el estado vivo (`status`, `isConfirmable`, `createdResourceId`) tanto en replays de `POST /turns` como en historial paginado `GET /turns`, sin mutar el texto histórico inmutable.
+- **Seguridad, rate limiting y privacidad:**
+  - Aislamiento verificado para propuestas válidas del mismo usuario en otra conversación (`404`).
+  - Nueva política `coach-global-management` (`60` req / `5 min` por usuario) cubriendo creación/listado/lectura/eliminación de conversaciones y consulta de propuestas (complementaria a `coach-global-turns` `30` / `5 min`). **Limitación documentada:** los contadores de `FixedWindowRateLimiter` residen en memoria por instancia (no distribuidos en escalado horizontal multi-réplica).
+  - Auditoría de eliminación de cuenta: actualmente no existe endpoint de eliminación de cuenta en el backend; queda registrado como requisito de Production Readiness incluir `ConversacionesCoach`, `TurnosConversacionalesCoach` y `PropuestasConversacionCoach` respetando reconciliación de propuestas inciertas.
+- **Observabilidad (`GlobalCoachDiagnostics`):** `Meter("Entrenate.GlobalCoach")` con contadores e histogramas de baja cardinalidad y libres de PII (`turn.duration_ms`, `turns.total`, `grounding.fallbacks`, `proposals.*`, `retention.*`).
+- **Contratos para `03.C`:** documentados con ejemplos reales, límites, errores y verificación de solo lectura de todas las rutas de handoff contra `frontend/src/app/` en [`docs/architecture/global-coach-contracts.md`](global-coach-contracts.md).
+- **Separación de madurez:** backend **listo para integración frontend (`03.C`)** y **validado en entorno de desarrollo**; **no** listo para producción hasta completar Production Readiness (CI/CD, staging, rate limiting distribuido, políticas de privacidad/retención de proveedores, eliminación/exportación de cuentas, observabilidad de producción y revisión deportiva transversal).

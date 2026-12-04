@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using Entrenate.Application.Coach.GlobalCoach.Context;
 using Entrenate.Application.Coach.GlobalCoach.Model;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
 using Entrenate.Application.Common.Exceptions;
 using Entrenate.Domain.Enums;
 using Microsoft.Extensions.Options;
@@ -24,6 +26,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         private readonly IGlobalCoachCapabilityDispatcher _capabilityDispatcher;
         private readonly IGlobalCoachResponseComposer _responseComposer;
         private readonly GlobalCoachModelOptions _modelOptions;
+        private readonly IGlobalCoachProposalService? _proposalService;
 
         public GlobalCoachOrchestrator(
             IGlobalCoachConversationService conversationService,
@@ -31,7 +34,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             IGlobalCoachIntentRouter intentRouter,
             IGlobalCoachCapabilityDispatcher capabilityDispatcher,
             IGlobalCoachResponseComposer responseComposer,
-            IOptions<GlobalCoachModelOptions> modelOptions)
+            IOptions<GlobalCoachModelOptions> modelOptions,
+            IGlobalCoachProposalService? proposalService = null)
         {
             _conversationService = conversationService;
             _contextBuilder = contextBuilder;
@@ -39,6 +43,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             _capabilityDispatcher = capabilityDispatcher;
             _responseComposer = responseComposer;
             _modelOptions = modelOptions.Value;
+            _proposalService = proposalService;
         }
 
         public async Task<GlobalCoachTurnResponseDto> SendTurnAsync(
@@ -76,9 +81,10 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         "Este turno quedó superado por un mensaje posterior. Enviá una nueva consulta.");
 
                 case BeginGlobalCoachTurnOutcome.ReplayedCompleted:
-                    return BuildReplayedResponse(begin.Turn!);
+                    return await BuildReplayedResponseAsync(begin.Turn!, cancellationToken);
             }
 
+            var sw = Stopwatch.StartNew();
             var turn = begin.Turn!;
             var attemptId = begin.AttemptId!.Value;
 
@@ -143,6 +149,13 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
                 if (completed.Outcome != CompleteGlobalCoachTurnOutcome.Completed)
                     throw new ConflictException("El turno fue reemplazado por un intento más reciente.");
+
+                GlobalCoachDiagnostics.RecordTurnCompleted(
+                    routing.Intent.ToString(),
+                    routing.UsedDeterministicRoute,
+                    sw.Elapsed.TotalMilliseconds);
+                if (capabilityResult.Proposal is not null)
+                    GlobalCoachDiagnostics.RecordProposalGenerated(capabilityResult.Proposal.Type);
 
                 return new GlobalCoachTurnResponseDto(
                     ConversationId: conversationId,
@@ -227,9 +240,20 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             }
         }
 
-        private static GlobalCoachTurnResponseDto BuildReplayedResponse(GlobalCoachTurnDto turn)
+        private async Task<GlobalCoachTurnResponseDto> BuildReplayedResponseAsync(
+            GlobalCoachTurnDto turn,
+            CancellationToken cancellationToken)
         {
             var payload = GlobalCoachPersistedTurnPayload.DeserializeSafe(turn.StructuredPayloadJson);
+            var hydratedProposal = payload?.Proposal;
+            if (hydratedProposal is not null && _proposalService is not null)
+            {
+                hydratedProposal = await _proposalService.RefreshProposalSummaryAsync(
+                    turn.ConversationId,
+                    hydratedProposal,
+                    cancellationToken);
+            }
+
             return new GlobalCoachTurnResponseDto(
                 ConversationId: turn.ConversationId,
                 TurnId: turn.TurnId,
@@ -241,7 +265,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 StructuredContent: payload?.StructuredContent,
                 Clarification: payload?.Clarification,
                 Handoff: payload?.Handoff,
-                Proposal: payload?.Proposal);
+                Proposal: hydratedProposal);
         }
     }
 }

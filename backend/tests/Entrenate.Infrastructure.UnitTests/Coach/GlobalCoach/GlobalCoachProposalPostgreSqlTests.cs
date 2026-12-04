@@ -246,6 +246,41 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.GlobalCoach
             }
         }
 
+        [Fact]
+        public async Task SameUserCrossConversationProposalAccess_ReturnsNullAndRetentionDefersUncertainProposals()
+        {
+            var oldUtc = new DateTime(2026, 8, 1, 12, 0, 0, DateTimeKind.Utc);
+            var cutoffUtc = new DateTime(2026, 9, 4, 12, 0, 0, DateTimeKind.Utc);
+
+            var (conv1, turn1) = await SeedConversationAndTurnAsync("user-iso", "t-1", oldUtc);
+            var (conv2, turn2) = await SeedConversationAndTurnAsync("user-iso", "t-2", oldUtc);
+
+            await using var ctx = CreateContext();
+            var propStore = new GlobalCoachProposalStore(ctx);
+            var convStore = new GlobalCoachConversationStore(ctx);
+
+            var prop1 = await propStore.CreatePendingProposalAsync(
+                "user-iso", conv1, turn1, TipoPropuestaConversacionCoach.PlanificacionRutina,
+                Guid.NewGuid().ToString(), new string('d', 64), 1, "{}", "{}", true, oldUtc, oldUtc.AddMinutes(30));
+
+            // Same user trying to access prop1 via conv2 MUST get null (404)!
+            Assert.Null(await propStore.GetByIdAsync("user-iso", conv2, prop1.ProposalId));
+            var wrongConvConfirm = await propStore.BeginConfirmationAsync("user-iso", conv2, prop1.ProposalId, oldUtc.AddMinutes(1), oldUtc.AddMinutes(2));
+            Assert.Equal(ReserveProposalConfirmationOutcome.NotFound, wrongConvConfirm.Outcome);
+
+            // Put conv1's proposal into ResultadoIncierto; leave conv2 eligible for retention purge
+            var res = await propStore.BeginConfirmationAsync("user-iso", conv1, prop1.ProposalId, oldUtc.AddMinutes(1), oldUtc.AddMinutes(2));
+            await propStore.MarkUncertainAsync("user-iso", conv1, prop1.ProposalId, res.AttemptId!.Value, "Crash", "Uncertain", oldUtc.AddMinutes(2));
+
+            var purge = await convStore.PurgeExpiredConversationsAsync(cutoffUtc, batchSize: 10);
+            Assert.Equal(1, purge.DeletedConversationsCount);
+            Assert.Equal(1, purge.DeferredForReconciliationCount);
+
+            // conv1 MUST still exist for reconciliation; conv2 MUST be purged
+            Assert.NotNull(await convStore.GetConversationAsync(conv1, "user-iso"));
+            Assert.Null(await convStore.GetConversationAsync(conv2, "user-iso"));
+        }
+
         private async Task<(Guid ConvId, Guid TurnId)> SeedConversationAndTurnAsync(string userId, string clientTurnId, DateTime now)
         {
             await using var ctx = CreateContext();

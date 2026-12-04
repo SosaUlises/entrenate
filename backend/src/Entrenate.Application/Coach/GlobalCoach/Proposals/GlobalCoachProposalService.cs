@@ -211,6 +211,38 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
             return BuildAdaptationSummary(saved, proposal, requestSnapshot.RoutineDayName);
         }
 
+        public async Task<GlobalCoachProposalSummaryDto> RefreshProposalSummaryAsync(
+            Guid conversationId,
+            GlobalCoachProposalSummaryDto cachedSummary,
+            CancellationToken cancellationToken = default)
+        {
+            var userId = RequireUserId();
+            var record = await _store.GetByIdAsync(userId, conversationId, cachedSummary.ProposalId, cancellationToken);
+            if (record is null)
+            {
+                return cachedSummary with
+                {
+                    Status = EstadoPropuestaConversacionCoach.Cancelada.ToString(),
+                    IsConfirmable = false
+                };
+            }
+
+            var nowUtc = _timeProvider.GetUtcNow().UtcDateTime;
+            record = await ReconcileOrExpireReadViewAsync(userId, record, nowUtc, cancellationToken);
+            var isConfirmable = record.IsFeasible &&
+                record.Status == EstadoPropuestaConversacionCoach.PendienteConfirmacion &&
+                record.ExpiresAtUtc > nowUtc;
+
+            return cachedSummary with
+            {
+                Status = record.Status.ToString(),
+                IsFeasible = record.IsFeasible,
+                IsConfirmable = isConfirmable,
+                ExpiresAtUtc = record.ExpiresAtUtc,
+                CreatedResourceId = record.CreatedResourceId
+            };
+        }
+
         public async Task<GlobalCoachProposalDetailDto?> GetProposalAsync(
             Guid conversationId,
             Guid proposalId,
@@ -274,6 +306,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
                         nowUtc,
                         cancellationToken);
 
+                    GlobalCoachDiagnostics.RecordProposalReconciled(reservation.Proposal.Type.ToString());
                     return BuildConfirmationResponse(executed ?? reservation.Proposal, resultDto, wasReplayed: true);
                 }
 
@@ -354,6 +387,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
                     _timeProvider.GetUtcNow().UtcDateTime,
                     CancellationToken.None);
 
+                GlobalCoachDiagnostics.RecordProposalConfirmed(proposal.Type.ToString(), !executionResult.CreatedNow);
                 return BuildConfirmationResponse(
                     completed ?? proposal,
                     executionResult.Result,
@@ -431,6 +465,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
                     return BuildConfirmationResponse(completed ?? proposal, resultDto, wasReplayed: false);
                 }
 
+                GlobalCoachDiagnostics.RecordProposalUncertain(proposal.Type.ToString());
                 await _store.MarkUncertainAsync(
                     userId,
                     conversationId,

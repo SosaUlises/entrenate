@@ -274,6 +274,39 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Proposals
             Assert.Equal(0, sender.ConfirmRoutineCalls);
         }
 
+        [Fact]
+        public async Task RefreshProposalSummary_ReflectsLiveCancelledOrExecutedStateOnReplayedTurn()
+        {
+            var store = new InMemoryProposalStore();
+            var sender = new StubProposalSender();
+            var proposalService = CreateProposalService(store, sender, BaseUtc);
+            var convService = new InMemoryConversationService(store);
+            var contextBuilder = new StubContextBuilder(CreateSnapshot(hasProfile: true, hasActiveRoutine: false, hasActiveSession: false));
+            var resolver = new GlobalCoachEntityResolver(new StubExerciseRepository([]), contextBuilder);
+            var modelProvider = new StubModelProvider();
+            var orchestrator = new GlobalCoachOrchestrator(
+                convService,
+                contextBuilder,
+                new GlobalCoachIntentRouter(modelProvider),
+                new GlobalCoachCapabilityDispatcher(contextBuilder, resolver, sender, proposalService),
+                new GlobalCoachResponseComposer(modelProvider, Options.Create(new GlobalCoachPersistenceOptions())),
+                Options.Create(new GlobalCoachModelOptions()),
+                proposalService);
+
+            var conv = await convService.CreateConversationAsync();
+            var t1 = await orchestrator.SendTurnAsync(conv.ConversationId, "live-1", "Preparame una rutina basada en mi perfil");
+            Assert.Equal("PendienteConfirmacion", t1.Proposal!.Status);
+            Assert.True(t1.Proposal.IsConfirmable);
+
+            // Cancel the proposal, then replay the exact same ClientTurnId
+            await proposalService.CancelProposalAsync(conv.ConversationId, t1.Proposal.ProposalId);
+            var replayed = await orchestrator.SendTurnAsync(conv.ConversationId, "live-1", "Preparame una rutina basada en mi perfil");
+
+            Assert.True(replayed.WasReplayed);
+            Assert.Equal("Cancelada", replayed.Proposal!.Status);
+            Assert.False(replayed.Proposal.IsConfirmable);
+        }
+
         private static GlobalCoachProposalService CreateProposalService(
             InMemoryProposalStore store,
             StubProposalSender sender,
@@ -627,6 +660,10 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Proposals
                 => Task.FromResult<GlobalCoachContextWindowDto?>(new GlobalCoachContextWindowDto(conversationId, [], _states.GetValueOrDefault(conversationId)));
             public Task<BeginGlobalCoachTurnResult> BeginTurnAsync(Guid conversationId, string clientTurnId, string userMessage, CancellationToken cancellationToken = default)
             {
+                var existing = _turns.FirstOrDefault(t => t.ConversationId == conversationId && t.ClientTurnId == clientTurnId && t.Status == EstadoTurnoConversacionalCoach.Completado);
+                if (existing is not null)
+                    return Task.FromResult(new BeginGlobalCoachTurnResult(BeginGlobalCoachTurnOutcome.ReplayedCompleted, existing, null));
+
                 var attemptId = Guid.NewGuid();
                 var turn = new GlobalCoachTurnDto(Guid.NewGuid(), conversationId, clientTurnId, _turns.Count + 1, userMessage, null, EstadoTurnoConversacionalCoach.Procesando, attemptId, null, null, BaseUtc, null);
                 _turns.Add(turn);

@@ -239,7 +239,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
                 throw new ArgumentException("La fecha de referencia debe estar en UTC.", nameof(asOfUtc));
 
             var cutoffUtc = referenceUtc.AddDays(-_options.RetentionDays);
-            return _store.PurgeExpiredConversationsAsync(cutoffUtc, cancellationToken);
+            return _store.PurgeExpiredConversationsAsync(cutoffUtc, _options.RetentionPurgeBatchSize, cancellationToken);
         }
 
         private string RequireAuthenticatedUserId()

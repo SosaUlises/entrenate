@@ -94,5 +94,6 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
 
     public sealed record PurgeExpiredConversationsResult(
         int DeletedConversationsCount,
-        DateTime CutoffUtc);
+        DateTime CutoffUtc,
+        int DeferredForReconciliationCount = 0);
 }

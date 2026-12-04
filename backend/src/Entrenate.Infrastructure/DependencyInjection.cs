@@ -385,6 +385,7 @@ namespace Entrenate.Infrastructure
             services.AddSingleton<MemoryLiveCoachSessionConversationStore>();
             services.AddSingleton<ILiveCoachSessionConversationStore>(services => services.GetRequiredService<MemoryLiveCoachSessionConversationStore>());
             services.AddHostedService<LiveCoachExpiredEntryCleanup>();
+            services.AddHostedService<GlobalCoachRetentionCleanupService>();
 
 
 

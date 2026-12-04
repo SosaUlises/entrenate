@@ -70,6 +70,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     sanitized,
                     capabilityResult.GroundingExpectations))
             {
+                GlobalCoachDiagnostics.RecordGroundingFallback();
                 return GlobalCoachPersonality.SanitizeCoachAnswer(
                     capabilityResult.DeterministicFallbackAnswer,
                     _persistenceOptions.MaxCoachResponseChars);
