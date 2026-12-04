@@ -3,8 +3,8 @@
 - Identidad: Inteligencia en movimiento
 - North Star: Menos celular. Más entrenamiento.
 - Rama: `feat/redesign`
-- Fase: 02.B (tras 02.A); experiencia objetivo completada por Fase 03 y dependencias funcionales posteriores.
-- Estado: composición V2 aprobada por el responsable del producto; implementación y QA pendientes.
+- Fase: 02.B (cerrada) → 03.C.2 + Final Experience Polish (implementada y habilitada en dev local con `NEXT_PUBLIC_GLOBAL_COACH_ENABLED=true`, pendiente de revisión final y commit).
+- Estado: composición V2 refinada (ritmo vertical compacto con `ResizeObserver` en `AppShell`, 3 sugerencias educativas visibles sobre el composer en `390×844` y `1440×900`, CTA principal visible desde `320×568`, título «Series completadas» en `readyToFinish` y preservación íntegra de `02.B` con flag deshabilitado).
 - Autoridad: `DESIGN.md`, `docs/design-system.md`, `00-app-shell.md`.
 
 ## 1. Intención de producto

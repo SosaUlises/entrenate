@@ -12,6 +12,7 @@ import {
 import { cn } from "@/lib/class-names";
 
 const BOTTOM_THRESHOLD_PX = 96;
+const JUMP_BUTTON_THRESHOLD_PX = 180;
 
 export type ConversationThreadProps = {
   /** Change trigger (e.g. turn count or processing state) that auto-scrolls when user is at bottom. */
@@ -44,6 +45,13 @@ export function ConversationThread({
     if (!el) return true;
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     return distanceFromBottom <= BOTTOM_THRESHOLD_PX;
+  }, []);
+
+  const checkFarFromBottom = useCallback(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return false;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    return distanceFromBottom > JUMP_BUTTON_THRESHOLD_PX;
   }, []);
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = "smooth") => {
@@ -96,13 +104,13 @@ export function ConversationThread({
     const frame = window.requestAnimationFrame(() => {
       if (isNearBottomRef.current) {
         scrollToBottom("smooth");
-      } else {
+      } else if (checkFarFromBottom()) {
         setShowJumpToBottom(true);
       }
     });
 
     return () => window.cancelAnimationFrame(frame);
-  }, [autoScrollKey, scrollToBottom]);
+  }, [autoScrollKey, checkFarFromBottom, scrollToBottom]);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
@@ -110,13 +118,13 @@ export function ConversationThread({
         aria-live="polite"
         aria-relevant="additions"
         className={cn(
-          "min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 min-[360px]:px-5 sm:py-6",
+          "coach-scrollbar min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-4 pb-8 min-[360px]:px-5 sm:pt-5",
           className,
         )}
         onScroll={handleScroll}
         ref={scrollContainerRef}
       >
-        <div className="flex flex-col gap-6">
+        <div className="flex flex-col gap-5">
           {hasOlderMessages && onLoadOlder ? (
             <div className="flex justify-center">
               <button
@@ -141,13 +149,13 @@ export function ConversationThread({
       </div>
 
       {showJumpToBottom ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center px-4">
+        <div className="pointer-events-none absolute right-4 bottom-2.5 flex justify-end">
           <button
-            className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated px-4 text-[0.8125rem] font-semibold text-text-primary shadow-elevated transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
+            className="pointer-events-auto inline-flex min-h-11 items-center gap-1.5 rounded-full border border-border-strong bg-surface-elevated/95 px-3.5 text-[0.8125rem] font-semibold text-text-primary shadow-elevated transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
             onClick={() => scrollToBottom("smooth")}
             type="button"
           >
-            <ArrowDown aria-hidden="true" size={15} strokeWidth={2.2} />
+            <ArrowDown aria-hidden="true" size={14} strokeWidth={2.2} />
             Ir al último mensaje
           </button>
         </div>

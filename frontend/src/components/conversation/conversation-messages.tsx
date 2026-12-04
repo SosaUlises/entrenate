@@ -22,7 +22,7 @@ export function UserMessage({
     <div className={cn("flex flex-col items-end gap-1", className)}>
       <div
         className={cn(
-          "max-w-[85%] rounded-card bg-surface-interactive px-4 py-3 text-base leading-[1.6] whitespace-pre-wrap break-words text-text-primary",
+          "w-fit max-w-[86%] rounded-card bg-surface-interactive px-3.5 py-2.5 text-base leading-[1.5] whitespace-pre-wrap break-words text-text-primary",
           status === "error" && "border border-error/50",
         )}
       >

@@ -666,3 +666,10 @@ Global Coach frontend access is centralized under `frontend/src/features/coach/g
 - Discarding a stale client response on route change or unmount does **not** cancel an in-flight backend turn.
 
 *(Browser + live backend validation for Global Coach is executed starting in Fase `03.C.2`.)*
+
+### Availability gate & Home/Conversation integration (`03.C.2`)
+
+- `env.globalCoachEnabled` (`NEXT_PUBLIC_GLOBAL_COACH_ENABLED === "true"`) controls availability of Coach Home V2 and `/coach/c/[conversationId]` so incomplete stages are not exposed by default in production.
+- `AppShellBottomSlot` (`frontend/src/components/layout/app-shell.tsx`) mounts the Home `ConversationComposer` directly above the integrated navigation bar and adjusts `<main>` bottom padding without prop-drilling through App Router layouts.
+- `/coach/c/[conversationId]` renders through `AppShell` in immersive passthrough mode (no bottom nav, no duplicate AppShell header) inside `ConversationShell mode="page"`.
+- `AppShell` clears all transient handoff drafts (`clearAllInitialTurnHandoffs()`) on logout to prevent cross-user recovery.

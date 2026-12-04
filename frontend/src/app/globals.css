@@ -104,6 +104,35 @@
   html {
     min-height: 100%;
     background: var(--background);
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .coach-scrollbar {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .coach-scrollbar::-webkit-scrollbar,
+  html::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .coach-scrollbar::-webkit-scrollbar-track,
+  html::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .coach-scrollbar::-webkit-scrollbar-thumb,
+  html::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 9999px;
+  }
+
+  .coach-scrollbar::-webkit-scrollbar-thumb:hover,
+  html::-webkit-scrollbar-thumb:hover {
+    background: var(--text-muted);
   }
 
   body {

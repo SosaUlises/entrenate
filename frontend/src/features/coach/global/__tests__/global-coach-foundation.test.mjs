@@ -59,6 +59,7 @@ const handoffDraft = await import("../utils/global-coach-handoff-draft.ts");
 const service = await import("../services/global-coach.service.ts");
 const apiClient = await import("@/services/api-client.ts");
 const appNav = await import("@/components/layout/app-navigation.ts");
+const homeSuggestions = await import("@/features/home/home-coach-suggestions.ts");
 
 const VALID_UUID_1 = "11111111-2222-3333-4444-555555555555";
 const VALID_UUID_2 = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee";
@@ -441,4 +442,40 @@ test("app-navigation treats /coach/c/[conversationId] as immersive (no bottom na
   assert.equal(appNav.shouldShowBottomNav("/routines"), true);
   assert.equal(appNav.shouldShowBottomNav("/coach/routines"), true);
   assert.equal(appNav.shouldShowBottomNav("/training"), false);
+});
+
+test("Home V2 prompt suggestions stay within 3 items, <= 500 chars, and avoid internal module jargon", () => {
+  const sets = [
+    homeSuggestions.NO_ROUTINES_PROMPT_SUGGESTIONS,
+    homeSuggestions.ROUTINES_AVAILABLE_PROMPT_SUGGESTIONS,
+    homeSuggestions.ACTIVE_SESSION_PROMPT_SUGGESTIONS,
+  ];
+  const forbiddenTerms = /Routine Planner|Adaptive Training|Progress Coach|Post-Session|Live Coach|Global Coach/i;
+
+  for (const list of sets) {
+    assert.ok(list.length >= 1 && list.length <= 3);
+    for (const item of list) {
+      assert.ok(item.label.trim().length > 0);
+      assert.ok(item.message.trim().length > 0 && item.message.length <= 500);
+      assert.equal(forbiddenTerms.test(item.label), false);
+      assert.equal(forbiddenTerms.test(item.message), false);
+    }
+  }
+});
+
+test("normalizeConversationSummary accepts exact backend GlobalCoachConversationSummaryDto with lastSequence", () => {
+  const normalized = validation.normalizeConversationSummary({
+    conversationId: VALID_UUID_1,
+    createdAtUtc: "2026-12-04T11:00:00Z",
+    lastActivityAtUtc: "2026-12-04T11:00:00Z",
+    lastSequence: 0,
+    structuredState: null,
+  });
+  assert.deepEqual(normalized, {
+    conversationId: VALID_UUID_1,
+    createdAtUtc: "2026-12-04T11:00:00Z",
+    lastActivityAtUtc: "2026-12-04T11:00:00Z",
+    lastSequence: 0,
+    structuredState: null,
+  });
 });

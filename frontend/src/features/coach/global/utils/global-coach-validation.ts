@@ -489,9 +489,12 @@ export function normalizeConversationSummary(
   const conversationId = asNonEmptyString(raw.conversationId);
   const createdAtUtc = asNonEmptyString(raw.createdAtUtc);
   const lastActivityAtUtc = asNonEmptyString(raw.lastActivityAtUtc);
-  const turnCount = typeof raw.turnCount === "number" && raw.turnCount >= 0 ? raw.turnCount : null;
+  const lastSequence =
+    typeof raw.lastSequence === "number" && raw.lastSequence >= 0
+      ? raw.lastSequence
+      : null;
 
-  if (!conversationId || !createdAtUtc || !lastActivityAtUtc || turnCount === null) {
+  if (!conversationId || !createdAtUtc || !lastActivityAtUtc || lastSequence === null) {
     return null;
   }
 
@@ -499,7 +502,7 @@ export function normalizeConversationSummary(
     conversationId,
     createdAtUtc,
     lastActivityAtUtc,
-    turnCount,
+    lastSequence,
     structuredState: normalizeStructuredState(raw.structuredState),
   };
 }

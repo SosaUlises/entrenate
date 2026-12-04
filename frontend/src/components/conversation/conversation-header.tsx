@@ -39,7 +39,7 @@ export function ConversationHeader({
   return (
     <header
       className={cn(
-        "border-b border-border/70 bg-background px-4 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 min-[360px]:px-5",
+        "border-b border-border/70 bg-background px-4 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 min-[360px]:px-5",
         className,
       )}
     >
@@ -62,7 +62,7 @@ export function ConversationHeader({
           />
           {contextLabel ? (
             <h2
-              className="mt-1 max-w-full truncate text-center text-[0.8125rem] font-semibold leading-5 text-text-secondary"
+              className="mt-0.5 max-w-full truncate text-center text-[0.8125rem] font-semibold leading-4 text-text-secondary"
               id={titleId}
               title={contextLabel}
             >

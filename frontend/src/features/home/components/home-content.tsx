@@ -10,15 +10,20 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ConversationComposer } from "@/components/conversation";
+import { AppShellBottomSlot } from "@/components/layout/app-shell";
 import { Alert } from "@/components/ui/alert";
 import { Button, buttonClassName } from "@/components/ui/button";
-import { chipClassName } from "@/components/ui/chip";
+import { Chip, chipClassName } from "@/components/ui/chip";
 import {
   CoachEyes,
   type CoachExpression,
 } from "@/components/ui/coach-eyes";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useAuthenticatedUser } from "@/features/auth/context/authenticated-user-context";
+import { useGlobalCoachStarter } from "@/features/coach/global/hooks/use-global-coach-conversation";
+import { GLOBAL_COACH_MAX_MESSAGE_CHARS } from "@/features/coach/global/types/global-coach.types";
 import type { RoutineSummary } from "@/features/routines/types/routine.types";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
 import {
@@ -28,7 +33,14 @@ import {
 import { ActiveSessionRecoveryDialog } from "@/features/training/components/active-session-recovery-dialog";
 import type { TrainingSession } from "@/features/training/types/training.types";
 import { cn } from "@/lib/class-names";
+import { env } from "@/lib/env";
 import { getHomeStateAction, type HomeState } from "../actions/get-home-state.action";
+import {
+  ACTIVE_SESSION_PROMPT_SUGGESTIONS,
+  NO_ROUTINES_PROMPT_SUGGESTIONS,
+  ROUTINES_AVAILABLE_PROMPT_SUGGESTIONS,
+  type HomeCoachPromptSuggestion,
+} from "../home-coach-suggestions";
 import { SessionPickerSheet } from "./session-picker-sheet";
 
 type HomeViewState = { status: "loading" } | HomeState;
@@ -52,27 +64,44 @@ const NO_ROUTINES_COACH_SUGGESTIONS: readonly ToolSuggestion[] = [
   { href: "/coach", icon: SlidersHorizontal, label: "Herramientas del Coach" },
 ];
 
-function useCompactViewportHeight(): boolean {
-  const [isCompact, setIsCompact] = useState(false);
+type ViewportHeightTier = "ultra-compact" | "compact" | "standard";
+
+function useViewportHeightTier(): ViewportHeightTier {
+  const [tier, setTier] = useState<ViewportHeightTier>("standard");
 
   useEffect(() => {
     if (typeof window === "undefined" || !window.matchMedia) return;
-    const media = window.matchMedia("(max-height: 700px)");
-    const sync = () => setIsCompact(media.matches);
+    const ultraCompact = window.matchMedia("(max-height: 620px)");
+    const compact = window.matchMedia("(max-height: 780px)");
+    const sync = () => {
+      if (ultraCompact.matches) setTier("ultra-compact");
+      else if (compact.matches) setTier("compact");
+      else setTier("standard");
+    };
     sync();
-    media.addEventListener("change", sync);
-    return () => media.removeEventListener("change", sync);
+    ultraCompact.addEventListener("change", sync);
+    compact.addEventListener("change", sync);
+    return () => {
+      ultraCompact.removeEventListener("change", sync);
+      compact.removeEventListener("change", sync);
+    };
   }, []);
 
-  return isCompact;
+  return tier;
 }
 
 export function HomeContent() {
   const router = useRouter();
+  const user = useAuthenticatedUser();
   const { invalidateSession } = useTrainingProfileGate();
-  const isCompactHeight = useCompactViewportHeight();
+  const heightTier = useViewportHeightTier();
   const [state, setState] = useState<HomeViewState>({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
+  const [draft, setDraft] = useState("");
+
+  const globalCoachEnabled = env.globalCoachEnabled;
+  const { isStarting, startError, startWithMessage, clearStartError } =
+    useGlobalCoachStarter({ userScope: user.userId });
 
   useEffect(() => {
     let active = true;
@@ -99,22 +128,92 @@ export function HomeContent() {
     };
   }, [invalidateSession, requestKey, router]);
 
-  const handleUnauthenticated = () => {
+  const handleUnauthenticated = useCallback(() => {
     invalidateSession();
     router.replace("/login");
-  };
+  }, [invalidateSession, router]);
 
-  const handleReload = () => {
+  const handleReload = useCallback(() => {
     setState({ status: "loading" });
     setRequestKey((key) => key + 1);
-  };
+  }, []);
+
+  const handleStartGlobalConversation = useCallback(
+    async (message: string, clearDraftOnSuccess: boolean) => {
+      const result = await startWithMessage(message);
+      if (result.status === "ready") {
+        if (clearDraftOnSuccess) {
+          setDraft("");
+        }
+        router.push(`/coach/c/${result.conversationId}`);
+        return;
+      }
+
+      if (result.status === "unauthenticated") {
+        handleUnauthenticated();
+      }
+    },
+    [handleUnauthenticated, router, startWithMessage],
+  );
+
+  const handleComposerChange = useCallback(
+    (value: string) => {
+      setDraft(value);
+      if (startError) {
+        clearStartError();
+      }
+    },
+    [clearStartError, startError],
+  );
+
+  const handleComposerSubmit = useCallback(() => {
+    void handleStartGlobalConversation(draft, true);
+  }, [draft, handleStartGlobalConversation]);
+
+  const handleSelectPromptSuggestion = useCallback(
+    (suggestion: HomeCoachPromptSuggestion) => {
+      void handleStartGlobalConversation(suggestion.message, false);
+    },
+    [handleStartGlobalConversation],
+  );
+
+  const composerDisabled =
+    state.status === "loading" || state.status === "unauthenticated";
+
+  const bottomComposerNode = useMemo(() => {
+    if (!globalCoachEnabled) return null;
+    return (
+      <ConversationComposer
+        disabled={composerDisabled}
+        errorMessage={startError}
+        inputLabel="Consultale al Coach"
+        isSending={isStarting}
+        maxLength={GLOBAL_COACH_MAX_MESSAGE_CHARS}
+        onChange={handleComposerChange}
+        onSubmit={handleComposerSubmit}
+        placeholder="Decime qué necesitás..."
+        sendLabel="Enviar al Coach"
+        value={draft}
+      />
+    );
+  }, [
+    composerDisabled,
+    draft,
+    globalCoachEnabled,
+    handleComposerChange,
+    handleComposerSubmit,
+    isStarting,
+    startError,
+  ]);
+
+  let content: ReactNode;
 
   if (state.status === "loading" || state.status === "unauthenticated") {
-    return (
+    content = (
       <CoachHomeLayout
         expression="neutral"
         greeting="Cargando tu entrenamiento..."
-        isCompactHeight={isCompactHeight}
+        heightTier={heightTier}
         subtitle="Verificando tu estado actual."
       >
         <div
@@ -129,14 +228,12 @@ export function HomeContent() {
         </div>
       </CoachHomeLayout>
     );
-  }
-
-  if (state.status === "error") {
-    return (
+  } else if (state.status === "error") {
+    content = (
       <CoachHomeLayout
         expression="concern"
         greeting="No pude cargar tu entrenamiento."
-        isCompactHeight={isCompactHeight}
+        heightTier={heightTier}
         subtitle="No podemos confirmar si tenés una sesión activa. Volvé a intentar."
       >
         <CoachHomeCard
@@ -155,27 +252,37 @@ export function HomeContent() {
         </CoachHomeCard>
       </CoachHomeLayout>
     );
-  }
-
-  if (state.status === "active-session") {
-    return (
+  } else if (state.status === "active-session") {
+    content = (
       <ActiveSessionHome
-        isCompactHeight={isCompactHeight}
+        globalCoachEnabled={globalCoachEnabled}
+        heightTier={heightTier}
+        isStartingConversation={isStarting}
         onResolved={handleReload}
+        onSelectPromptSuggestion={handleSelectPromptSuggestion}
         onUnauthenticated={handleUnauthenticated}
         state={state}
       />
     );
-  }
-
-  if (state.status === "no-routines") {
-    return (
+  } else if (state.status === "no-routines") {
+    content = (
       <CoachHomeLayout
         expression="neutral"
         greeting="Empecemos juntos."
-        isCompactHeight={isCompactHeight}
-        subtitle="Vamos a encontrar tu forma de entrenar."
-        suggestions={NO_ROUTINES_COACH_SUGGESTIONS}
+        heightTier={heightTier}
+        isStartingConversation={isStarting}
+        onSelectPromptSuggestion={handleSelectPromptSuggestion}
+        promptSuggestions={
+          globalCoachEnabled ? NO_ROUTINES_PROMPT_SUGGESTIONS : undefined
+        }
+        subtitle={
+          globalCoachEnabled
+            ? "Estoy acá para ayudarte a entrenar mejor."
+            : "Vamos a encontrar tu forma de entrenar."
+        }
+        toolSuggestions={
+          globalCoachEnabled ? undefined : NO_ROUTINES_COACH_SUGGESTIONS
+        }
       >
         <CoachHomeCard
           eyebrow="Tu punto de partida"
@@ -207,30 +314,53 @@ export function HomeContent() {
         </CoachHomeCard>
       </CoachHomeLayout>
     );
+  } else {
+    content = (
+      <RoutinesAvailableHome
+        globalCoachEnabled={globalCoachEnabled}
+        heightTier={heightTier}
+        isStartingConversation={isStarting}
+        onResolved={handleReload}
+        onSelectPromptSuggestion={handleSelectPromptSuggestion}
+        onUnauthenticated={handleUnauthenticated}
+        routines={state.routines}
+      />
+    );
   }
 
   return (
-    <RoutinesAvailableHome
-      isCompactHeight={isCompactHeight}
-      onResolved={handleReload}
-      onUnauthenticated={handleUnauthenticated}
-      routines={state.routines}
-    />
+    <>
+      {content}
+      {bottomComposerNode ? (
+        <AppShellBottomSlot>{bottomComposerNode}</AppShellBottomSlot>
+      ) : null}
+    </>
   );
 }
 
 function ActiveSessionHome({
-  isCompactHeight,
+  globalCoachEnabled,
+  heightTier,
+  isStartingConversation,
   onResolved,
+  onSelectPromptSuggestion,
   onUnauthenticated,
   state,
 }: {
-  isCompactHeight: boolean;
+  globalCoachEnabled: boolean;
+  heightTier: ViewportHeightTier;
+  isStartingConversation: boolean;
   onResolved: () => void;
+  onSelectPromptSuggestion: (suggestion: HomeCoachPromptSuggestion) => void;
   onUnauthenticated: () => void;
   state: Extract<HomeState, { status: "active-session" }>;
 }) {
   const [confirmingCancellation, setConfirmingCancellation] = useState(false);
+
+  const promptSuggestions = globalCoachEnabled
+    ? ACTIVE_SESSION_PROMPT_SUGGESTIONS
+    : undefined;
+  const toolSuggestions = globalCoachEnabled ? undefined : DEFAULT_COACH_SUGGESTIONS;
 
   // Precedence preserved: stale recovery takes priority over ready-to-finish and active session.
   if (isStaleActiveSession(state.horaInicio)) {
@@ -238,9 +368,12 @@ function ActiveSessionHome({
       <CoachHomeLayout
         expression="neutral"
         greeting="Tenemos algo pendiente."
-        isCompactHeight={isCompactHeight}
+        heightTier={heightTier}
+        isStartingConversation={isStartingConversation}
+        onSelectPromptSuggestion={onSelectPromptSuggestion}
+        promptSuggestions={promptSuggestions}
         subtitle="Tu entrenamiento sigue guardado."
-        suggestions={DEFAULT_COACH_SUGGESTIONS}
+        toolSuggestions={toolSuggestions}
       >
         <CoachHomeCard
           eyebrow="Sesión pendiente"
@@ -296,9 +429,12 @@ function ActiveSessionHome({
       <CoachHomeLayout
         expression="joy"
         greeting="¡Gran trabajo!"
-        isCompactHeight={isCompactHeight}
+        heightTier={heightTier}
+        isStartingConversation={isStartingConversation}
+        onSelectPromptSuggestion={onSelectPromptSuggestion}
+        promptSuggestions={promptSuggestions}
         subtitle="Completaste las series previstas."
-        suggestions={DEFAULT_COACH_SUGGESTIONS}
+        toolSuggestions={toolSuggestions}
       >
         <CoachHomeCard
           eyebrow="Listo para finalizar"
@@ -323,7 +459,7 @@ function ActiveSessionHome({
               Ver mi historial
             </Link>
           }
-          title="Objetivos completados"
+          title="Series completadas"
         >
           <dl className="grid grid-cols-2 gap-4 border-t border-border/80 pt-3">
             <div className="min-w-0">
@@ -352,9 +488,12 @@ function ActiveSessionHome({
     <CoachHomeLayout
       expression="attention"
       greeting="Sigamos entrenando."
-      isCompactHeight={isCompactHeight}
+      heightTier={heightTier}
+      isStartingConversation={isStartingConversation}
+      onSelectPromptSuggestion={onSelectPromptSuggestion}
+      promptSuggestions={promptSuggestions}
       subtitle="Retomemos donde quedamos."
-      suggestions={DEFAULT_COACH_SUGGESTIONS}
+      toolSuggestions={toolSuggestions}
     >
       <CoachHomeCard
         eyebrow="Entrenamiento en curso"
@@ -407,13 +546,19 @@ function ActiveSessionHome({
 }
 
 function RoutinesAvailableHome({
-  isCompactHeight,
+  globalCoachEnabled,
+  heightTier,
+  isStartingConversation,
   onResolved,
+  onSelectPromptSuggestion,
   onUnauthenticated,
   routines,
 }: {
-  isCompactHeight: boolean;
+  globalCoachEnabled: boolean;
+  heightTier: ViewportHeightTier;
+  isStartingConversation: boolean;
   onResolved: () => void;
+  onSelectPromptSuggestion: (suggestion: HomeCoachPromptSuggestion) => void;
   onUnauthenticated: () => void;
   routines: RoutineSummary[];
 }) {
@@ -425,10 +570,19 @@ function RoutinesAvailableHome({
   return (
     <CoachHomeLayout
       expression="neutral"
-      greeting="¿Entrenamos hoy?"
-      isCompactHeight={isCompactHeight}
-      subtitle="Elegí cómo querés entrenar hoy."
-      suggestions={DEFAULT_COACH_SUGGESTIONS}
+      greeting={globalCoachEnabled ? "¿Cómo entrenamos hoy?" : "¿Entrenamos hoy?"}
+      heightTier={heightTier}
+      isStartingConversation={isStartingConversation}
+      onSelectPromptSuggestion={onSelectPromptSuggestion}
+      promptSuggestions={
+        globalCoachEnabled ? ROUTINES_AVAILABLE_PROMPT_SUGGESTIONS : undefined
+      }
+      subtitle={
+        globalCoachEnabled
+          ? "Estoy acá para ayudarte a entrenar mejor."
+          : "Elegí cómo querés entrenar hoy."
+      }
+      toolSuggestions={globalCoachEnabled ? undefined : DEFAULT_COACH_SUGGESTIONS}
     >
       <CoachHomeCard
         eyebrow="Tu entrenamiento"
@@ -489,52 +643,82 @@ function CoachHomeLayout({
   children,
   expression,
   greeting,
-  isCompactHeight,
+  heightTier,
+  isStartingConversation = false,
+  onSelectPromptSuggestion,
+  promptSuggestions,
   subtitle,
-  suggestions,
+  toolSuggestions,
 }: {
   children: ReactNode;
   expression: CoachExpression;
   greeting: string;
-  isCompactHeight: boolean;
+  heightTier: ViewportHeightTier;
+  isStartingConversation?: boolean;
+  onSelectPromptSuggestion?: (suggestion: HomeCoachPromptSuggestion) => void;
+  promptSuggestions?: readonly HomeCoachPromptSuggestion[];
   subtitle: string;
-  suggestions?: readonly ToolSuggestion[];
+  toolSuggestions?: readonly ToolSuggestion[];
 }) {
+  const eyesSize =
+    heightTier === "ultra-compact" ? 96 : heightTier === "compact" ? 112 : 128;
+
   return (
-    <div className="flex w-full flex-col gap-5 [@media(min-height:701px)]:gap-6">
+    <div className="flex w-full flex-col gap-3.5 [@media(min-height:760px)]:gap-4">
       <section
         aria-labelledby="coach-home-greeting"
-        className="flex flex-col items-center pt-1 text-center [@media(min-height:701px)]:pt-3"
+        className="flex flex-col items-center text-center"
       >
         <CoachEyes
           ambientMotion
           expression={expression}
           operationalState="available"
-          size={isCompactHeight ? 112 : 128}
+          size={eyesSize}
         />
         <h1
-          className="mt-2 font-brand text-[2rem] font-bold leading-[1.16] tracking-[-0.015em] text-text-primary [@media(max-height:700px)]:text-[1.75rem]"
+          className="mt-1.5 text-balance font-brand text-[1.75rem] font-bold leading-[1.15] tracking-[-0.015em] text-text-primary sm:text-[1.9375rem] [@media(max-height:620px)]:text-[1.5rem]"
           id="coach-home-greeting"
         >
           {greeting}
         </h1>
-        <p className="mt-2 max-w-md text-[0.9375rem] font-medium leading-6 text-text-secondary">
+        <p className="mt-1 max-w-md text-[0.9375rem] font-medium leading-[1.45] text-text-secondary">
           {subtitle}
         </p>
       </section>
 
       {children}
 
-      {suggestions && suggestions.length > 0 ? (
-        <section aria-labelledby="coach-home-tools-heading" className="pt-1">
+      {promptSuggestions && promptSuggestions.length > 0 && onSelectPromptSuggestion ? (
+        <section aria-labelledby="coach-home-prompts-heading">
+          <h2
+            className="text-center text-[0.8125rem] font-semibold leading-5 text-text-muted"
+            id="coach-home-prompts-heading"
+          >
+            Podés preguntarme
+          </h2>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            {promptSuggestions.slice(0, 3).map((item) => (
+              <Chip
+                disabled={isStartingConversation}
+                key={item.id}
+                onClick={() => onSelectPromptSuggestion(item)}
+                variant="suggestion"
+              >
+                {item.label}
+              </Chip>
+            ))}
+          </div>
+        </section>
+      ) : toolSuggestions && toolSuggestions.length > 0 ? (
+        <section aria-labelledby="coach-home-tools-heading">
           <h2
             className="text-center text-[0.8125rem] font-semibold leading-5 text-text-muted"
             id="coach-home-tools-heading"
           >
             ¿En qué te ayudo?
           </h2>
-          <div className="mt-3 flex flex-wrap justify-center gap-2">
-            {suggestions.map((item) => {
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            {toolSuggestions.map((item) => {
               const Icon = item.icon;
               return (
                 <Link
@@ -579,7 +763,7 @@ function CoachHomeCard({
   return (
     <section
       aria-labelledby="coach-home-card-title"
-      className="rounded-container border border-border bg-surface-elevated p-4 sm:p-5"
+      className="rounded-container border border-border bg-surface-elevated p-3.5 sm:p-4"
     >
       <p
         className={cn(
@@ -590,15 +774,15 @@ function CoachHomeCard({
         {eyebrow}
       </p>
       <h2
-        className="mt-1.5 break-words font-brand text-[1.375rem] font-semibold leading-[1.24] text-text-primary"
+        className="mt-1 break-words font-brand text-[1.25rem] font-semibold leading-[1.24] text-text-primary sm:text-[1.375rem]"
         id="coach-home-card-title"
       >
         {title}
       </h2>
 
-      {children ? <div className="mt-2">{children}</div> : null}
+      {children ? <div className="mt-1.5">{children}</div> : null}
 
-      <div className="mt-5 flex flex-col items-center gap-1.5">
+      <div className="mt-3.5 flex flex-col items-center gap-1">
         {primaryAction}
         {secondaryAction}
       </div>

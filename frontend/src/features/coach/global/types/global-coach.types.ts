@@ -86,7 +86,7 @@ export type GlobalCoachConversationSummary = {
   conversationId: string;
   createdAtUtc: string;
   lastActivityAtUtc: string;
-  turnCount: number;
+  lastSequence: number;
   structuredState: GlobalCoachStructuredState | null;
 };
 

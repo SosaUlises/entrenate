@@ -5,6 +5,7 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type FormEvent,
   type KeyboardEvent,
   type ReactNode,
@@ -50,6 +51,7 @@ export function ConversationComposer({
   const internalRef = useRef<HTMLTextAreaElement>(null);
   const textareaRef = inputRef ?? internalRef;
   const textareaId = useId();
+  const [isMultiline, setIsMultiline] = useState(false);
 
   const trimmed = value.trim();
   const isTooLong = value.length > maxLength;
@@ -57,7 +59,7 @@ export function ConversationComposer({
   const showCounter = value.length > 0;
   const canSubmit = trimmed.length > 0 && !isTooLong && !isSending && !disabled;
 
-  // Bounded auto-grow with internal scroll past max height.
+  // Bounded auto-grow with internal scroll past max height and capsule->rounded transition.
   useEffect(() => {
     const el = textareaRef.current;
     if (!el) return;
@@ -66,6 +68,7 @@ export function ConversationComposer({
     el.style.height = `${nextHeight}px`;
     el.style.overflowY =
       el.scrollHeight > MAX_TEXTAREA_HEIGHT_PX ? "auto" : "hidden";
+    setIsMultiline(value.includes("\n") || el.scrollHeight > 44);
   }, [textareaRef, value]);
 
   function handleFormSubmit(event: FormEvent<HTMLFormElement>) {
@@ -89,7 +92,12 @@ export function ConversationComposer({
   const activeError = isTooLong
     ? `La consulta no puede superar los ${maxLength} caracteres.`
     : errorMessage;
-  const describedBy = activeError ? `${counterId} ${errorId}` : counterId;
+  const showFooterRow = Boolean(activeError) || showCounter;
+  const describedBy = showFooterRow
+    ? activeError
+      ? `${counterId} ${errorId}`
+      : counterId
+    : undefined;
 
   return (
     <form
@@ -104,16 +112,17 @@ export function ConversationComposer({
 
       <div
         className={cn(
-          "flex items-end gap-2 rounded-container border bg-surface-elevated p-2 pl-4 transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] motion-reduce:transition-none",
+          "flex items-end gap-1.5 border bg-surface-elevated p-1 pl-4 transition-[border-color,border-radius] duration-[var(--motion-standard)] ease-[var(--ease-precise)] motion-reduce:transition-none",
+          isMultiline ? "rounded-container" : "rounded-[1.625rem]",
           isTooLong
             ? "border-error"
-            : "border-border-control focus-within:border-focus",
+            : "border-border hover:border-border-strong focus-within:border-focus",
         )}
       >
         <textarea
           aria-describedby={describedBy}
           aria-invalid={isTooLong || undefined}
-          className="max-h-36 min-h-11 w-full min-w-0 resize-none bg-transparent py-2.5 text-base leading-[1.5] text-text-primary caret-thermal-accent outline-none placeholder:text-text-muted disabled:cursor-wait disabled:opacity-65"
+          className="max-h-36 min-h-10 w-full min-w-0 self-center resize-none bg-transparent py-2 text-base leading-[1.45] text-text-primary caret-thermal-accent outline-none placeholder:text-text-muted disabled:cursor-wait disabled:opacity-65"
           disabled={disabled || isSending}
           id={textareaId}
           onChange={(event) => onChange(event.target.value)}
@@ -140,39 +149,41 @@ export function ConversationComposer({
           {isSending ? (
             <Spinner className="size-4 text-text-muted" label="Enviando consulta" />
           ) : (
-            <ArrowUp aria-hidden="true" size={20} strokeWidth={2.25} />
+            <ArrowUp aria-hidden="true" size={18} strokeWidth={2.25} />
           )}
         </button>
       </div>
 
-      <div className="mt-1.5 flex min-h-5 items-start justify-between gap-3 px-1">
-        <div className="min-w-0 flex-1">
-          {activeError ? (
-            <p
-              className="text-[0.8125rem] leading-5 text-error"
-              id={errorId}
-              role="alert"
-            >
-              {activeError}
-            </p>
-          ) : null}
+      {showFooterRow ? (
+        <div className="mt-1.5 flex min-h-5 items-start justify-between gap-3 px-1">
+          <div className="min-w-0 flex-1">
+            {activeError ? (
+              <p
+                className="text-[0.8125rem] leading-5 text-error"
+                id={errorId}
+                role="alert"
+              >
+                {activeError}
+              </p>
+            ) : null}
+          </div>
+          <span
+            className={cn(
+              "shrink-0 text-[0.8125rem] tabular-data",
+              !showCounter
+                ? "sr-only"
+                : isTooLong
+                  ? "font-semibold text-error"
+                  : isNearLimit
+                    ? "font-semibold text-warning"
+                    : "font-medium text-text-muted",
+            )}
+            id={counterId}
+          >
+            {value.length}/{maxLength}
+          </span>
         </div>
-        <span
-          className={cn(
-            "shrink-0 text-[0.8125rem] tabular-data",
-            !showCounter
-              ? "sr-only"
-              : isTooLong
-                ? "font-semibold text-error"
-                : isNearLimit
-                  ? "font-semibold text-warning"
-                  : "font-medium text-text-muted",
-          )}
-          id={counterId}
-        >
-          {value.length}/{maxLength}
-        </span>
-      </div>
+      ) : null}
     </form>
   );
 }
