@@ -1,9 +1,9 @@
 "use client";
 
-import { AlertCircle, ArrowRight } from "lucide-react";
+import { AlertCircle } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, type ReactNode } from "react";
+import { useCallback } from "react";
 import {
   CoachMessage,
   ConversationComposer,
@@ -16,7 +16,6 @@ import {
   UserMessage,
 } from "@/components/conversation";
 import { buttonClassName } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
 import type {
   CoachExpression,
   CoachOperationalState,
@@ -30,9 +29,10 @@ import { useGlobalCoachConversation } from "../hooks/use-global-coach-conversati
 import {
   GLOBAL_COACH_MAX_MESSAGE_CHARS,
   GLOBAL_COACH_TURN_STATUS,
-  type GlobalCoachNormalizedTurn,
 } from "../types/global-coach.types";
+import { getClarificationDisplayAnswer } from "../utils/global-coach-structured";
 import { isValidUuid } from "../utils/global-coach-validation";
+import { GlobalCoachStructuredContent } from "./structured/global-coach-structured-content";
 
 export type GlobalCoachConversationViewProps = {
   conversationId: string;
@@ -236,22 +236,28 @@ export function GlobalCoachConversationView({
               turn.proposal?.proposalId ?? "",
             ].filter(Boolean);
 
-            const structuredSlot = buildTurnStructuredAddon({
-              isLatestTurn,
-              isSending,
-              onSelectClarificationOption: (optionText) => {
-                void sendMessage(optionText);
-              },
-              turn,
-            });
+            const hasStructuredAddon = Boolean(
+              turn.structuredContent ||
+                turn.clarification ||
+                turn.proposal ||
+                turn.handoff,
+            );
+            const structuredSlot = hasStructuredAddon ? (
+              <GlobalCoachStructuredContent
+                isLatestTurn={isLatestTurn}
+                isSending={isSending}
+                onSelectClarificationOption={(optionText) => {
+                  void sendMessage(optionText);
+                }}
+                turn={turn}
+              />
+            ) : undefined;
 
-            const displayAnswer =
-              isLatestTurn &&
-              turn.clarification &&
-              turn.clarification.options.length > 0 &&
-              turn.clarification.code === "select_routine_day"
-                ? "¿Qué entrenamiento querés adaptar?"
-                : turn.answer;
+            const displayAnswer = getClarificationDisplayAnswer(
+              turn.clarification,
+              turn.answer,
+              isLatestTurn,
+            );
 
             return (
               <div className="flex flex-col gap-4" key={turn.turnId}>
@@ -310,122 +316,4 @@ export function GlobalCoachConversationView({
       )}
     </ConversationShell>
   );
-}
-
-function buildTurnStructuredAddon({
-  isLatestTurn,
-  isSending,
-  onSelectClarificationOption,
-  turn,
-}: {
-  isLatestTurn: boolean;
-  isSending: boolean;
-  onSelectClarificationOption: (option: string) => void;
-  turn: GlobalCoachNormalizedTurn;
-}): ReactNode {
-  const blocks: ReactNode[] = [];
-
-  if (turn.clarification) {
-    const showInteractiveOptions =
-      isLatestTurn && turn.clarification.options.length > 0;
-    const normalizedAnswer = (turn.answer ?? "").trim();
-    const normalizedQuestion = turn.clarification.question.trim();
-    const isConciseRoutineDayPrompt =
-      showInteractiveOptions && turn.clarification.code === "select_routine_day";
-    const showQuestion =
-      !isConciseRoutineDayPrompt &&
-      normalizedQuestion.length > 0 &&
-      normalizedQuestion !== normalizedAnswer;
-
-    if (showInteractiveOptions) {
-      blocks.push(
-        <div className="flex flex-col gap-3" key="clarification">
-          {showQuestion ? (
-            <p className="text-sm font-medium leading-6 text-text-secondary">
-              {turn.clarification.question}
-            </p>
-          ) : null}
-          <div className="flex flex-wrap gap-2">
-            {turn.clarification.options.map((option) => (
-              <Chip
-                disabled={isSending}
-                key={option}
-                onClick={() => onSelectClarificationOption(option)}
-                variant="suggestion"
-              >
-                {option}
-              </Chip>
-            ))}
-          </div>
-        </div>,
-      );
-    } else if (showQuestion) {
-      blocks.push(
-        <div
-          className="rounded-card border border-border bg-surface-elevated p-4"
-          key="clarification"
-        >
-          <p className="text-sm font-medium leading-6 text-text-primary">
-            {turn.clarification.question}
-          </p>
-        </div>,
-      );
-    }
-  }
-
-  if (turn.proposal) {
-    const fallbackHref =
-      turn.proposal.type === "PlanificacionRutina"
-        ? "/coach/routines"
-        : "/routines";
-    const fallbackLabel =
-      turn.proposal.type === "PlanificacionRutina"
-        ? "Ir al planificador de rutinas"
-        : "Ir a mis rutinas";
-
-    blocks.push(
-      <div
-        className="rounded-card border border-border bg-surface-elevated p-4"
-        key="proposal-stage-notice"
-      >
-        <p className="text-[0.8125rem] font-semibold leading-5 text-thermal-accent">
-          Propuesta preparada (pendiente)
-        </p>
-        <p className="mt-1 font-brand text-base font-semibold text-text-primary">
-          {turn.proposal.title}
-        </p>
-        <p className="mt-1.5 text-sm leading-5 text-text-secondary">
-          La revisión y confirmación de propuestas desde la conversación global
-          todavía no está disponible en esta etapa. Esta propuesta no fue
-          aplicada a tu entrenamiento.
-        </p>
-        <div className="mt-3">
-          <Link
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-control-sm text-sm font-semibold text-text-primary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-thermal-accent focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
-            href={fallbackHref}
-          >
-            <span>{fallbackLabel}</span>
-            <ArrowRight aria-hidden="true" size={16} strokeWidth={2} />
-          </Link>
-        </div>
-      </div>,
-    );
-  }
-
-  if (turn.handoff) {
-    blocks.push(
-      <div key="handoff">
-        <Link
-          className="inline-flex min-h-11 items-center gap-1.5 rounded-control-sm border border-border bg-surface-elevated px-4 text-sm font-semibold text-text-primary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:border-border-strong hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
-          href={turn.handoff.route}
-        >
-          <span>{turn.handoff.label}</span>
-          <ArrowRight aria-hidden="true" size={16} strokeWidth={2} />
-        </Link>
-      </div>,
-    );
-  }
-
-  if (blocks.length === 0) return null;
-  return <div className="flex flex-col gap-3">{blocks}</div>;
 }

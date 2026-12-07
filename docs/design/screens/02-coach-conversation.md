@@ -3,7 +3,7 @@
 **Producto:** Entrenate  
 **Identidad:** Inteligencia en movimiento  
 **Rama de migración:** `feat/redesign`  
-**Estado:** primitivas compartidas cerradas (`03.A.1`–`03.A.2.3`); ruta global inmersiva `/coach/c/[conversationId]` implementada y refinada en `03.C.2` (habilitada en dev con `NEXT_PUBLIC_GLOBAL_COACH_ENABLED=true`; incluye scrollbar discreto Acero Térmico, botón «Ir al último mensaje» no intrusivo, estado único «Conversación no disponible», `CoachResponseMarkdown` con encabezados compactos e itálicas, aclaraciones sin duplicación y personalidad más concisa en `GlobalCoachPersonality`; sin tarjetas deportivas definitivas ni confirmación global en UI todavía).
+**Estado:** primitivas compartidas (`03.A.1`–`03.A.2.3`) y conversación global inmersiva (`/coach/c/[conversationId]`, `03.C.2`) cerradas; **Structured Responses V1 (`03.C.3`)** implementadas para los 7 `kind` reales (`training_profile`, `routine_summary`, `recent_history`, `exercise_progress` sin gráficos ficticios, `post_session_summary`, `routine_proposal` y `session_adaptation_proposal` en modo informativo con los 8 estados reales y sin confirmación/cancelación todavía), pendientes de revisión visual y commit.
 **Ubicación en repositorio:** `docs/design/screens/02-coach-conversation.md`
 
 ## 1. Propósito y alcance
