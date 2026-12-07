@@ -176,9 +176,66 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     UsedDeterministicRoute: true);
             }
 
-            // 1d. Confirmation to use current profile after RoutinePlanning mismatch clarification
-            if (string.Equals(state?.PendingClarificationCode, "confirm_routine_with_current_profile", StringComparison.Ordinal) &&
-                GlobalCoachProposalParameterExtractor.ExplicitlyAcceptsCurrentProfile(userMessage))
+            // 1d. Follow-ups on pending RoutinePlanning clarifications (explicit profile acceptance,
+            // focus clarification choice, safety block follow-up, or short ambiguous replies that
+            // must NOT silently discard constraints or bypass safety)
+            if (string.Equals(state?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.SafetyConservativeCode, StringComparison.Ordinal) &&
+                (GlobalCoachProposalParameterExtractor.ExplicitlyAcceptsCurrentProfile(userMessage) ||
+                 GlobalCoachRoutineConstraintGuard.IsAmbiguousShortFollowUp(userMessage)))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.RoutinePlanning,
+                    null, null, null, false, null,
+                    UsedDeterministicRoute: true);
+            }
+
+            if (string.Equals(state?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode, StringComparison.Ordinal) &&
+                (GlobalCoachProposalParameterExtractor.ExplicitlyAcceptsCurrentProfile(userMessage) ||
+                 GlobalCoachRoutineConstraintGuard.IsAmbiguousShortFollowUp(userMessage) ||
+                 text.StartsWith("dale pero ", StringComparison.Ordinal) ||
+                 text.StartsWith("si pero ", StringComparison.Ordinal) ||
+                 text.StartsWith("ok pero ", StringComparison.Ordinal)))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.RoutinePlanning,
+                    null, null, null, false, null,
+                    UsedDeterministicRoute: true);
+            }
+
+            if (string.Equals(state?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode, StringComparison.Ordinal) &&
+                !looksLikeQuestion &&
+                (text.Contains("hoy") ||
+                 text.Contains("priorizar") ||
+                 text.Contains("prioridad") ||
+                 text.Contains("semanal") ||
+                 GlobalCoachProposalParameterExtractor.ExplicitlyAcceptsCurrentProfile(userMessage) ||
+                 GlobalCoachRoutineConstraintGuard.IsAmbiguousShortFollowUp(userMessage)))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.RoutinePlanning,
+                    null, null, null, false, null,
+                    UsedDeterministicRoute: true);
+            }
+
+            // 1e. Explicit refusal to change routine, directed substitution, or "entrenar <músculo> hoy"
+            if (text.Contains("no quiero cambiar mi rutina") ||
+                text.Contains("no cambies mi rutina") ||
+                text.Contains("cambiame el ") ||
+                text.Contains("cambiame la ") ||
+                text.Contains("por otro ejercicio"))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.RoutinePlanning,
+                    null, null, null, false, null,
+                    UsedDeterministicRoute: true);
+            }
+
+            if (!text.Contains("rutina") &&
+                text.Contains("hoy") &&
+                text.Contains("entrenar") &&
+                !text.Contains("livian") &&
+                !text.Contains("minutos") &&
+                GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage) is not null)
             {
                 return new GlobalCoachRoutingDecision(
                     GlobalCoachIntent.RoutinePlanning,
@@ -261,7 +318,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             }
 
             if (text is "mi rutina" or "cual es mi rutina" or "cual es mi rutina activa" or "que rutina tengo" or "que rutina tengo activa" ||
-                text.Contains("que ejercicios tengo en mi rutina"))
+                text.Contains("que ejercicios tengo en mi rutina") ||
+                (text.Contains("que ejercicios") && text.Contains("mi rutina")))
             {
                 return new GlobalCoachRoutingDecision(
                     GlobalCoachIntent.ActiveRoutineQuery,

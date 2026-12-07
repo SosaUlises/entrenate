@@ -599,6 +599,94 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             GlobalCoachStructuredState? currentState,
             CancellationToken cancellationToken)
         {
+            var normalizedText = GlobalCoachEntityResolver.NormalizeText(userMessage);
+
+            // Handle follow-up choices when clarify_routine_focus is pending
+            if (string.Equals(currentState?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode, StringComparison.Ordinal))
+            {
+                if (normalizedText.Contains("hoy"))
+                {
+                    var muscle = GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage) ?? "ese grupo muscular";
+                    return BuildTrainMuscleTodayResponse(snapshot, muscle);
+                }
+
+                if (normalizedText.Contains("priorizar") ||
+                    normalizedText.Contains("prioridad") ||
+                    normalizedText.Contains("semanal"))
+                {
+                    var muscle = GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage) ?? "un grupo muscular específico";
+                    var msg =
+                        $"Puedo prepararte una rutina general basada en tu perfil, pero todavía no puedo darle una prioridad específica a {muscle} dentro de la planificación semanal. Si querés, puedo armar una rutina general con tu perfil actual o podés revisar tus rutinas actuales.";
+                    return new GlobalCoachCapabilityExecutionResult(
+                        DeterministicFallbackAnswer: msg,
+                        SkipLlmComposer: true,
+                        GroundedFacts: null,
+                        StructuredContent: null,
+                        Clarification: new GlobalCoachClarificationDto(
+                            GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode,
+                            "¿Querés generar una rutina general con tu perfil actual?",
+                            ["Usar mi perfil actual"]),
+                        Handoff: new GlobalCoachHandoffDto("routines", "Ver mis rutinas", "/routines"),
+                        UpdatedState: new GlobalCoachStructuredState(
+                            ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode));
+                }
+
+                if (GlobalCoachRoutineConstraintGuard.IsAmbiguousShortFollowUp(userMessage))
+                {
+                    var msg =
+                        "Todavía necesito confirmar qué preferís antes de generar una propuesta: ¿entrenar hoy un día de tu rutina actual o revisar las opciones para tu rutina semanal?";
+                    var options = snapshot.ActiveRoutine is { Days.Count: > 0 }
+                        ? new[] { "Entrenar hoy", "Priorizar en mi rutina" }
+                        : new[] { "Priorizar en mi rutina", "Usar mi perfil actual" };
+
+                    return new GlobalCoachCapabilityExecutionResult(
+                        DeterministicFallbackAnswer: msg,
+                        SkipLlmComposer: true,
+                        GroundedFacts: null,
+                        StructuredContent: null,
+                        Clarification: new GlobalCoachClarificationDto(
+                            GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode,
+                            msg,
+                            options),
+                        Handoff: null,
+                        UpdatedState: new GlobalCoachStructuredState(
+                            ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode));
+                }
+            }
+
+            // Preserve pending profile/constraint confirmation when user replies ambiguously ("dale", "cuatro días", "sí")
+            if (string.Equals(currentState?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode, StringComparison.Ordinal) &&
+                !GlobalCoachProposalParameterExtractor.ExplicitlyAcceptsCurrentProfile(userMessage) &&
+                GlobalCoachRoutineConstraintGuard.IsAmbiguousShortFollowUp(userMessage))
+            {
+                var msg =
+                    "Antes de generar una rutina general necesito que confirmes explícitamente si querés usar tu perfil actual (sin la personalización anterior) o si preferís actualizar tu perfil primero.";
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: msg,
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: new GlobalCoachClarificationDto(
+                        GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode,
+                        msg,
+                        ["Usar mi perfil actual"]),
+                    Handoff: new GlobalCoachHandoffDto("profile", "Actualizar mi perfil", "/profile"),
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                        PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode));
+            }
+
+            // Direct "Quiero entrenar <músculo> hoy" (single-day training intent, not weekly routine planning)
+            if (!normalizedText.Contains("rutina") &&
+                normalizedText.Contains("hoy") &&
+                normalizedText.Contains("entrenar") &&
+                GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage) is { } directMuscle)
+            {
+                return BuildTrainMuscleTodayResponse(snapshot, directMuscle);
+            }
+
             if (_proposalService is null)
             {
                 return new GlobalCoachCapabilityExecutionResult(
@@ -627,29 +715,84 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning)));
             }
 
-            var mismatch = GlobalCoachProposalParameterExtractor.DetectRoutineProfileMismatch(
+            var guard = GlobalCoachRoutineConstraintGuard.Evaluate(
                 userMessage,
-                snapshot.Profile);
+                snapshot.Profile,
+                currentState?.PendingClarificationCode);
 
-            if (mismatch.HasMismatch)
+            switch (guard.Outcome)
             {
-                return new GlobalCoachCapabilityExecutionResult(
-                    DeterministicFallbackAnswer: mismatch.Explanation!,
-                    SkipLlmComposer: true,
-                    GroundedFacts: null,
-                    StructuredContent: null,
-                    Clarification: new GlobalCoachClarificationDto(
-                        "confirm_routine_with_current_profile",
-                        mismatch.Explanation!,
-                        ["Usar mi perfil actual"]),
-                    Handoff: new GlobalCoachHandoffDto(
-                        "profile",
-                        "Actualizar mi perfil",
-                        "/profile",
-                        "El planificador usa siempre tu perfil guardado."),
-                    UpdatedState: new GlobalCoachStructuredState(
-                        ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
-                        PendingClarificationCode: "confirm_routine_with_current_profile"));
+                case RoutineConstraintGuardOutcome.NoModificationConfirmed:
+                    return new GlobalCoachCapabilityExecutionResult(
+                        DeterministicFallbackAnswer: guard.Explanation!,
+                        SkipLlmComposer: true,
+                        GroundedFacts: null,
+                        StructuredContent: null,
+                        Clarification: null,
+                        Handoff: null,
+                        UpdatedState: new GlobalCoachStructuredState(
+                            ActiveIntent: nameof(GlobalCoachIntent.ActiveRoutineQuery),
+                            PendingClarificationCode: null));
+
+                case RoutineConstraintGuardOutcome.SafetyConservativeBlock:
+                    return new GlobalCoachCapabilityExecutionResult(
+                        DeterministicFallbackAnswer: guard.Explanation!,
+                        SkipLlmComposer: true,
+                        GroundedFacts: null,
+                        StructuredContent: null,
+                        Clarification: null,
+                        Handoff: null,
+                        UpdatedState: new GlobalCoachStructuredState(
+                            ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.SafetyConservativeCode));
+
+                case RoutineConstraintGuardOutcome.AmbiguousMuscleSpecialization:
+                {
+                    var label = guard.DetectedMuscleLabel ?? "ese grupo muscular";
+                    var options = snapshot.ActiveRoutine is { Days.Count: > 0 }
+                        ? new[] { $"Entrenar {label} hoy", $"Priorizar {label} en mi rutina" }
+                        : new[] { $"Priorizar {label} en mi rutina", "Usar mi perfil actual" };
+
+                    return new GlobalCoachCapabilityExecutionResult(
+                        DeterministicFallbackAnswer: guard.Explanation!,
+                        SkipLlmComposer: true,
+                        GroundedFacts: null,
+                        StructuredContent: null,
+                        Clarification: new GlobalCoachClarificationDto(
+                            GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode,
+                            guard.Explanation!,
+                            options),
+                        Handoff: null,
+                        UpdatedState: new GlobalCoachStructuredState(
+                            ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode));
+                }
+
+                case RoutineConstraintGuardOutcome.ProfileMismatch:
+                case RoutineConstraintGuardOutcome.UnsupportedConstraint:
+                    return new GlobalCoachCapabilityExecutionResult(
+                        DeterministicFallbackAnswer: guard.Explanation!,
+                        SkipLlmComposer: true,
+                        GroundedFacts: null,
+                        StructuredContent: null,
+                        Clarification: guard.AllowCurrentProfileFallback
+                            ? new GlobalCoachClarificationDto(
+                                GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode,
+                                guard.Explanation!,
+                                ["Usar mi perfil actual"])
+                            : null,
+                        Handoff: guard.SuggestProfileHandoff
+                            ? new GlobalCoachHandoffDto(
+                                "profile",
+                                "Actualizar mi perfil",
+                                "/profile",
+                                "El planificador usa siempre tu perfil guardado.")
+                            : new GlobalCoachHandoffDto("routines", "Ver mis rutinas", "/routines"),
+                        UpdatedState: new GlobalCoachStructuredState(
+                            ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                            PendingClarificationCode: guard.AllowCurrentProfileFallback
+                                ? GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode
+                                : null));
             }
 
             var proposal = await _sender.Send(new GenerateRoutineProposalQuery(), cancellationToken);
@@ -682,6 +825,77 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ActiveProposalType: summary.Type),
                 Proposal: summary,
                 PendingProposalCommit: prepared.CommitPayload);
+        }
+
+        private static GlobalCoachCapabilityExecutionResult BuildTrainMuscleTodayResponse(
+            GlobalCoachSnapshot snapshot,
+            string muscleLabel)
+        {
+            if (snapshot.ActiveRoutine is null || snapshot.ActiveRoutine.Days.Count == 0)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: $"Todavía no puedo generar una sesión libre de {muscleLabel} sin una rutina activa. Primero necesitás tener una rutina configurada para iniciar o adaptar un entrenamiento.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("routines", "Ver mis rutinas", "/routines"),
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.ActiveRoutineQuery),
+                        PendingClarificationCode: null));
+            }
+
+            var matchingDays = GlobalCoachRoutineConstraintGuard.FindMatchingRoutineDays(
+                snapshot.ActiveRoutine,
+                muscleLabel);
+
+            if (matchingDays.Count == 0)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: $"En tu rutina activa («{snapshot.ActiveRoutine.Name}») no encontré un día específico de {muscleLabel}, y por ahora no puedo generar una sesión libre fuera de tus días configurados. Podés revisar tus días disponibles en Rutinas.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("routines", "Ver mi rutina", "/routines"),
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.ActiveRoutineQuery),
+                        PendingClarificationCode: null));
+            }
+
+            if (matchingDays.Count == 1)
+            {
+                var day = matchingDays[0];
+                var exerciseUnit = day.ExerciseCount == 1 ? "ejercicio" : "ejercicios";
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: $"En tu rutina activa tenés «{day.Name}» ({day.ExerciseCount} {exerciseUnit}). Podés iniciarlo desde Entrenar o decirme si querés adaptarlo para hoy (por ejemplo, con menos tiempo o más liviano).",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("routines", "Ir a mi rutina", "/routines"),
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                        SelectedRoutineDayId: day.RoutineDayId,
+                        PendingClarificationCode: null));
+            }
+
+            var options = matchingDays.Select(d => d.Name).Take(6).ToArray();
+            return new GlobalCoachCapabilityExecutionResult(
+                DeterministicFallbackAnswer: $"Tenés {matchingDays.Count} días compatibles con {muscleLabel} en tu rutina activa. ¿Cuál querés usar o adaptar hoy?",
+                SkipLlmComposer: true,
+                GroundedFacts: null,
+                StructuredContent: null,
+                Clarification: new GlobalCoachClarificationDto(
+                    "select_routine_day",
+                    "¿Qué entrenamiento querés usar o adaptar hoy?",
+                    options),
+                Handoff: null,
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                    SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                    PendingClarificationCode: "select_routine_day"));
         }
 
         private async Task<GlobalCoachCapabilityExecutionResult> HandleSessionAdaptationAsync(
