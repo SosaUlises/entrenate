@@ -48,18 +48,26 @@ const CHANGE_COVERED_DIAGNOSTIC_CODES = new Set([
   "OptionalAccessorySetsReducedForLighter",
 ]);
 
-export function AdaptiveTrainingProposalReview({
+/**
+ * Pure presentational Adaptive Training proposal detail (duration comparison,
+ * exercises/sets deltas, diagnostics, grouped changes and Adaptado/Original prescriptions).
+ * Contains ZERO generation or confirmation actions so both specialized Adaptive Training
+ * and Global Coach Proposal Experience share the exact same visual presentation safely.
+ */
+export function AdaptiveTrainingProposalBody({
   dayName,
-  onEdit,
-  onInvalidate,
-  onRegenerate,
+  isNoChanges = false,
   proposal,
-  request,
-}: AdaptiveTrainingProposalReviewProps) {
+}: {
+  dayName: string;
+  isNoChanges?: boolean;
+  proposal: SessionAdaptationProposalResponse;
+}) {
   const isNotFeasible = proposal.feasibility === "NotFeasible";
   const hasChanges =
-    proposal.changes.length > 0 ||
-    proposal.feasibility === "FeasibleWithChanges";
+    !isNoChanges &&
+    (proposal.changes.length > 0 ||
+      proposal.feasibility === "FeasibleWithChanges");
 
   const hasWarningDiagnostic = proposal.diagnostics.some(
     (diagnostic) =>
@@ -102,6 +110,10 @@ export function AdaptiveTrainingProposalReview({
       ? Math.round((proposal.adaptedDurationSeconds / maxDuration) * 100)
       : 0;
 
+  const equalDurations =
+    Math.round(proposal.originalDurationSeconds / 60) ===
+    Math.round(proposal.adaptedDurationSeconds / 60);
+
   const changeGroups = buildGroupedChanges(proposal);
   const diagnosticMessages = getStandaloneDiagnosticMessages(
     proposal.diagnostics,
@@ -109,42 +121,100 @@ export function AdaptiveTrainingProposalReview({
     isNotFeasible,
   );
 
-  const headingTitle = isNotFeasible
-    ? "Necesitamos hacer un ajuste."
-    : hasChanges
-      ? "Ya adapté tu sesión."
-      : "Tu sesión está lista.";
-
-  const headingSubtitle = isNotFeasible
-    ? "Con las condiciones actuales no se pudo armar una sesión válida."
-    : hasChanges
-      ? "Revisá los cambios antes de empezar. Tu rutina base no se modifica."
-      : "No hicieron falta cambios para entrenar con las condiciones de hoy.";
-
   const displayedExercises =
-    activeTab === "adapted" ? adaptedExercises : originalExercises;
+    isNoChanges || activeTab === "adapted" ? adaptedExercises : originalExercises;
+
+  if (isNoChanges) {
+    return (
+      <>
+        {/* Simplified Grafito card for verified no-changes workout */}
+        <section
+          aria-labelledby="adaptive-summary-heading"
+          className="rounded-container border border-border bg-surface-elevated p-4 sm:p-5"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="inline-flex items-center gap-1.5 text-[0.8125rem] font-semibold leading-5 text-success">
+              <CheckCircle2 aria-hidden="true" size={16} strokeWidth={2.2} />
+              No requiere ajustes
+            </span>
+            <span className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+              Entrenamiento original
+            </span>
+          </div>
+
+          <h2
+            className="mt-2 break-words font-brand text-[1.375rem] font-semibold leading-[1.24] text-text-primary"
+            id="adaptive-summary-heading"
+          >
+            {dayName}
+          </h2>
+
+          <p className="mt-1.5 text-sm leading-5 text-text-secondary">
+            No fue necesario modificar ejercicios, series ni prescripciones para esta sesión.
+          </p>
+
+          <dl className="mt-4 grid grid-cols-3 gap-3 border-t border-border/70 pt-4">
+            <div className="min-w-0">
+              <dd className="font-brand text-xl font-bold leading-7 text-text-primary tabular-data">
+                ~{formatDuration(proposal.adaptedDurationSeconds)}
+              </dd>
+              <dt className="mt-0.5 text-[0.75rem] font-medium leading-4 text-text-muted">
+                Duración est.
+              </dt>
+            </div>
+            <div className="min-w-0">
+              <dd className="font-brand text-xl font-bold leading-7 text-text-primary tabular-data">
+                {adaptedExercises.length}
+              </dd>
+              <dt className="mt-0.5 text-[0.75rem] font-medium leading-4 text-text-muted">
+                Ejercicios
+              </dt>
+            </div>
+            <div className="min-w-0">
+              <dd className="font-brand text-xl font-bold leading-7 text-text-primary tabular-data">
+                {adaptedSets}
+              </dd>
+              <dt className="mt-0.5 text-[0.75rem] font-medium leading-4 text-text-muted">
+                Series
+              </dt>
+            </div>
+          </dl>
+        </section>
+
+        {diagnosticMessages.length > 0 ? (
+          <Alert title="Observaciones" variant="warning">
+            <ul className="mt-1.5 list-disc space-y-1 pl-4">
+              {diagnosticMessages.map((message, index) => (
+                <li key={`${message}-${index}`}>{message}</li>
+              ))}
+            </ul>
+          </Alert>
+        ) : null}
+
+        <section aria-labelledby="adaptive-workout-heading" className="space-y-3">
+          <h2
+            className="font-brand text-[1.125rem] font-semibold leading-6 text-text-primary"
+            id="adaptive-workout-heading"
+          >
+            Ejercicios de la sesión
+          </h2>
+          <div className="rounded-card border border-border bg-surface-elevated px-4 py-2">
+            <ol className="divide-y divide-border/60">
+              {adaptedExercises.map((exercise) => (
+                <ExercisePrescriptionRow
+                  exercise={exercise}
+                  key={`same-${exercise.order}-${exercise.exerciseId}`}
+                />
+              ))}
+            </ol>
+          </div>
+        </section>
+      </>
+    );
+  }
 
   return (
-    <div className="mt-5 space-y-6 pb-2">
-      {/* Compact Coach presence */}
-      <div className="flex flex-col items-center text-center">
-        <CoachEyes
-          ambientMotion
-          expression={isNotFeasible ? "concern" : "neutral"}
-          operationalState="available"
-          size={40}
-        />
-        <h1
-          className="mt-2 font-brand text-[1.75rem] font-semibold leading-[1.2] text-text-primary"
-          id="adaptive-training-title"
-        >
-          {headingTitle}
-        </h1>
-        <p className="mt-1.5 max-w-md text-[0.9375rem] leading-6 text-text-secondary">
-          {headingSubtitle}
-        </p>
-      </div>
-
+    <>
       {/* Protagonist Grafito summary & comparison card */}
       <section
         aria-labelledby="adaptive-summary-heading"
@@ -218,6 +288,12 @@ export function AdaptiveTrainingProposalReview({
               </div>
             </div>
           </div>
+
+          {equalDurations ? (
+            <p className="text-[0.8125rem] leading-5 text-text-muted">
+              La duración estimada coincide con la original.
+            </p>
+          ) : null}
         </div>
 
         {/* Exercises & sets original -> adapted */}
@@ -247,6 +323,10 @@ export function AdaptiveTrainingProposalReview({
             </dd>
           </div>
         </dl>
+
+        <p className="mt-3.5 border-t border-border/60 pt-3 text-[0.8125rem] leading-5 text-text-muted">
+          La adaptación se aplica solamente a esta sesión. Tu rutina original no cambia.
+        </p>
       </section>
 
       {/* Diagnostics not already duplicated verbatim in change groups (blocking always shown) */}
@@ -325,6 +405,57 @@ export function AdaptiveTrainingProposalReview({
           )}
         </div>
       </section>
+    </>
+  );
+}
+
+export function AdaptiveTrainingProposalReview({
+  dayName,
+  onEdit,
+  onInvalidate,
+  onRegenerate,
+  proposal,
+  request,
+}: AdaptiveTrainingProposalReviewProps) {
+  const isNotFeasible = proposal.feasibility === "NotFeasible";
+  const hasChanges =
+    proposal.changes.length > 0 ||
+    proposal.feasibility === "FeasibleWithChanges";
+
+  const headingTitle = isNotFeasible
+    ? "Necesitamos hacer un ajuste."
+    : hasChanges
+      ? "Ya adapté tu sesión."
+      : "Tu sesión está lista.";
+
+  const headingSubtitle = isNotFeasible
+    ? "Con las condiciones actuales no se pudo armar una sesión válida."
+    : hasChanges
+      ? "Revisá los cambios antes de empezar. Tu rutina base no se modifica."
+      : "No hicieron falta cambios para entrenar con las condiciones de hoy.";
+
+  return (
+    <div className="mt-5 space-y-6 pb-2">
+      {/* Compact Coach presence */}
+      <div className="flex flex-col items-center text-center">
+        <CoachEyes
+          ambientMotion
+          expression={isNotFeasible ? "concern" : "neutral"}
+          operationalState="available"
+          size={40}
+        />
+        <h1
+          className="mt-2 font-brand text-[1.75rem] font-semibold leading-[1.2] text-text-primary"
+          id="adaptive-training-title"
+        >
+          {headingTitle}
+        </h1>
+        <p className="mt-1.5 max-w-md text-[0.9375rem] leading-6 text-text-secondary">
+          {headingSubtitle}
+        </p>
+      </div>
+
+      <AdaptiveTrainingProposalBody dayName={dayName} proposal={proposal} />
 
       {/* Actions */}
       <div className="space-y-3 border-t border-border/70 pt-5">

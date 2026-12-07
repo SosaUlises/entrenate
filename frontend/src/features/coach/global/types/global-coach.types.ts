@@ -154,7 +154,7 @@ export type GlobalCoachProposalDetail = {
   type: GlobalCoachProposalType;
   externalProposalId: string;
   proposalHash: string;
-  status: GlobalCoachProposalStatus;
+  status: GlobalCoachProposalStatus | "Desconocido";
   isFeasible: boolean;
   isConfirmable: boolean;
   createdAtUtc: string;
@@ -163,6 +163,7 @@ export type GlobalCoachProposalDetail = {
   routineProposal: RoutinePlannerProposalResponse | null;
   adaptationProposal: SessionAdaptationProposalResponse | null;
   executionResult: GlobalCoachProposalExecutionResult | null;
+  hasInvalidReviewablePayload: boolean;
 };
 
 export type GlobalCoachProposalConfirmationResponse = {

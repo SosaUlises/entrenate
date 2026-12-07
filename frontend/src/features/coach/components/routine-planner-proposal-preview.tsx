@@ -292,11 +292,15 @@ function ProposalErrorState({ onRetry }: { onRetry: () => void }) {
   );
 }
 
-function ProposalContent({
-  onRegenerate,
+/**
+ * Pure presentational Routine Planner proposal detail (summary card, diagnostics,
+ * expandable weekly days and weekly effective muscle volume).
+ * Contains ZERO generation or confirmation actions so both specialized Routine Planner
+ * and Global Coach Proposal Experience share the exact same visual presentation safely.
+ */
+export function RoutinePlannerProposalBody({
   proposal,
 }: {
-  onRegenerate: () => Promise<void>;
   proposal: RoutinePlannerProposalResponse;
 }) {
   const meta = feasibilityMeta[proposal.feasibility];
@@ -325,25 +329,7 @@ function ProposalContent({
   const observations = buildProposalObservations(proposal);
 
   return (
-    <div className="mt-5 space-y-6">
-      <div className="flex flex-col items-center text-center">
-        <CoachEyes
-          ambientMotion
-          expression={isNotFeasible ? "concern" : "neutral"}
-          operationalState="available"
-          size={40}
-        />
-        <h1
-          className="mt-2 font-brand text-[1.75rem] font-semibold leading-[1.2] text-text-primary"
-          id="routine-proposal-title"
-        >
-          {meta.title}
-        </h1>
-        <p className="mt-1.5 max-w-md text-[0.9375rem] leading-6 text-text-secondary">
-          {meta.subtitle}
-        </p>
-      </div>
-
+    <>
       {/* Protagonist summary card */}
       <section
         aria-labelledby="proposal-summary-heading"
@@ -432,6 +418,41 @@ function ProposalContent({
       {proposal.weeklyVolumes.length > 0 ? (
         <WeeklyVolumeSection volumes={proposal.weeklyVolumes} />
       ) : null}
+    </>
+  );
+}
+
+function ProposalContent({
+  onRegenerate,
+  proposal,
+}: {
+  onRegenerate: () => Promise<void>;
+  proposal: RoutinePlannerProposalResponse;
+}) {
+  const meta = feasibilityMeta[proposal.feasibility];
+  const isNotFeasible = proposal.feasibility === "NotFeasible";
+
+  return (
+    <div className="mt-5 space-y-6">
+      <div className="flex flex-col items-center text-center">
+        <CoachEyes
+          ambientMotion
+          expression={isNotFeasible ? "concern" : "neutral"}
+          operationalState="available"
+          size={40}
+        />
+        <h1
+          className="mt-2 font-brand text-[1.75rem] font-semibold leading-[1.2] text-text-primary"
+          id="routine-proposal-title"
+        >
+          {meta.title}
+        </h1>
+        <p className="mt-1.5 max-w-md text-[0.9375rem] leading-6 text-text-secondary">
+          {meta.subtitle}
+        </p>
+      </div>
+
+      <RoutinePlannerProposalBody proposal={proposal} />
 
       {/* Primary and secondary actions */}
       <div className="space-y-3 border-t border-border/70 pt-5 pb-2">

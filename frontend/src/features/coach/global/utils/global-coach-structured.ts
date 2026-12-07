@@ -331,15 +331,16 @@ export function areAdaptationDurationsEqual(
 }
 
 /**
- * Contract-driven concise clarification prompt for active turns with selectable options.
- * Never mutates persisted history and never uses brittle regex replacement on Coach text.
+ * Contract-driven concise clarification prompt for turns with closed selectable options.
+ * Uses the persisted clarification semantic code without rewriting DB messages or reactivating chips.
  */
 export function getClarificationDisplayAnswer(
   clarification: GlobalCoachClarification | null | undefined,
   answer: string | null | undefined,
-  isLatestTurn: boolean,
+  _isLatestTurn: boolean,
 ): string | null {
-  if (isLatestTurn && clarification && clarification.options.length > 0) {
+  void _isLatestTurn;
+  if (clarification && clarification.options.length > 0) {
     if (clarification.code === "select_routine_day") {
       return "¿Qué entrenamiento querés adaptar?";
     }

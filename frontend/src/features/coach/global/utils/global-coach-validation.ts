@@ -25,6 +25,10 @@ import {
   type GlobalCoachTurnResponse,
   type GlobalCoachTurnStatus,
 } from "../types/global-coach.types";
+import {
+  validateAdaptationProposalPayload,
+  validateRoutineProposalPayload,
+} from "./global-coach-proposal-validation";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -363,18 +367,34 @@ export function normalizeProposalDetail(raw: unknown): GlobalCoachProposalDetail
     !externalProposalId ||
     !proposalHash ||
     !status ||
-    !PROPOSAL_STATUS_SET.has(status) ||
     !createdAtUtc ||
     !expiresAtUtc
   ) {
     return null;
   }
 
+  const knownStatus = PROPOSAL_STATUS_SET.has(status)
+    ? (status as GlobalCoachProposalStatus)
+    : "Desconocido";
+
+  const isRoutine = type === "PlanificacionRutina";
+  const validatedRoutine = isRoutine
+    ? validateRoutineProposalPayload(raw.routineProposal)
+    : null;
+  const validatedAdaptation = !isRoutine
+    ? validateAdaptationProposalPayload(raw.adaptationProposal)
+    : null;
+
+  const hasInvalidReviewablePayload = isRoutine
+    ? validatedRoutine === null
+    : validatedAdaptation === null;
+
   const isFeasible = raw.isFeasible === true;
   const isConfirmable =
     raw.isConfirmable === true &&
     isFeasible &&
-    status === "PendienteConfirmacion";
+    knownStatus === "PendienteConfirmacion" &&
+    !hasInvalidReviewablePayload;
 
   const executionResult = isRecord(raw.executionResult) &&
     asNonEmptyString(raw.executionResult.createdResourceId) &&
@@ -400,16 +420,16 @@ export function normalizeProposalDetail(raw: unknown): GlobalCoachProposalDetail
     type: type as GlobalCoachProposalType,
     externalProposalId,
     proposalHash,
-    status: status as GlobalCoachProposalStatus,
+    status: knownStatus,
     isFeasible,
     isConfirmable,
     createdAtUtc,
     expiresAtUtc,
     createdResourceId: asNullableString(raw.createdResourceId),
-    routineProposal: (raw.routineProposal as GlobalCoachProposalDetail["routineProposal"]) ?? null,
-    adaptationProposal:
-      (raw.adaptationProposal as GlobalCoachProposalDetail["adaptationProposal"]) ?? null,
+    routineProposal: validatedRoutine,
+    adaptationProposal: validatedAdaptation,
     executionResult,
+    hasInvalidReviewablePayload,
   };
 }
 

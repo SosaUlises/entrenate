@@ -49,7 +49,11 @@ export function isHistoryDetailPath(pathname: string): boolean {
 }
 
 export function isGlobalCoachConversationPath(pathname: string): boolean {
-  return /^\/coach\/c\/[^/]+$/.test(normalizePathname(pathname));
+  const normalized = normalizePathname(pathname);
+  return (
+    /^\/coach\/c\/[^/]+$/.test(normalized) ||
+    /^\/coach\/c\/[^/]+\/proposals\/[^/]+$/.test(normalized)
+  );
 }
 
 export function shouldShowBottomNav(pathname: string): boolean {

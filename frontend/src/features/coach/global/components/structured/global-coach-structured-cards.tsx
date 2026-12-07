@@ -3,6 +3,7 @@
 import { AlertTriangle, ArrowRight, ChevronDown, ChevronUp } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
+import { buttonClassName } from "@/components/ui/button";
 import { CoachResponseMarkdown } from "@/features/coach/components/coach-response-markdown";
 import { cn } from "@/lib/class-names";
 import type {
@@ -11,6 +12,11 @@ import type {
   GlobalCoachStructuredContent,
   GlobalCoachStructuredMetric,
 } from "../../types/global-coach.types";
+import {
+  formatCompactProposalWarning,
+  formatRoutineProposalMetricLabel,
+  isSummaryAdaptationWithoutChanges,
+} from "../../utils/global-coach-proposal-validation";
 import {
   areAdaptationDurationsEqual,
   deduplicateHighlights,
@@ -385,7 +391,7 @@ export function GlobalCoachProposalCard({
     proposal?.title ??
     content?.title ??
     (isRoutine ? "Propuesta de rutina" : "Adaptación propuesta");
-  const metrics =
+  const rawMetrics =
     proposal && proposal.metrics.length > 0
       ? proposal.metrics
       : (content?.metrics ?? []);
@@ -396,15 +402,59 @@ export function GlobalCoachProposalCard({
     content?.subtitle,
     proposal?.subtitle,
   );
-  const warnings = deduplicateHighlights(proposal?.warnings);
+  const warnings = deduplicateHighlights(proposal?.warnings).map(
+    formatCompactProposalWarning,
+  );
+
+  const isNoChangesAdaptation =
+    !isRoutine && isSummaryAdaptationWithoutChanges(proposal, rawMetrics);
+
+  const displayMetrics: GlobalCoachStructuredMetric[] = isRoutine
+    ? rawMetrics.map((m) => ({
+        label: formatRoutineProposalMetricLabel(m.label),
+        value: m.value,
+      }))
+    : isNoChangesAdaptation
+      ? rawMetrics
+          .filter((m) => !/original|cambios/i.test(m.label.trim()))
+          .map((m) =>
+            /adaptad/i.test(m.label.trim())
+              ? { label: "Duración estimada", value: m.value }
+              : m,
+          )
+      : rawMetrics;
+
   const equalAdaptationDurations =
-    !isRoutine && areAdaptationDurationsEqual(metrics);
+    !isRoutine && !isNoChangesAdaptation && areAdaptationDurationsEqual(rawMetrics);
+
+  const displayTitle = isNoChangesAdaptation
+    ? title.replace(/^Adaptaci[oó]n propuesta\s*·\s*/i, "").trim() || title
+    : title;
+
+  const eyebrowLabel = isRoutine
+    ? "Propuesta de rutina"
+    : isNoChangesAdaptation
+      ? "Entrenamiento sin cambios"
+      : "Adaptación propuesta";
 
   const isPending = proposal?.status === "PendienteConfirmacion";
-  const independentHref = isRoutine ? "/coach/routines" : "/routines";
-  const independentLabel = isRoutine
-    ? "Abrir planificador independiente"
-    : "Ir a mis rutinas";
+  const hasProposalIds = Boolean(
+    proposal?.proposalId && proposal?.conversationId,
+  );
+  const reviewHref = hasProposalIds
+    ? `/coach/c/${proposal!.conversationId}/proposals/${proposal!.proposalId}`
+    : null;
+  const reviewLabel = isPending
+    ? isRoutine
+      ? "Revisar rutina"
+      : isNoChangesAdaptation
+        ? "Revisar entrenamiento"
+        : "Revisar adaptación"
+    : "Ver detalle de la propuesta";
+
+  // When a full review screen is accessible via reviewHref, omit the redundant
+  // inline detail accordion inside the chat card.
+  const showFallbackHighlights = !reviewHref && highlights.length > 0;
 
   return (
     <GlobalCoachStructuredCard
@@ -418,30 +468,57 @@ export function GlobalCoachProposalCard({
           {statusInfo.label}
         </span>
       }
-      eyebrow={isRoutine ? "Propuesta de rutina" : "Adaptación propuesta"}
+      eyebrow={eyebrowLabel}
       eyebrowTone={STATUS_TO_EYEBROW[statusInfo.tone]}
       footer={
-        isPending ? (
-          <Link
-            className="inline-flex min-h-11 items-center gap-1.5 rounded-control-sm text-sm font-semibold text-text-primary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-thermal-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
-            href={independentHref}
-          >
-            <span>{independentLabel}</span>
-            <ArrowRight aria-hidden="true" size={16} strokeWidth={2} />
-          </Link>
+        reviewHref ? (
+          isPending ? (
+            <div className="space-y-2 pt-2">
+              <Link
+                className={buttonClassName({
+                  fullWidth: true,
+                  size: "md",
+                  variant: "primary",
+                })}
+                href={reviewHref}
+              >
+                <span>{reviewLabel}</span>
+                <ArrowRight aria-hidden="true" size={17} strokeWidth={2} />
+              </Link>
+              <p className="text-center text-[0.75rem] leading-4 text-text-muted">
+                {isRoutine
+                  ? "Todavía no se realizaron cambios."
+                  : "Todavía no se inició la sesión."}
+              </p>
+            </div>
+          ) : (
+            <Link
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-control-sm text-sm font-semibold text-text-primary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-thermal-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
+              href={reviewHref}
+            >
+              <span>{reviewLabel}</span>
+              <ArrowRight aria-hidden="true" size={16} strokeWidth={2} />
+            </Link>
+          )
         ) : undefined
       }
-      subtitle={statusInfo.description}
-      title={title}
+      subtitle={
+        isNoChangesAdaptation && isPending
+          ? "Tu entrenamiento original no necesita modificaciones."
+          : statusInfo.description
+      }
+      title={displayTitle}
     >
       <div className="space-y-3.5">
-        {metrics.length > 0 ? <StructuredMetricsGrid columns={2} metrics={metrics} /> : null}
+        {displayMetrics.length > 0 ? (
+          <StructuredMetricsGrid columns={2} metrics={displayMetrics} />
+        ) : null}
 
         {equalAdaptationDurations ? (
           <p className="text-[0.8125rem] leading-5 text-text-muted">
             La duración estimada coincide con la original; tu rutina base no se modifica.
           </p>
-        ) : !isRoutine ? (
+        ) : !isRoutine && !isNoChangesAdaptation ? (
           <p className="text-[0.8125rem] leading-5 text-text-muted">
             La duración es estimada y tu rutina original no se modifica.
           </p>
@@ -463,21 +540,30 @@ export function GlobalCoachProposalCard({
 
         {warnings.length > 0 ? (
           <div className="space-y-1.5 border-t border-border/60 pt-3">
-            <p className="inline-flex items-center gap-1.5 text-[0.75rem] font-semibold text-warning">
-              <AlertTriangle aria-hidden="true" size={14} />
-              Observaciones a tener en cuenta
-            </p>
-            <ul className="space-y-1 text-[0.8125rem] leading-5 text-text-secondary">
-              {warnings.map((warning, idx) => (
-                <li className="break-words" key={`${idx}-${warning}`}>
-                  <CoachResponseMarkdown content={warning} />
-                </li>
-              ))}
-            </ul>
+            {warnings.length === 1 && /^\d+\s+observaci[oó]n(es)? para revisar$/i.test(warnings[0]) ? (
+              <p className="inline-flex items-center gap-1.5 text-[0.8125rem] font-medium text-warning">
+                <AlertTriangle aria-hidden="true" size={14} />
+                <span>{warnings[0]}</span>
+              </p>
+            ) : (
+              <>
+                <p className="inline-flex items-center gap-1.5 text-[0.75rem] font-semibold text-warning">
+                  <AlertTriangle aria-hidden="true" size={14} />
+                  Observaciones a tener en cuenta
+                </p>
+                <ul className="space-y-1 text-[0.8125rem] leading-5 text-text-secondary">
+                  {warnings.map((warning, idx) => (
+                    <li className="break-words" key={`${idx}-${warning}`}>
+                      <CoachResponseMarkdown content={warning} />
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         ) : null}
 
-        {highlights.length > 0 ? (
+        {showFallbackHighlights ? (
           <div className="border-t border-border/60 pt-1.5">
             <button
               aria-expanded={detailsOpen}

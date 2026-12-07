@@ -263,7 +263,7 @@ test("areAdaptationDurationsEqual detects equal original and adapted estimates",
   );
 });
 
-test("getClarificationDisplayAnswer applies concise contract-driven prompts only on active latest turns", () => {
+test("getClarificationDisplayAnswer applies concise contract-driven prompts coherently using semantic codes", () => {
   const dayClarification = {
     code: "select_routine_day",
     question: "¿Qué día de tu rutina querés adaptar: Día 1, Día 2?",
@@ -273,10 +273,20 @@ test("getClarificationDisplayAnswer applies concise contract-driven prompts only
     structured.getClarificationDisplayAnswer(dayClarification, dayClarification.question, true),
     "¿Qué entrenamiento querés adaptar?",
   );
-  // Historical turns keep persisted answer verbatim
+  // Resolved turns with persisted semantic clarification code stay concise too
   assert.equal(
     structured.getClarificationDisplayAnswer(dayClarification, dayClarification.question, false),
-    dayClarification.question,
+    "¿Qué entrenamiento querés adaptar?",
+  );
+
+  // Unknown clarification code preserves backend answer verbatim
+  assert.equal(
+    structured.getClarificationDisplayAnswer(
+      { code: "custom_code", question: "Pregunta específica", options: ["A"] },
+      "Pregunta específica",
+      false,
+    ),
+    "Pregunta específica",
   );
 
   const exerciseClarification = {
