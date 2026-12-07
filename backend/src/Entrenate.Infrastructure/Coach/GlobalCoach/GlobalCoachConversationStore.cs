@@ -34,13 +34,33 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             string userId,
             CancellationToken cancellationToken = default)
         {
-            var conversation = await _context.ConversacionesCoach
+            var row = await _context.ConversacionesCoach
                 .AsNoTracking()
-                .FirstOrDefaultAsync(
-                    x => x.Id == conversationId && x.UsuarioId == userId,
-                    cancellationToken);
+                .Where(x => x.Id == conversationId && x.UsuarioId == userId)
+                .Select(c => new
+                {
+                    c.Id,
+                    c.CreadaUtc,
+                    c.UltimaActividadUtc,
+                    c.UltimaSecuencia,
+                    c.EstadoEstructuradoJson,
+                    FirstUserMessage = _context.TurnosConversacionalesCoach
+                        .Where(t => t.ConversacionId == c.Id && t.UsuarioId == userId)
+                        .OrderBy(t => t.Secuencia)
+                        .Select(t => t.MensajeUsuario)
+                        .FirstOrDefault()
+                })
+                .FirstOrDefaultAsync(cancellationToken);
 
-            return conversation is null ? null : MapSummary(conversation);
+            return row is null
+                ? null
+                : new GlobalCoachConversationSummaryDto(
+                    ConversationId: row.Id,
+                    CreatedAtUtc: row.CreadaUtc,
+                    LastActivityAtUtc: row.UltimaActividadUtc,
+                    LastSequence: row.UltimaSecuencia,
+                    StructuredState: GlobalCoachStructuredState.DeserializeSafe(row.EstadoEstructuradoJson),
+                    FirstUserMessage: GlobalCoachConversationCursor.FormatFirstUserMessagePreview(row.FirstUserMessage));
         }
 
         public async Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(
@@ -48,15 +68,81 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             int maxCount,
             CancellationToken cancellationToken = default)
         {
-            var rows = await _context.ConversacionesCoach
+            var page = await ListConversationsPageAsync(
+                userId,
+                maxCount,
+                cursorLastActivityUtc: null,
+                cursorConversationId: null,
+                cancellationToken);
+            return page.Items;
+        }
+
+        public async Task<GlobalCoachConversationPageDto> ListConversationsPageAsync(
+            string userId,
+            int pageSize,
+            DateTime? cursorLastActivityUtc,
+            Guid? cursorConversationId,
+            CancellationToken cancellationToken = default)
+        {
+            var boundedPageSize = Math.Max(1, pageSize);
+
+            var query = _context.ConversacionesCoach
                 .AsNoTracking()
-                .Where(x => x.UsuarioId == userId)
+                .Where(x => x.UsuarioId == userId);
+
+            if (cursorLastActivityUtc.HasValue && cursorConversationId.HasValue)
+            {
+                var cUtc = cursorLastActivityUtc.Value;
+                var cId = cursorConversationId.Value;
+                query = query.Where(x =>
+                    x.UltimaActividadUtc < cUtc ||
+                    (x.UltimaActividadUtc == cUtc && x.Id.CompareTo(cId) < 0));
+            }
+
+            var rows = await query
                 .OrderByDescending(x => x.UltimaActividadUtc)
                 .ThenByDescending(x => x.Id)
-                .Take(Math.Max(1, maxCount))
+                .Take(boundedPageSize + 1)
+                .Select(c => new
+                {
+                    c.Id,
+                    c.CreadaUtc,
+                    c.UltimaActividadUtc,
+                    c.UltimaSecuencia,
+                    c.EstadoEstructuradoJson,
+                    FirstUserMessage = _context.TurnosConversacionalesCoach
+                        .Where(t => t.ConversacionId == c.Id && t.UsuarioId == userId)
+                        .OrderBy(t => t.Secuencia)
+                        .Select(t => t.MensajeUsuario)
+                        .FirstOrDefault()
+                })
                 .ToListAsync(cancellationToken);
 
-            return rows.Select(MapSummary).ToArray();
+            var hasMore = rows.Count > boundedPageSize;
+            var items = rows
+                .Take(boundedPageSize)
+                .Select(r => new GlobalCoachConversationSummaryDto(
+                    ConversationId: r.Id,
+                    CreatedAtUtc: r.CreadaUtc,
+                    LastActivityAtUtc: r.UltimaActividadUtc,
+                    LastSequence: r.UltimaSecuencia,
+                    StructuredState: GlobalCoachStructuredState.DeserializeSafe(r.EstadoEstructuradoJson),
+                    FirstUserMessage: GlobalCoachConversationCursor.FormatFirstUserMessagePreview(r.FirstUserMessage)))
+                .ToArray();
+
+            string? nextCursor = null;
+            if (hasMore && items.Length > 0)
+            {
+                var last = items[^1];
+                nextCursor = GlobalCoachConversationCursor.Encode(
+                    last.LastActivityAtUtc,
+                    last.ConversationId);
+            }
+
+            return new GlobalCoachConversationPageDto(
+                Items: items,
+                HasMore: hasMore,
+                NextCursor: nextCursor);
         }
 
         public async Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(

@@ -154,4 +154,4 @@ Criterios de aceptación:
 
 ## 10. Decisiones diferidas
 
-Orquestación global del Coach, historial conversacional, voz global, próxima sesión automática, día de descanso confiable, continuidad del temporizador fuera de Training, suscripciones y Production Readiness. No cerrar estas dependencias mediante diseño o datos simulados. Mantener el alcance de esta fase estrictamente visual y de integración con funciones existentes.
+Orquestación global del Coach (integrada en `03.C.1–03.C.5`; acceso de historial `History` en header derecho habilitado bajo `NEXT_PUBLIC_GLOBAL_COACH_ENABLED=true`, ver [`06-coach-history.md`](06-coach-history.md)), voz global, próxima sesión automática, día de descanso confiable, continuidad del temporizador fuera de Training, suscripciones y Production Readiness. No cerrar estas dependencias mediante diseño o datos simulados. Mantener el alcance de cada fase estrictamente alineado con funciones reales existentes.

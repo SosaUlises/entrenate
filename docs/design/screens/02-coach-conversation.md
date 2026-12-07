@@ -118,4 +118,5 @@ La auditoría 02.B identifica herramientas especializadas de Routine Planner, Ad
 - Markdown seguro y errores del proveedor preservados; sin modificar seguridad ni contratos.
 - Home, AppShell, Training, Routine Planner, Adaptive Training y Post-Session mantienen sus capacidades existentes.
 - Ejecutar checks del workflow (`check:screen` según contrato vigente, lint/typecheck y build cuando corresponda, diff check, verificador geométrico si afecta CoachEyes, smoke HTTP y auditoría Impeccable de cierre). Registrar solo resultados reales y separar QA de navegador no ejecutado.
-- Actualizar `docs/design-migration.md` y `docs/PROJECT-STATUS.md` con estado real. Detenerse para revisión visual/funcional; no comenzar 03.A.2 ni 03.B.
+- Actualizar `docs/design-migration.md` y `docs/PROJECT-STATUS.md` con estado real.
+- En Global Coach (`03.C.5`), `GlobalCoachConversationView` incorpora acceso `History` (`44×44 px`) en el slot derecho de `ConversationHeader` preservando el centrado real de `CoachEyes` + «Coach» (sin agregarlo a conversaciones especializadas fuera de Global Coach). Ver [`06-coach-history.md`](06-coach-history.md).

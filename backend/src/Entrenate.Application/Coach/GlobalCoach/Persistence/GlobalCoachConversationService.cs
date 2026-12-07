@@ -38,16 +38,56 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             return _store.GetConversationAsync(conversationId, userId, cancellationToken);
         }
 
-        public Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(
+        public async Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(
             int? maxCount = null,
             CancellationToken cancellationToken = default)
         {
+            var page = await ListConversationsPageAsync(
+                limit: maxCount,
+                cursor: null,
+                cancellationToken: cancellationToken);
+            return page.Items;
+        }
+
+        public Task<GlobalCoachConversationPageDto> ListConversationsPageAsync(
+            int? limit = null,
+            string? cursor = null,
+            CancellationToken cancellationToken = default)
+        {
             var userId = RequireAuthenticatedUserId();
-            var bounded = maxCount.HasValue
-                ? Math.Clamp(maxCount.Value, 1, _options.MaxHistoryPageSize)
+
+            if (limit.HasValue && limit.Value <= 0)
+            {
+                throw new ArgumentOutOfRangeException(
+                    nameof(limit),
+                    "limit debe ser mayor que cero.");
+            }
+
+            var bounded = limit.HasValue
+                ? Math.Clamp(limit.Value, 1, _options.MaxHistoryPageSize)
                 : Math.Min(20, _options.MaxHistoryPageSize);
 
-            return _store.ListConversationsAsync(userId, bounded, cancellationToken);
+            DateTime? cursorUtc = null;
+            Guid? cursorId = null;
+            if (!string.IsNullOrWhiteSpace(cursor))
+            {
+                if (!GlobalCoachConversationCursor.TryDecode(cursor, out var parsedUtc, out var parsedId))
+                {
+                    throw new ArgumentException(
+                        "El cursor de paginación es inválido.",
+                        nameof(cursor));
+                }
+
+                cursorUtc = parsedUtc;
+                cursorId = parsedId;
+            }
+
+            return _store.ListConversationsPageAsync(
+                userId,
+                bounded,
+                cursorUtc,
+                cursorId,
+                cancellationToken);
         }
 
         public Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(

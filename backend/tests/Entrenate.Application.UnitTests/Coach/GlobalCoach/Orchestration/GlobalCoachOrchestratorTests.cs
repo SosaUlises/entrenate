@@ -449,6 +449,9 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Orchestration
             public Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(int? maxCount = null, CancellationToken cancellationToken = default)
                 => Task.FromResult<IReadOnlyList<GlobalCoachConversationSummaryDto>>([]);
 
+            public Task<GlobalCoachConversationPageDto> ListConversationsPageAsync(int? limit = null, string? cursor = null, CancellationToken cancellationToken = default)
+                => Task.FromResult(new GlobalCoachConversationPageDto([], false, null));
+
             public Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(Guid conversationId, int? pageSize = null, int? beforeSequence = null, CancellationToken cancellationToken = default)
                 => Task.FromResult<GlobalCoachTurnPageDto?>(null);
 

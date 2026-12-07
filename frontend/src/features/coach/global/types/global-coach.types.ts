@@ -88,6 +88,13 @@ export type GlobalCoachConversationSummary = {
   lastActivityAtUtc: string;
   lastSequence: number;
   structuredState: GlobalCoachStructuredState | null;
+  firstUserMessage?: string | null;
+};
+
+export type GlobalCoachConversationPage = {
+  items: GlobalCoachConversationSummary[];
+  hasMore: boolean;
+  nextCursor: string | null;
 };
 
 export type GlobalCoachStructuredMetric = {

@@ -225,7 +225,8 @@ Se almacenará en PostgreSQL mediante EF Core (migración recién en `03.B.2`). 
 - **Idempotencia de envío:** enviar dos veces el mismo `(ConversacionId, ClientTurnId)` (reintento por red o doble tap) devuelve el turno ya existente (`Completado`) o `409 Conflict` si sigue `Procesando`, evitando duplicar turnos ni llamadas al LLM.
 - **Concurrencia entre turnos:** un hilo solo procesa un turno activo a la vez (control optimista + verificación de mensaje en estado `Procesando` con timeout de recuperación si una réplica cayó).
 - **Recuperación ante fallos:** si falla el proveedor IA, el mensaje del usuario queda registrado y el turno de respuesta queda marcado como `Fallido` con error recuperable (permitiendo reintento limpio sin mensajes huérfanos inconsistentes).
-- **Eliminación y retención:** soporte de borrado lógico/físico del hilo por su propietario (`DELETE /api/coach/conversations/{id}`) y política configurable de retención (p. ej. `ConversationRetentionDays = 90`, ejecutable por limpieza programada sin tocar registros deportivos).
+- **Eliminación y retención:** soporte de borrado físico del hilo por su propietario (`DELETE /api/coach/global/conversations/{id}`, bloqueado con `409` si existen propuestas en `Confirmando` o `ResultadoIncierto`) y política configurable de retención (`RetentionDays = 90`, ejecutable por limpieza programada sin tocar registros deportivos).
+- **Listado paginado y títulos descriptivos (`03.C.5`):** `GET /api/coach/global/conversations` proyecta `firstUserMessage` desde el primer turno persistido mediante subconsulta escalar correlacionada única (sin N+1, sin llamadas al LLM, sin nuevas columnas/migraciones, truncado seguro por elementos Unicode a 120 caracteres) y soporta paginación por cursor (`cursor`, `paged=true`) con orden determinístico `(UltimaActividadUtc DESC, Id DESC)`, manteniendo compatibilidad retroactiva con el array por defecto (`paged=false`).
 
 ---
 

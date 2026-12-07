@@ -654,6 +654,8 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Proposals
                 => Task.FromResult<GlobalCoachConversationSummaryDto?>(new GlobalCoachConversationSummaryDto(conversationId, BaseUtc, BaseUtc, _turns.Count, _states.GetValueOrDefault(conversationId)));
             public Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(int? maxCount = null, CancellationToken cancellationToken = default)
                 => Task.FromResult<IReadOnlyList<GlobalCoachConversationSummaryDto>>([]);
+            public Task<GlobalCoachConversationPageDto> ListConversationsPageAsync(int? limit = null, string? cursor = null, CancellationToken cancellationToken = default)
+                => Task.FromResult(new GlobalCoachConversationPageDto([], false, null));
             public Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(Guid conversationId, int? pageSize = null, int? beforeSequence = null, CancellationToken cancellationToken = default)
                 => Task.FromResult<GlobalCoachTurnPageDto?>(null);
             public Task<GlobalCoachContextWindowDto?> GetRecentContextWindowAsync(Guid conversationId, CancellationToken cancellationToken = default)

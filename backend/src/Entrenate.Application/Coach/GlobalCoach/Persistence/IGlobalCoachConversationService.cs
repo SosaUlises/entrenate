@@ -17,6 +17,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             int? maxCount = null,
             CancellationToken cancellationToken = default);
 
+        Task<GlobalCoachConversationPageDto> ListConversationsPageAsync(
+            int? limit = null,
+            string? cursor = null,
+            CancellationToken cancellationToken = default);
+
         Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(
             Guid conversationId,
             int? pageSize = null,

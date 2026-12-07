@@ -477,5 +477,6 @@ test("normalizeConversationSummary accepts exact backend GlobalCoachConversation
     lastActivityAtUtc: "2026-12-04T11:00:00Z",
     lastSequence: 0,
     structuredState: null,
+    firstUserMessage: null,
   });
 });

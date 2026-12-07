@@ -7,7 +7,13 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         DateTime CreatedAtUtc,
         DateTime LastActivityAtUtc,
         int LastSequence,
-        GlobalCoachStructuredState? StructuredState);
+        GlobalCoachStructuredState? StructuredState,
+        string? FirstUserMessage = null);
+
+    public sealed record GlobalCoachConversationPageDto(
+        IReadOnlyList<GlobalCoachConversationSummaryDto> Items,
+        bool HasMore,
+        string? NextCursor);
 
     public sealed record GlobalCoachTurnDto(
         Guid TurnId,

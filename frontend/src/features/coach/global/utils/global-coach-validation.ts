@@ -5,6 +5,7 @@ import {
   GLOBAL_COACH_SUPPORTED_SCHEMA_VERSION,
   GLOBAL_COACH_TURN_STATUS,
   type GlobalCoachClarification,
+  type GlobalCoachConversationPage,
   type GlobalCoachConversationSummary,
   type GlobalCoachHandoff,
   type GlobalCoachNormalizedTurn,
@@ -524,7 +525,55 @@ export function normalizeConversationSummary(
     lastActivityAtUtc,
     lastSequence,
     structuredState: normalizeStructuredState(raw.structuredState),
+    firstUserMessage: asNonEmptyString(raw.firstUserMessage)?.trim() ?? null,
   };
+}
+
+export function normalizeConversationPage(
+  raw: unknown,
+): GlobalCoachConversationPage | null {
+  if (!isRecord(raw) || !Array.isArray(raw.items)) return null;
+
+  const seen = new Set<string>();
+  const items: GlobalCoachConversationSummary[] = [];
+  for (const entry of raw.items) {
+    const normalized = normalizeConversationSummary(entry);
+    if (!normalized || seen.has(normalized.conversationId)) continue;
+    seen.add(normalized.conversationId);
+    items.push(normalized);
+  }
+
+  const hasMore = raw.hasMore === true;
+  const nextCursor = hasMore ? asNonEmptyString(raw.nextCursor)?.trim() ?? null : null;
+
+  return {
+    items,
+    hasMore: hasMore && nextCursor !== null,
+    nextCursor,
+  };
+}
+
+/**
+ * Strict allowlist for return routes into /coach/history.
+ * Accepts ONLY /home or /coach/c/<uuid> to prevent open redirects.
+ */
+export function isAllowedHistoryReturnRoute(route: unknown): route is string {
+  if (typeof route !== "string") return false;
+  const trimmed = route.trim();
+  if (trimmed === "/home") return true;
+  if (
+    !trimmed.startsWith("/") ||
+    trimmed.startsWith("//") ||
+    trimmed.includes("..") ||
+    trimmed.includes("?") ||
+    trimmed.includes("#") ||
+    trimmed.includes("\\")
+  ) {
+    return false;
+  }
+
+  const convMatch = /^\/coach\/c\/([^/]+)$/.exec(trimmed);
+  return Boolean(convMatch && isValidUuid(convMatch[1]));
 }
 
 export function normalizeProposalConfirmationResponse(

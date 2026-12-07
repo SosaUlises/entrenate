@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ChartNoAxesCombined, Dumbbell, LogOut, UserRound } from "lucide-react";
+import { ChartNoAxesCombined, Dumbbell, History, LogOut, UserRound } from "lucide-react";
 import {
   createContext,
   useCallback,
@@ -38,6 +38,7 @@ import type { CurrentUser } from "@/features/auth/types/auth.types";
 import { clearAllInitialTurnHandoffs } from "@/features/coach/global/utils/global-coach-handoff-draft";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
 import { cn } from "@/lib/class-names";
+import { env } from "@/lib/env";
 
 type UserState =
   | { status: "loading" }
@@ -254,11 +255,23 @@ export function AppShell({ bottomSlot, children }: AppShellProps) {
                   <BrandMark size="header" />
                 </Link>
 
-                <AccountMenu
-                  initial={initial}
-                  isSigningOut={isSigningOut}
-                  onLogout={handleLogout}
-                />
+                <div className="flex items-center gap-1.5">
+                  {env.globalCoachEnabled ? (
+                    <Link
+                      aria-label="Conversaciones anteriores"
+                      className="flex size-11 items-center justify-center rounded-full text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
+                      href="/coach/history?from=%2Fhome"
+                    >
+                      <History aria-hidden="true" size={20} strokeWidth={2} />
+                    </Link>
+                  ) : null}
+
+                  <AccountMenu
+                    initial={initial}
+                    isSigningOut={isSigningOut}
+                    onLogout={handleLogout}
+                  />
+                </div>
               </header>
             ) : null}
 

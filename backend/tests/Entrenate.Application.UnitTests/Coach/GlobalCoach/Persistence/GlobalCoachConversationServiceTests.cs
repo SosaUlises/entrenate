@@ -154,6 +154,64 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
             Assert.NotEmpty(GlobalCoachPersistenceOptions.Validate(options));
         }
 
+        [Fact]
+        public void ConversationCursor_EncodeAndTryDecode_RoundTripsAndRejectsInvalidValues()
+        {
+            var utc = new DateTime(2026, 12, 7, 18, 30, 15, DateTimeKind.Utc).AddTicks(1234);
+            var id = Guid.NewGuid();
+            var encoded = GlobalCoachConversationCursor.Encode(utc, id);
+
+            Assert.True(GlobalCoachConversationCursor.TryDecode(encoded, out var decodedUtc, out var decodedId));
+            Assert.Equal(utc, decodedUtc);
+            Assert.Equal(DateTimeKind.Utc, decodedUtc.Kind);
+            Assert.Equal(id, decodedId);
+
+            Assert.False(GlobalCoachConversationCursor.TryDecode(null, out _, out _));
+            Assert.False(GlobalCoachConversationCursor.TryDecode("", out _, out _));
+            Assert.False(GlobalCoachConversationCursor.TryDecode("not-a-valid-cursor!!!", out _, out _));
+            Assert.False(GlobalCoachConversationCursor.TryDecode(new string('A', 200), out _, out _));
+            Assert.False(GlobalCoachConversationCursor.TryDecode(
+                GlobalCoachConversationCursor.Encode(utc, Guid.Empty), out _, out _));
+        }
+
+        [Fact]
+        public void FormatFirstUserMessagePreview_PreservesUnicodeCollapsesWhitespaceAndTruncatesSafely()
+        {
+            Assert.Null(GlobalCoachConversationCursor.FormatFirstUserMessagePreview(null));
+            Assert.Null(GlobalCoachConversationCursor.FormatFirstUserMessagePreview("   \r\n\t  "));
+
+            var collapsed = GlobalCoachConversationCursor.FormatFirstUserMessagePreview("  ¿Cómo   vengo\nen press banca?  ");
+            Assert.Equal("¿Cómo vengo en press banca?", collapsed);
+
+            // 130 emojis (each is 2 UTF-16 chars / 1 text element) must truncate without splitting surrogate pairs
+            var emojis = string.Concat(Enumerable.Repeat("💪", 130));
+            var preview = GlobalCoachConversationCursor.FormatFirstUserMessagePreview(emojis);
+            Assert.NotNull(preview);
+            Assert.EndsWith("…", preview);
+            Assert.DoesNotContain("\uFFFD", preview);
+            var textElementLen = new System.Globalization.StringInfo(preview).LengthInTextElements;
+            Assert.Equal(GlobalCoachConversationCursor.MaxFirstUserMessageChars, textElementLen);
+        }
+
+        [Fact]
+        public async Task ListConversationsPageAsync_ValidatesLimitCursorAndAuth()
+        {
+            var store = new SpyConversationStore();
+            var service = CreateService("user-a", store);
+
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.ListConversationsPageAsync(limit: 0));
+            await Assert.ThrowsAsync<ArgumentOutOfRangeException>(() => service.ListConversationsPageAsync(limit: -5));
+            await Assert.ThrowsAsync<ArgumentException>(() => service.ListConversationsPageAsync(limit: 10, cursor: "bad-cursor"));
+
+            var unauth = CreateService(null, store);
+            await Assert.ThrowsAsync<UnauthorizedAccessException>(() => unauth.ListConversationsPageAsync());
+
+            var page = await service.ListConversationsPageAsync(limit: 999);
+            Assert.Equal(50, store.LastRequestedPageSize);
+            Assert.False(page.HasMore);
+            Assert.Null(page.NextCursor);
+        }
+
         private static GlobalCoachConversationService CreateService(
             string? userId,
             IGlobalCoachConversationStore store,
@@ -174,6 +232,7 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
         private sealed class SpyConversationStore : IGlobalCoachConversationStore
         {
             public string? LastMessage { get; private set; }
+            public int LastRequestedPageSize { get; private set; }
 
             public Task<GlobalCoachConversationSummaryDto> CreateConversationAsync(string userId, DateTime nowUtc, CancellationToken cancellationToken = default)
                 => Task.FromResult(new GlobalCoachConversationSummaryDto(Guid.NewGuid(), nowUtc, nowUtc, 0, null));
@@ -183,6 +242,17 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
 
             public Task<IReadOnlyList<GlobalCoachConversationSummaryDto>> ListConversationsAsync(string userId, int maxCount, CancellationToken cancellationToken = default)
                 => Task.FromResult<IReadOnlyList<GlobalCoachConversationSummaryDto>>([]);
+
+            public Task<GlobalCoachConversationPageDto> ListConversationsPageAsync(
+                string userId,
+                int pageSize,
+                DateTime? cursorLastActivityUtc,
+                Guid? cursorConversationId,
+                CancellationToken cancellationToken = default)
+            {
+                LastRequestedPageSize = pageSize;
+                return Task.FromResult(new GlobalCoachConversationPageDto([], false, null));
+            }
 
             public Task<GlobalCoachTurnPageDto?> GetTurnsPageAsync(Guid conversationId, string userId, int pageSize, int? beforeSequence, CancellationToken cancellationToken = default)
                 => Task.FromResult<GlobalCoachTurnPageDto?>(null);

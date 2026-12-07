@@ -188,7 +188,7 @@ brand-mark.tsx
 main-page-header.tsx
 ```
 
-The approved target navigation architecture (`DESIGN.md`, tracked in `docs/design-migration.md`) consolidates primary navigation into three destinations (`Entrenar · Coach · Mi actividad`), with mobile Bottom Nav Variante A and a desktop sidebar sharing the same three destinations, plus an Active Session Bar outside immersive Training. Preserve existing routes and redirects safely during incremental migration.
+The approved target navigation architecture (`DESIGN.md`, tracked in `docs/design-migration.md`) consolidates primary navigation into three destinations (`Entrenar · Coach · Mi actividad`), with mobile Bottom Nav Variante A and a desktop sidebar sharing the same three destinations, plus an Active Session Bar outside immersive Training. Immersive Global Coach routes (`/coach/c/[conversationId]`, `/coach/c/[conversationId]/proposals/[proposalId]`, `/coach/history`, `/coach/new`) hide the Bottom Nav under the `coach` section. Preserve existing routes and redirects safely during incremental migration.
 
 ---
 

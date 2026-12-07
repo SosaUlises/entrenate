@@ -42,14 +42,45 @@ namespace Entrenate.Api.Controllers
 
         [HttpGet]
         [EnableRateLimiting(GlobalCoachRateLimitingConfiguration.GlobalCoachManagement)]
-        public async Task<ActionResult<IReadOnlyList<GlobalCoachConversationSummaryDto>>> ListConversations(
+        public async Task<IActionResult> ListConversations(
             [FromQuery] int? limit,
-            CancellationToken cancellationToken)
+            [FromQuery] string? cursor,
+            [FromQuery] bool paged = false,
+            CancellationToken cancellationToken = default)
         {
-            var conversations = await _conversationService.ListConversationsAsync(
+            if (limit.HasValue && limit.Value <= 0)
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Parámetro inválido",
+                    Detail = "limit debe ser mayor que cero."
+                });
+            }
+
+            if (!string.IsNullOrWhiteSpace(cursor) &&
+                !GlobalCoachConversationCursor.TryDecode(cursor, out _, out _))
+            {
+                return BadRequest(new ProblemDetails
+                {
+                    Status = StatusCodes.Status400BadRequest,
+                    Title = "Cursor inválido",
+                    Detail = "El cursor de paginación es inválido."
+                });
+            }
+
+            var page = await _conversationService.ListConversationsPageAsync(
                 limit,
+                cursor,
                 cancellationToken);
-            return Ok(conversations);
+
+            Response.Headers["X-Has-More"] = page.HasMore ? "true" : "false";
+            if (!string.IsNullOrEmpty(page.NextCursor))
+            {
+                Response.Headers["X-Next-Cursor"] = page.NextCursor;
+            }
+
+            return paged ? Ok(page) : Ok(page.Items);
         }
 
         [HttpGet("{conversationId:guid}/turns")]

@@ -582,6 +582,125 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.GlobalCoach
             });
         }
 
+        [Fact]
+        public async Task ListConversationsPageAsync_ProjectsFirstUserMessageAndPaginatesDeterministicallyWithTieBreaking()
+        {
+            await using var ctx = CreateContext();
+            var store = new GlobalCoachConversationStore(ctx);
+
+            var userA = $"hist-a-{Guid.NewGuid():N}";
+            var userB = $"hist-b-{Guid.NewGuid():N}";
+            var baseUtc = new DateTime(2026, 12, 7, 15, 0, 0, DateTimeKind.Utc);
+
+            // Empty conversation (newest)
+            var cEmpty = await store.CreateConversationAsync(userA, baseUtc.AddMinutes(5));
+
+            // Two conversations sharing the EXACT same LastActivityAtUtc (tie-breaking by Id DESC)
+            var sharedUtc = baseUtc.AddMinutes(4);
+            var cTie1 = await store.CreateConversationAsync(userA, sharedUtc);
+            var bTie1 = await store.BeginTurnAsync(cTie1.ConversationId, userA, "t-tie1-1", "¿Cómo vengo en press banca? 💪", sharedUtc, TimeSpan.FromSeconds(60));
+            await store.CompleteTurnAsync(cTie1.ConversationId, userA, bTie1.Turn!.TurnId, bTie1.AttemptId!.Value, "Bien.", null, 0, false, sharedUtc);
+            // Second turn changes topic -> FirstUserMessage MUST remain the first turn's message!
+            var bTie1Turn2 = await store.BeginTurnAsync(cTie1.ConversationId, userA, "t-tie1-2", "Ahora cambiamos a sentadilla", sharedUtc, TimeSpan.FromSeconds(60));
+            await store.CompleteTurnAsync(cTie1.ConversationId, userA, bTie1Turn2.Turn!.TurnId, bTie1Turn2.AttemptId!.Value, "Dale.", null, 0, false, sharedUtc);
+
+            var cTie2 = await store.CreateConversationAsync(userA, sharedUtc);
+            var longMsg = "Quiero armar un plan súper detallado con muchos ejercicios y detalles " + new string('á', 90);
+            var bTie2 = await store.BeginTurnAsync(cTie2.ConversationId, userA, "t-tie2-1", longMsg, sharedUtc, TimeSpan.FromSeconds(60));
+            await store.CompleteTurnAsync(cTie2.ConversationId, userA, bTie2.Turn!.TurnId, bTie2.AttemptId!.Value, "Listo.", null, 0, false, sharedUtc);
+
+            // Older conversation
+            var cOld = await store.CreateConversationAsync(userA, baseUtc.AddMinutes(1));
+            var bOld = await store.BeginTurnAsync(cOld.ConversationId, userA, "t-old-1", "Rutina anterior", baseUtc.AddMinutes(1), TimeSpan.FromSeconds(60));
+            await store.CompleteTurnAsync(cOld.ConversationId, userA, bOld.Turn!.TurnId, bOld.AttemptId!.Value, "Ok.", null, 0, false, baseUtc.AddMinutes(1));
+
+            // Another user's conversation (must NEVER appear)
+            var cOther = await store.CreateConversationAsync(userB, baseUtc.AddMinutes(10));
+            var bOther = await store.BeginTurnAsync(cOther.ConversationId, userB, "t-other-1", "Privado de otro usuario", baseUtc.AddMinutes(10), TimeSpan.FromSeconds(60));
+            await store.CompleteTurnAsync(cOther.ConversationId, userB, bOther.Turn!.TurnId, bOther.AttemptId!.Value, "Ok.", null, 0, false, baseUtc.AddMinutes(10));
+
+            // Page 1 (size 2)
+            var page1 = await store.ListConversationsPageAsync(userA, pageSize: 2, null, null);
+            Assert.Equal(2, page1.Items.Count);
+            Assert.True(page1.HasMore);
+            Assert.NotNull(page1.NextCursor);
+            Assert.Equal(cEmpty.ConversationId, page1.Items[0].ConversationId);
+            Assert.Null(page1.Items[0].FirstUserMessage);
+
+            // Page 2 (size 2) using cursor
+            Assert.True(GlobalCoachConversationCursor.TryDecode(page1.NextCursor, out var cUtc1, out var cId1));
+            var page2 = await store.ListConversationsPageAsync(userA, pageSize: 2, cUtc1, cId1);
+            Assert.Equal(2, page2.Items.Count);
+            Assert.False(page2.HasMore);
+            Assert.Null(page2.NextCursor);
+
+            // Verify all 4 userA conversations retrieved with ZERO duplicates and ZERO userB leaks
+            var allIds = page1.Items.Concat(page2.Items).Select(x => x.ConversationId).ToArray();
+            Assert.Equal(4, allIds.Distinct().Count());
+            Assert.DoesNotContain(cOther.ConversationId, allIds);
+            Assert.Equal(cOld.ConversationId, allIds[^1]);
+
+            // Verify tie-breaking order (higher Guid first among identical LastActivityAtUtc)
+            var tieExpectedFirst = cTie1.ConversationId.CompareTo(cTie2.ConversationId) > 0
+                ? cTie1.ConversationId
+                : cTie2.ConversationId;
+            Assert.Equal(tieExpectedFirst, allIds[1]);
+
+            // Verify stable firstUserMessage & Unicode truncation
+            var tie1Item = page1.Items.Concat(page2.Items).Single(x => x.ConversationId == cTie1.ConversationId);
+            Assert.Equal("¿Cómo vengo en press banca? 💪", tie1Item.FirstUserMessage);
+
+            var tie2Item = page1.Items.Concat(page2.Items).Single(x => x.ConversationId == cTie2.ConversationId);
+            Assert.NotNull(tie2Item.FirstUserMessage);
+            Assert.EndsWith("…", tie2Item.FirstUserMessage);
+            Assert.Equal(GlobalCoachConversationCursor.MaxFirstUserMessageChars,
+                new System.Globalization.StringInfo(tie2Item.FirstUserMessage).LengthInTextElements);
+
+            // Backwards-compatible ListConversationsAsync still works and includes FirstUserMessage
+            var legacyList = await store.ListConversationsAsync(userA, maxCount: 10);
+            Assert.Equal(4, legacyList.Count);
+            Assert.Equal(allIds, legacyList.Select(x => x.ConversationId).ToArray());
+        }
+
+        [Fact]
+        public async Task ListConversationsPageAsync_ConcurrentActivityShift_RecoversOrderOnRefreshWithoutDuplicates()
+        {
+            await using var ctx = CreateContext();
+            var store = new GlobalCoachConversationStore(ctx);
+
+            var user = $"conc-page-{Guid.NewGuid():N}";
+            var t0 = new DateTime(2026, 12, 7, 16, 0, 0, DateTimeKind.Utc);
+
+            var c1 = await store.CreateConversationAsync(user, t0.AddMinutes(1));
+            var c2 = await store.CreateConversationAsync(user, t0.AddMinutes(2));
+            var c3 = await store.CreateConversationAsync(user, t0.AddMinutes(3));
+            var c4 = await store.CreateConversationAsync(user, t0.AddMinutes(4));
+
+            // Fetch page 1 (size 2): expects [c4, c3]
+            var page1 = await store.ListConversationsPageAsync(user, pageSize: 2, null, null);
+            Assert.Equal([c4.ConversationId, c3.ConversationId], page1.Items.Select(x => x.ConversationId).ToArray());
+            Assert.True(page1.HasMore);
+            Assert.NotNull(page1.NextCursor);
+
+            // Concurrent activity: oldest conversation c1 receives a new turn at t0+10m (moves to top!)
+            var b1 = await store.BeginTurnAsync(c1.ConversationId, user, "shift-1", "Retomando hilo viejo", t0.AddMinutes(10), TimeSpan.FromSeconds(60));
+            await store.CompleteTurnAsync(c1.ConversationId, user, b1.Turn!.TurnId, b1.AttemptId!.Value, "Listo.", null, 0, false, t0.AddMinutes(10));
+
+            // Fetch page 2 using the cursor from before the shift: returns remaining older item [c2] without duplicates
+            Assert.True(GlobalCoachConversationCursor.TryDecode(page1.NextCursor, out var cUtc, out var cId));
+            var page2 = await store.ListConversationsPageAsync(user, pageSize: 2, cUtc, cId);
+            Assert.Single(page2.Items);
+            Assert.Equal(c2.ConversationId, page2.Items[0].ConversationId);
+            Assert.False(page2.HasMore);
+
+            // Refreshing page 1 recovers the updated order with c1 now at the top
+            var refreshed = await store.ListConversationsPageAsync(user, pageSize: 4, null, null);
+            Assert.Equal(
+                [c1.ConversationId, c4.ConversationId, c3.ConversationId, c2.ConversationId],
+                refreshed.Items.Select(x => x.ConversationId).ToArray());
+            Assert.Equal("Retomando hilo viejo", refreshed.Items[0].FirstUserMessage);
+        }
+
         private EntrenateDbContext CreateContext()
         {
             var options = new DbContextOptionsBuilder<EntrenateDbContext>()

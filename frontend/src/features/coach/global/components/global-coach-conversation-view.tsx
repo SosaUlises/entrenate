@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertCircle } from "lucide-react";
+import { AlertCircle, History } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback } from "react";
@@ -159,6 +159,19 @@ export function GlobalCoachConversationView({
       }
       header={
         <ConversationHeader
+          action={
+            <Link
+              aria-label="Conversaciones anteriores"
+              className="flex size-11 items-center justify-center rounded-control-sm text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none"
+              href={
+                hasValidId
+                  ? `/coach/history?from=${encodeURIComponent(`/coach/c/${conversationId}`)}&active=${encodeURIComponent(conversationId)}`
+                  : "/coach/history"
+              }
+            >
+              <History aria-hidden="true" size={20} strokeWidth={2} />
+            </Link>
+          }
           backLabel="Volver al inicio"
           contextLabel="Coach"
           expression={headerExpression}

@@ -12,10 +12,12 @@ import {
   getGlobalCoachProposal,
   getGlobalCoachTurns,
   listGlobalCoachConversations,
+  listGlobalCoachConversationsPage,
   sendGlobalCoachTurn,
 } from "../services/global-coach.service";
 import {
   GLOBAL_COACH_MAX_MESSAGE_CHARS,
+  type GlobalCoachConversationPage,
   type GlobalCoachConversationSummary,
   type GlobalCoachErrorKind,
   type GlobalCoachNormalizedTurn,
@@ -27,6 +29,7 @@ import {
 import { mapGlobalCoachError } from "../utils/global-coach-errors";
 import {
   isValidUuid,
+  normalizeConversationPage,
   normalizeConversationSummary,
   normalizeProposalCancelResponse,
   normalizeProposalConfirmationResponse,
@@ -131,6 +134,23 @@ export async function listGlobalCoachConversationsAction(options?: {
       .map(normalizeConversationSummary)
       .filter((item): item is GlobalCoachConversationSummary => item !== null);
 
+    return { status: "ready", data: normalized };
+  } catch (error) {
+    return handleActionError(error);
+  }
+}
+
+export async function listGlobalCoachConversationsPageAction(options?: {
+  limit?: number;
+  cursor?: string | null;
+}): Promise<GlobalCoachActionResult<GlobalCoachConversationPage>> {
+  const token = await getAuthToken();
+  if (!token) return { status: "unauthenticated" };
+
+  try {
+    const rawPage = await listGlobalCoachConversationsPage(token, options);
+    const normalized = normalizeConversationPage(rawPage);
+    if (!normalized) return invalidPayloadResult();
     return { status: "ready", data: normalized };
   } catch (error) {
     return handleActionError(error);

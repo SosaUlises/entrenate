@@ -1,5 +1,6 @@
 import { apiRequest } from "@/services/api-client";
 import type {
+  GlobalCoachConversationPage,
   GlobalCoachConversationSummary,
   GlobalCoachProposalCancelResponse,
   GlobalCoachProposalConfirmationResponse,
@@ -13,12 +14,32 @@ export const GLOBAL_COACH_API_BASE = "/api/coach/global";
 
 export const GLOBAL_COACH_API_PATHS = {
   conversations: () => `${GLOBAL_COACH_API_BASE}/conversations`,
-  listConversations: (limit?: number) => {
+  listConversations: (
+    limitOrOptions?:
+      | number
+      | { limit?: number; cursor?: string | null; paged?: boolean },
+  ) => {
     const base = `${GLOBAL_COACH_API_BASE}/conversations`;
-    if (typeof limit === "number" && Number.isInteger(limit) && limit > 0) {
-      return `${base}?limit=${limit}`;
+    const options =
+      typeof limitOrOptions === "number"
+        ? { limit: limitOrOptions }
+        : (limitOrOptions ?? {});
+    const params = new URLSearchParams();
+    if (
+      typeof options.limit === "number" &&
+      Number.isInteger(options.limit) &&
+      options.limit > 0
+    ) {
+      params.set("limit", String(options.limit));
     }
-    return base;
+    if (typeof options.cursor === "string" && options.cursor.trim().length > 0) {
+      params.set("cursor", options.cursor.trim());
+    }
+    if (options.paged === true) {
+      params.set("paged", "true");
+    }
+    const qs = params.toString();
+    return qs ? `${base}?${qs}` : base;
   },
   conversation: (conversationId: string) =>
     `${GLOBAL_COACH_API_BASE}/conversations/${encodeURIComponent(conversationId)}`,
@@ -79,6 +100,24 @@ export function listGlobalCoachConversations(
 ): Promise<GlobalCoachConversationSummary[]> {
   return apiRequest<GlobalCoachConversationSummary[]>(
     GLOBAL_COACH_API_PATHS.listConversations(options?.limit),
+    {
+      authToken,
+      cache: "no-store",
+      method: "GET",
+    },
+  );
+}
+
+export function listGlobalCoachConversationsPage(
+  authToken: string,
+  options?: { limit?: number; cursor?: string | null },
+): Promise<GlobalCoachConversationPage> {
+  return apiRequest<GlobalCoachConversationPage>(
+    GLOBAL_COACH_API_PATHS.listConversations({
+      limit: options?.limit,
+      cursor: options?.cursor ?? null,
+      paged: true,
+    }),
     {
       authToken,
       cache: "no-store",
