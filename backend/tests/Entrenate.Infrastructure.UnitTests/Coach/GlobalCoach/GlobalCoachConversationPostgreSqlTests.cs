@@ -363,6 +363,225 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.GlobalCoach
             Assert.Null(activeRoutineB);
         }
 
+        [Fact]
+        public async Task ConcurrencyMatrix_SynchronizedRaces_ClassifyConflictsDeterministicallyAndPreserveInvariants()
+        {
+            var now = new DateTime(2026, 12, 7, 12, 0, 0, DateTimeKind.Utc);
+            await using var setupCtx = CreateContext();
+            var setupStore = new GlobalCoachConversationStore(setupCtx);
+
+            // 1. Synchronized race: 4 simultaneous callers with SAME ClientTurnId & SAME message
+            var convSame = await setupStore.CreateConversationAsync("user-a", now);
+            var gateSame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sameTasks = Enumerable.Range(0, 4).Select(_ => Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                var s = new GlobalCoachConversationStore(c);
+                await gateSame.Task;
+                return await s.BeginTurnAsync(
+                    convSame.ConversationId, "user-a", "race-same-1", "Mensaje idéntico", now, TimeSpan.FromSeconds(60));
+            })).ToArray();
+            gateSame.SetResult();
+            var sameResults = await Task.WhenAll(sameTasks);
+
+            Assert.Single(sameResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            Assert.Equal(3, sameResults.Count(r => r.Outcome == BeginGlobalCoachTurnOutcome.AlreadyProcessing));
+            Assert.DoesNotContain(sameResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.ConversationBusy);
+
+            var winnerSame = sameResults.Single(r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            Assert.All(sameResults, r =>
+            {
+                Assert.NotNull(r.Turn);
+                Assert.Equal(winnerSame.Turn!.TurnId, r.Turn!.TurnId);
+                Assert.Equal(1, r.Turn.Sequence);
+            });
+            Assert.Equal(1, await setupCtx.TurnosConversacionalesCoach.CountAsync(t => t.ConversacionId == convSame.ConversationId));
+
+            // 2. Synchronized race: 2 simultaneous callers with SAME ClientTurnId & DIFFERENT message
+            var convDiffMsg = await setupStore.CreateConversationAsync("user-a", now);
+            var gateDiffMsg = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var dm1 = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateDiffMsg.Task;
+                return await new GlobalCoachConversationStore(c).BeginTurnAsync(
+                    convDiffMsg.ConversationId, "user-a", "race-diff-msg", "Mensaje original A", now, TimeSpan.FromSeconds(60));
+            });
+            var dm2 = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateDiffMsg.Task;
+                return await new GlobalCoachConversationStore(c).BeginTurnAsync(
+                    convDiffMsg.ConversationId, "user-a", "race-diff-msg", "Mensaje alterado B", now, TimeSpan.FromSeconds(60));
+            });
+            gateDiffMsg.SetResult();
+            var diffMsgResults = await Task.WhenAll(dm1, dm2);
+
+            Assert.Single(diffMsgResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            Assert.Single(diffMsgResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.IdempotencyConflict);
+            Assert.DoesNotContain(diffMsgResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.ConversationBusy);
+            var persistedDiffMsg = await setupCtx.TurnosConversacionalesCoach
+                .AsNoTracking()
+                .SingleAsync(t => t.ConversacionId == convDiffMsg.ConversationId);
+            var winnerDiffMsg = diffMsgResults.Single(r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            Assert.Equal(winnerDiffMsg.Turn!.UserMessage, persistedDiffMsg.MensajeUsuario);
+
+            // 3. Synchronized race: 2 simultaneous callers with DIFFERENT ClientTurnId -> 1 Reserved, 1 ConversationBusy
+            var convDiffId = await setupStore.CreateConversationAsync("user-a", now);
+            var gateDiffId = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var di1 = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateDiffId.Task;
+                return await new GlobalCoachConversationStore(c).BeginTurnAsync(
+                    convDiffId.ConversationId, "user-a", "client-x", "Consulta X", now, TimeSpan.FromSeconds(60));
+            });
+            var di2 = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateDiffId.Task;
+                return await new GlobalCoachConversationStore(c).BeginTurnAsync(
+                    convDiffId.ConversationId, "user-a", "client-y", "Consulta Y", now, TimeSpan.FromSeconds(60));
+            });
+            gateDiffId.SetResult();
+            var diffIdResults = await Task.WhenAll(di1, di2);
+
+            Assert.Single(diffIdResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            Assert.Single(diffIdResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.ConversationBusy);
+            Assert.Equal(1, await setupCtx.TurnosConversacionalesCoach.CountAsync(t => t.ConversacionId == convDiffId.ConversationId));
+
+            // 8 & 9. Late FailTurnAsync AND late CompleteTurnAsync from obsolete AttemptId are both rejected (StaleAttempt)
+            var staleWinner = diffIdResults.Single(r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            var afterLease = now.AddSeconds(61);
+            var takeover = await setupStore.BeginTurnAsync(
+                convDiffId.ConversationId, "user-a", staleWinner.Turn!.ClientTurnId, staleWinner.Turn.UserMessage,
+                afterLease, TimeSpan.FromSeconds(60));
+            Assert.Equal(BeginGlobalCoachTurnOutcome.Reserved, takeover.Outcome);
+            Assert.NotEqual(staleWinner.AttemptId, takeover.AttemptId);
+
+            var staleFail = await setupStore.FailTurnAsync(
+                convDiffId.ConversationId, "user-a", staleWinner.Turn.TurnId, staleWinner.AttemptId!.Value,
+                "LateFailure", "Fallo tardío", afterLease.AddSeconds(1));
+            Assert.Equal(FailGlobalCoachTurnOutcome.StaleAttempt, staleFail.Outcome);
+
+            var staleComplete = await setupStore.CompleteTurnAsync(
+                convDiffId.ConversationId, "user-a", staleWinner.Turn.TurnId, staleWinner.AttemptId!.Value,
+                "Respuesta tardía", null, 0, false, afterLease.AddSeconds(2));
+            Assert.Equal(CompleteGlobalCoachTurnOutcome.StaleAttempt, staleComplete.Outcome);
+
+            // Newer attempt still completes cleanly
+            var validComplete = await setupStore.CompleteTurnAsync(
+                convDiffId.ConversationId, "user-a", takeover.Turn!.TurnId, takeover.AttemptId!.Value,
+                "Respuesta vigente", null, 0, false, afterLease.AddSeconds(3));
+            Assert.Equal(CompleteGlobalCoachTurnOutcome.Completed, validComplete.Outcome);
+            Assert.Equal("Respuesta vigente", validComplete.Turn!.CoachResponse);
+
+            // 10. Late FailTurnAsync after conversation deletion -> ConversationNotFound
+            var convDel = await setupStore.CreateConversationAsync("user-a", now);
+            var delBegin = await setupStore.BeginTurnAsync(
+                convDel.ConversationId, "user-a", "del-1", "Pregunta", now, TimeSpan.FromSeconds(60));
+            Assert.True(await setupStore.DeleteConversationAsync(convDel.ConversationId, "user-a"));
+            var failAfterDel = await setupStore.FailTurnAsync(
+                convDel.ConversationId, "user-a", delBegin.Turn!.TurnId, delBegin.AttemptId!.Value,
+                "ClientCancelled", "Cancelado", now.AddSeconds(1));
+            Assert.Equal(FailGlobalCoachTurnOutcome.ConversationNotFound, failAfterDel.Outcome);
+
+            // 11 & 12. Concurrent requests across DIFFERENT users and DIFFERENT conversations succeed in parallel
+            var convUserB = await setupStore.CreateConversationAsync("user-b", now);
+            var convUserA2 = await setupStore.CreateConversationAsync("user-a", now);
+            var gateParallel = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var pUserB = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateParallel.Task;
+                return await new GlobalCoachConversationStore(c).BeginTurnAsync(
+                    convUserB.ConversationId, "user-b", "p-1", "Hola B", now, TimeSpan.FromSeconds(60));
+            });
+            var pUserA2 = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateParallel.Task;
+                return await new GlobalCoachConversationStore(c).BeginTurnAsync(
+                    convUserA2.ConversationId, "user-a", "p-1", "Hola A2", now, TimeSpan.FromSeconds(60));
+            });
+            gateParallel.SetResult();
+            var parallelResults = await Task.WhenAll(pUserB, pUserA2);
+            Assert.All(parallelResults, r => Assert.Equal(BeginGlobalCoachTurnOutcome.Reserved, r.Outcome));
+
+            // 13. Concurrent duplicate turn generating a proposal -> single turn + single proposal + replay
+            var convProp = await setupStore.CreateConversationAsync("user-a", now);
+            var gateProp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var propTasks = Enumerable.Range(0, 3).Select(_ => Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                var s = new GlobalCoachConversationStore(c);
+                await gateProp.Task;
+                return await s.BeginTurnAsync(
+                    convProp.ConversationId, "user-a", "prop-turn-1", "Preparame una rutina", now, TimeSpan.FromSeconds(60));
+            })).ToArray();
+            gateProp.SetResult();
+            var propBeginResults = await Task.WhenAll(propTasks);
+
+            Assert.Single(propBeginResults, r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            Assert.Equal(2, propBeginResults.Count(r => r.Outcome == BeginGlobalCoachTurnOutcome.AlreadyProcessing));
+
+            var propWinner = propBeginResults.Single(r => r.Outcome == BeginGlobalCoachTurnOutcome.Reserved);
+            var proposalId = Guid.NewGuid();
+            var propCommit = new GlobalCoachPendingProposalCommit(
+                ProposalId: proposalId,
+                Type: TipoPropuestaConversacionCoach.PlanificacionRutina,
+                ExternalProposalId: "ext-prop-1",
+                ProposalHash: "hash-prop-1",
+                SchemaVersion: 1,
+                RequestSnapshotJson: "{}",
+                ReviewablePayloadJson: "{}",
+                IsFeasible: true,
+                ExpiresAtUtc: now.AddMinutes(30));
+
+            var propDone = await setupStore.CompleteTurnAsync(
+                convProp.ConversationId, "user-a", propWinner.Turn!.TurnId, propWinner.AttemptId!.Value,
+                "Propuesta lista", null, 0, false, now.AddSeconds(2),
+                structuredPayloadJson: null, pendingProposal: propCommit);
+            Assert.Equal(CompleteGlobalCoachTurnOutcome.Completed, propDone.Outcome);
+
+            var propReplay = await setupStore.BeginTurnAsync(
+                convProp.ConversationId, "user-a", "prop-turn-1", "Preparame una rutina", now.AddSeconds(3), TimeSpan.FromSeconds(60));
+            Assert.Equal(BeginGlobalCoachTurnOutcome.ReplayedCompleted, propReplay.Outcome);
+            Assert.Equal(1, await setupCtx.TurnosConversacionalesCoach.CountAsync(t => t.ConversacionId == convProp.ConversationId));
+            Assert.Equal(1, await setupCtx.PropuestasConversacionCoach.CountAsync(p => p.ConversacionId == convProp.ConversationId));
+
+            // 14. Concurrent CompleteTurnAsync vs BeginTurnAsync on same conversation -> zero AB-BA deadlocks
+            var convDeadlock = await setupStore.CreateConversationAsync("user-a", now);
+            var dlBegin = await setupStore.BeginTurnAsync(
+                convDeadlock.ConversationId, "user-a", "dl-1", "Pregunta 1", now, TimeSpan.FromSeconds(60));
+            var gateDl = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var completeRace = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateDl.Task;
+                return await new GlobalCoachConversationStore(c).CompleteTurnAsync(
+                    convDeadlock.ConversationId, "user-a", dlBegin.Turn!.TurnId, dlBegin.AttemptId!.Value,
+                    "Listo", null, 0, false, now.AddSeconds(1));
+            });
+            var beginSameRace = Task.Run(async () =>
+            {
+                await using var c = CreateContext();
+                await gateDl.Task;
+                return await new GlobalCoachConversationStore(c).BeginTurnAsync(
+                    convDeadlock.ConversationId, "user-a", "dl-1", "Pregunta 1", now.AddSeconds(1), TimeSpan.FromSeconds(60));
+            });
+            gateDl.SetResult();
+            var completeRes = await completeRace;
+            var beginSameRes = await beginSameRace;
+
+            Assert.Equal(CompleteGlobalCoachTurnOutcome.Completed, completeRes.Outcome);
+            Assert.Contains(beginSameRes.Outcome, new[]
+            {
+                BeginGlobalCoachTurnOutcome.AlreadyProcessing,
+                BeginGlobalCoachTurnOutcome.ReplayedCompleted
+            });
+        }
+
         private EntrenateDbContext CreateContext()
         {
             var options = new DbContextOptionsBuilder<EntrenateDbContext>()

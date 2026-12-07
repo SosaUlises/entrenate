@@ -163,10 +163,13 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
 
             try
             {
-                var conversation = await _context.ConversacionesCoach
-                    .FirstOrDefaultAsync(
-                        x => x.Id == conversationId && x.UsuarioId == userId,
-                        cancellationToken);
+                // Acquire row-level lock on the single conversation (parent -> child lock order)
+                // so concurrent BeginTurnAsync calls on the same conversation cannot interleave
+                // READ COMMITTED snapshots between idempotency lookup, active-turn check, and insert.
+                var conversation = await LockConversationForUpdateAsync(
+                    conversationId,
+                    userId,
+                    cancellationToken);
 
                 if (conversation is null)
                 {
@@ -186,43 +189,16 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
 
                 if (existing is not null)
                 {
-                    if (!string.Equals(existing.MensajeUsuario, normalizedUserMessage, StringComparison.Ordinal))
-                    {
-                        await tx.RollbackAsync(cancellationToken);
-                        return new BeginGlobalCoachTurnResult(
-                            BeginGlobalCoachTurnOutcome.IdempotencyConflict,
-                            MapTurn(existing),
-                            null);
-                    }
+                    var existingOutcome = ClassifyExistingTurn(
+                        existing,
+                        conversation.UltimaSecuencia,
+                        normalizedUserMessage,
+                        nowUtc);
 
-                    if (existing.Estado == EstadoTurnoConversacionalCoach.Completado)
+                    if (existingOutcome is not null)
                     {
                         await tx.RollbackAsync(cancellationToken);
-                        return new BeginGlobalCoachTurnResult(
-                            BeginGlobalCoachTurnOutcome.ReplayedCompleted,
-                            MapTurn(existing),
-                            null);
-                    }
-
-                    if (existing.Estado == EstadoTurnoConversacionalCoach.Procesando &&
-                        !existing.EstaProcesandoExpirado(nowUtc))
-                    {
-                        await tx.RollbackAsync(cancellationToken);
-                        return new BeginGlobalCoachTurnResult(
-                            BeginGlobalCoachTurnOutcome.AlreadyProcessing,
-                            MapTurn(existing),
-                            null);
-                    }
-
-                    // Do not allow retrying an older failed/expired turn once a newer turn exists.
-                    // Prevents temporal incoherence and overwriting fresher conversational state.
-                    if (existing.Secuencia < conversation.UltimaSecuencia)
-                    {
-                        await tx.RollbackAsync(cancellationToken);
-                        return new BeginGlobalCoachTurnResult(
-                            BeginGlobalCoachTurnOutcome.SupersededTurn,
-                            MapTurn(existing),
-                            null);
+                        return existingOutcome;
                     }
 
                     // Failed turn retry or expired/abandoned processing takeover
@@ -266,6 +242,21 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                 if (activeOther is not null)
                 {
                     await tx.RollbackAsync(cancellationToken);
+
+                    // Defense-in-depth: never misclassify the same ClientTurnId as ConversationBusy.
+                    if (string.Equals(activeOther.ClientTurnId, clientTurnId, StringComparison.Ordinal))
+                    {
+                        return ClassifyExistingTurn(
+                                   activeOther,
+                                   conversation.UltimaSecuencia,
+                                   normalizedUserMessage,
+                                   nowUtc)
+                               ?? new BeginGlobalCoachTurnResult(
+                                   BeginGlobalCoachTurnOutcome.AlreadyProcessing,
+                                   MapTurn(activeOther),
+                                   null);
+                    }
+
                     return new BeginGlobalCoachTurnResult(
                         BeginGlobalCoachTurnOutcome.ConversationBusy,
                         MapTurn(activeOther),
@@ -299,9 +290,11 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                     userId,
                     clientTurnId,
                     normalizedUserMessage,
+                    nowUtc,
+                    constraintName: null,
                     cancellationToken);
             }
-            catch (DbUpdateException ex) when (IsUniqueConstraintViolation(ex))
+            catch (DbUpdateException ex) when (TryGetUniqueConstraintName(ex, out var constraintName))
             {
                 await tx.RollbackAsync(cancellationToken);
                 _context.ChangeTracker.Clear();
@@ -310,6 +303,8 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                     userId,
                     clientTurnId,
                     normalizedUserMessage,
+                    nowUtc,
+                    constraintName,
                     cancellationToken);
             }
         }
@@ -330,6 +325,20 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
         {
             await using var tx = await _context.Database
                 .BeginTransactionAsync(cancellationToken);
+
+            // Consistent parent -> child lock order prevents AB-BA deadlocks with BeginTurnAsync.
+            var lockedConversation = await LockConversationForUpdateAsync(
+                conversationId,
+                userId,
+                cancellationToken);
+
+            if (lockedConversation is null)
+            {
+                await tx.RollbackAsync(cancellationToken);
+                return new CompleteGlobalCoachTurnResult(
+                    CompleteGlobalCoachTurnOutcome.ConversationNotFound,
+                    null);
+            }
 
             // Conditional atomic update: only succeeds if conversation still exists,
             // belongs to userId, turn is still Procesando, and AttemptId matches.
@@ -609,13 +618,100 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             return null;
         }
 
+        private async Task<ConversacionCoach?> LockConversationForUpdateAsync(
+            Guid conversationId,
+            string userId,
+            CancellationToken cancellationToken)
+        {
+            if (_context.Database.IsNpgsql())
+            {
+                var lockedId = await _context.Database
+                    .SqlQuery<Guid>(
+                        $"""
+                        SELECT "Id" AS "Value"
+                        FROM "ConversacionesCoach"
+                        WHERE "Id" = {conversationId} AND "UsuarioId" = {userId}
+                        FOR UPDATE
+                        """)
+                    .FirstOrDefaultAsync(cancellationToken);
+
+                if (lockedId == Guid.Empty)
+                    return null;
+            }
+
+            return await _context.ConversacionesCoach
+                .FirstOrDefaultAsync(
+                    x => x.Id == conversationId && x.UsuarioId == userId,
+                    cancellationToken);
+        }
+
+        private static BeginGlobalCoachTurnResult? ClassifyExistingTurn(
+            TurnoConversacionalCoach existing,
+            int conversationLastSequence,
+            string normalizedUserMessage,
+            DateTime nowUtc)
+        {
+            if (!string.Equals(existing.MensajeUsuario, normalizedUserMessage, StringComparison.Ordinal))
+            {
+                return new BeginGlobalCoachTurnResult(
+                    BeginGlobalCoachTurnOutcome.IdempotencyConflict,
+                    MapTurn(existing),
+                    null);
+            }
+
+            if (existing.Estado == EstadoTurnoConversacionalCoach.Completado)
+            {
+                return new BeginGlobalCoachTurnResult(
+                    BeginGlobalCoachTurnOutcome.ReplayedCompleted,
+                    MapTurn(existing),
+                    null);
+            }
+
+            if (existing.Estado == EstadoTurnoConversacionalCoach.Procesando &&
+                !existing.EstaProcesandoExpirado(nowUtc))
+            {
+                return new BeginGlobalCoachTurnResult(
+                    BeginGlobalCoachTurnOutcome.AlreadyProcessing,
+                    MapTurn(existing),
+                    null);
+            }
+
+            // Do not allow retrying an older failed/expired turn once a newer turn exists.
+            // Prevents temporal incoherence and overwriting fresher conversational state.
+            if (existing.Secuencia < conversationLastSequence)
+            {
+                return new BeginGlobalCoachTurnResult(
+                    BeginGlobalCoachTurnOutcome.SupersededTurn,
+                    MapTurn(existing),
+                    null);
+            }
+
+            return null;
+        }
+
         private async Task<BeginGlobalCoachTurnResult> ClassifyRaceOutcomeAsync(
             Guid conversationId,
             string userId,
             string clientTurnId,
             string normalizedUserMessage,
+            DateTime nowUtc,
+            string? constraintName,
             CancellationToken cancellationToken)
         {
+            var conversation = await _context.ConversacionesCoach
+                .AsNoTracking()
+                .Where(x => x.Id == conversationId && x.UsuarioId == userId)
+                .Select(x => new { x.Id, x.UltimaSecuencia })
+                .FirstOrDefaultAsync(cancellationToken);
+
+            if (conversation is null)
+            {
+                return new BeginGlobalCoachTurnResult(
+                    BeginGlobalCoachTurnOutcome.ConversationNotFound,
+                    null,
+                    null);
+            }
+
             var existing = await _context.TurnosConversacionalesCoach
                 .AsNoTracking()
                 .FirstOrDefaultAsync(
@@ -626,28 +722,29 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
 
             if (existing is not null)
             {
-                if (!string.Equals(existing.MensajeUsuario, normalizedUserMessage, StringComparison.Ordinal))
-                {
-                    return new BeginGlobalCoachTurnResult(
-                        BeginGlobalCoachTurnOutcome.IdempotencyConflict,
-                        MapTurn(existing),
-                        null);
-                }
+                var classified = ClassifyExistingTurn(
+                    existing,
+                    conversation.UltimaSecuencia,
+                    normalizedUserMessage,
+                    nowUtc);
 
-                return existing.Estado == EstadoTurnoConversacionalCoach.Completado
-                    ? new BeginGlobalCoachTurnResult(BeginGlobalCoachTurnOutcome.ReplayedCompleted, MapTurn(existing), null)
-                    : new BeginGlobalCoachTurnResult(BeginGlobalCoachTurnOutcome.AlreadyProcessing, MapTurn(existing), null);
-            }
+                if (classified is not null)
+                    return classified;
 
-            var conversationExists = await _context.ConversacionesCoach
-                .AsNoTracking()
-                .AnyAsync(x => x.Id == conversationId && x.UsuarioId == userId, cancellationToken);
+                // Existing turn is Fallido or expired (not superseded) after a collision:
+                // check whether another unexpired turn is currently processing.
+                var blocking = await _context.TurnosConversacionalesCoach
+                    .AsNoTracking()
+                    .FirstOrDefaultAsync(
+                        x => x.ConversacionId == conversationId &&
+                             x.UsuarioId == userId &&
+                             x.Id != existing.Id &&
+                             x.Estado == EstadoTurnoConversacionalCoach.Procesando,
+                        cancellationToken);
 
-            if (!conversationExists)
-            {
                 return new BeginGlobalCoachTurnResult(
-                    BeginGlobalCoachTurnOutcome.ConversationNotFound,
-                    null,
+                    BeginGlobalCoachTurnOutcome.ConversationBusy,
+                    blocking is null ? MapTurn(existing) : MapTurn(blocking),
                     null);
             }
 
@@ -659,6 +756,23 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                          x.Estado == EstadoTurnoConversacionalCoach.Procesando,
                     cancellationToken);
 
+            if (active is not null &&
+                string.Equals(active.ClientTurnId, clientTurnId, StringComparison.Ordinal))
+            {
+                return ClassifyExistingTurn(
+                           active,
+                           conversation.UltimaSecuencia,
+                           normalizedUserMessage,
+                           nowUtc)
+                       ?? new BeginGlobalCoachTurnResult(
+                           BeginGlobalCoachTurnOutcome.AlreadyProcessing,
+                           MapTurn(active),
+                           null);
+            }
+
+            // Constraint UX_TurnosConversacionalesCoach_ConversacionId_Procesando or Secuencia
+            // or xmin collision when another ClientTurnId won the turn slot.
+            _ = constraintName;
             return new BeginGlobalCoachTurnResult(
                 BeginGlobalCoachTurnOutcome.ConversationBusy,
                 active is null ? null : MapTurn(active),
@@ -690,9 +804,20 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                 : ConditionalFailureKind.TurnNotFound;
         }
 
-        private static bool IsUniqueConstraintViolation(DbUpdateException exception)
-            => exception.InnerException is PostgresException pg &&
-               pg.SqlState == PostgresErrorCodes.UniqueViolation;
+        private static bool TryGetUniqueConstraintName(
+            DbUpdateException exception,
+            out string? constraintName)
+        {
+            if (exception.InnerException is PostgresException pg &&
+                pg.SqlState == PostgresErrorCodes.UniqueViolation)
+            {
+                constraintName = pg.ConstraintName;
+                return true;
+            }
+
+            constraintName = null;
+            return false;
+        }
 
         private static GlobalCoachConversationSummaryDto MapSummary(ConversacionCoach c)
             => new(
