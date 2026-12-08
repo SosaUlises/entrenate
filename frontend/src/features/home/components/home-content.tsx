@@ -1,28 +1,108 @@
 "use client";
 
-import { ArrowRight, CalendarDays, ChevronRight, Search, SlidersHorizontal, X } from "lucide-react";
+import {
+  CalendarDays,
+  ClipboardList,
+  Play,
+  SlidersHorizontal,
+  TrendingUp,
+  type LucideIcon,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { ConversationComposer } from "@/components/conversation";
+import { AppShellBottomSlot } from "@/components/layout/app-shell";
+import { Alert } from "@/components/ui/alert";
 import { Button, buttonClassName } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Spinner } from "@/components/ui/spinner";
-import { getRoutineDetailAction } from "@/features/routines/actions/get-routine-detail.action";
-import type { RoutineDetail, RoutineSummary } from "@/features/routines/types/routine.types";
+import { Chip, chipClassName } from "@/components/ui/chip";
+import {
+  CoachEyes,
+  type CoachExpression,
+} from "@/components/ui/coach-eyes";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useAuthenticatedUser } from "@/features/auth/context/authenticated-user-context";
+import { useGlobalCoachStarter } from "@/features/coach/global/hooks/use-global-coach-conversation";
+import { GLOBAL_COACH_MAX_MESSAGE_CHARS } from "@/features/coach/global/types/global-coach.types";
+import { GlobalVoiceComposerLink } from "@/features/coach/global/voice/components/global-voice-composer-link";
+import type { RoutineSummary } from "@/features/routines/types/routine.types";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
-import { formatActiveSessionStart, isStaleActiveSession } from "@/features/training/active-session-time";
-import { getActiveTrainingSessionAction, startTrainingSessionAction } from "@/features/training/actions/training.actions";
+import {
+  formatActiveSessionStart,
+  isStaleActiveSession,
+} from "@/features/training/active-session-time";
 import { ActiveSessionRecoveryDialog } from "@/features/training/components/active-session-recovery-dialog";
 import type { TrainingSession } from "@/features/training/types/training.types";
+import { cn } from "@/lib/class-names";
+import { env } from "@/lib/env";
 import { getHomeStateAction, type HomeState } from "../actions/get-home-state.action";
+import {
+  ACTIVE_SESSION_PROMPT_SUGGESTIONS,
+  NO_ROUTINES_PROMPT_SUGGESTIONS,
+  ROUTINES_AVAILABLE_PROMPT_SUGGESTIONS,
+  type HomeCoachPromptSuggestion,
+} from "../home-coach-suggestions";
+import { SessionPickerSheet } from "./session-picker-sheet";
 
 type HomeViewState = { status: "loading" } | HomeState;
 
+type CardEyebrowTone = "thermal" | "warning" | "success" | "error";
+
+type ToolSuggestion = {
+  href: string;
+  icon: LucideIcon;
+  label: string;
+};
+
+const DEFAULT_COACH_SUGGESTIONS: readonly ToolSuggestion[] = [
+  { href: "/coach/routines", icon: ClipboardList, label: "Generar una rutina" },
+  { href: "/coach/progress", icon: TrendingUp, label: "Analizar mi progreso" },
+  { href: "/routines", icon: SlidersHorizontal, label: "Adaptar un entrenamiento" },
+];
+
+const NO_ROUTINES_COACH_SUGGESTIONS: readonly ToolSuggestion[] = [
+  { href: "/coach/progress", icon: TrendingUp, label: "Analizar mi progreso" },
+  { href: "/coach", icon: SlidersHorizontal, label: "Herramientas del Coach" },
+];
+
+type ViewportHeightTier = "ultra-compact" | "compact" | "standard";
+
+function useViewportHeightTier(): ViewportHeightTier {
+  const [tier, setTier] = useState<ViewportHeightTier>("standard");
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const ultraCompact = window.matchMedia("(max-height: 620px)");
+    const compact = window.matchMedia("(max-height: 780px)");
+    const sync = () => {
+      if (ultraCompact.matches) setTier("ultra-compact");
+      else if (compact.matches) setTier("compact");
+      else setTier("standard");
+    };
+    sync();
+    ultraCompact.addEventListener("change", sync);
+    compact.addEventListener("change", sync);
+    return () => {
+      ultraCompact.removeEventListener("change", sync);
+      compact.removeEventListener("change", sync);
+    };
+  }, []);
+
+  return tier;
+}
+
 export function HomeContent() {
   const router = useRouter();
+  const user = useAuthenticatedUser();
   const { invalidateSession } = useTrainingProfileGate();
+  const heightTier = useViewportHeightTier();
   const [state, setState] = useState<HomeViewState>({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
+  const [draft, setDraft] = useState("");
+
+  const globalCoachEnabled = env.globalCoachEnabled;
+  const { isStarting, startError, startWithMessage, clearStartError } =
+    useGlobalCoachStarter({ userScope: user.userId });
 
   useEffect(() => {
     let active = true;
@@ -49,98 +129,297 @@ export function HomeContent() {
     };
   }, [invalidateSession, requestKey, router]);
 
-  const handleUnauthenticated = () => {
+  const handleUnauthenticated = useCallback(() => {
     invalidateSession();
     router.replace("/login");
-  };
+  }, [invalidateSession, router]);
+
+  const handleReload = useCallback(() => {
+    setState({ status: "loading" });
+    setRequestKey((key) => key + 1);
+  }, []);
+
+  const handleStartGlobalConversation = useCallback(
+    async (message: string, clearDraftOnSuccess: boolean) => {
+      const result = await startWithMessage(message);
+      if (result.status === "ready") {
+        if (clearDraftOnSuccess) {
+          setDraft("");
+        }
+        router.push(`/coach/c/${result.conversationId}`);
+        return;
+      }
+
+      if (result.status === "unauthenticated") {
+        handleUnauthenticated();
+      }
+    },
+    [handleUnauthenticated, router, startWithMessage],
+  );
+
+  const handleComposerChange = useCallback(
+    (value: string) => {
+      setDraft(value);
+      if (startError) {
+        clearStartError();
+      }
+    },
+    [clearStartError, startError],
+  );
+
+  const handleComposerSubmit = useCallback(() => {
+    void handleStartGlobalConversation(draft, true);
+  }, [draft, handleStartGlobalConversation]);
+
+  const handleSelectPromptSuggestion = useCallback(
+    (suggestion: HomeCoachPromptSuggestion) => {
+      void handleStartGlobalConversation(suggestion.message, false);
+    },
+    [handleStartGlobalConversation],
+  );
+
+  const composerDisabled =
+    state.status === "loading" || state.status === "unauthenticated";
+
+  const bottomComposerNode = useMemo(() => {
+    if (!globalCoachEnabled) return null;
+    return (
+      <ConversationComposer
+        disabled={composerDisabled}
+        errorMessage={startError}
+        inputLabel="Consultale al Coach"
+        isSending={isStarting}
+        maxLength={GLOBAL_COACH_MAX_MESSAGE_CHARS}
+        onChange={handleComposerChange}
+        onSubmit={handleComposerSubmit}
+        placeholder="Decime qué necesitás..."
+        sendLabel="Enviar al Coach"
+        trailingSlot={
+          env.globalCoachVoiceEnabled ? (
+            <GlobalVoiceComposerLink
+              disabled={composerDisabled || isStarting}
+              href="/coach/voice"
+            />
+          ) : undefined
+        }
+        value={draft}
+      />
+    );
+  }, [
+    composerDisabled,
+    draft,
+    globalCoachEnabled,
+    handleComposerChange,
+    handleComposerSubmit,
+    isStarting,
+    startError,
+  ]);
+
+  let content: ReactNode;
 
   if (state.status === "loading" || state.status === "unauthenticated") {
-    return (
-      <div className="grid min-h-64 max-w-lg place-items-center" role="status">
-        <Spinner className="size-6 text-primary" label="Cargando tu entrenamiento" />
-      </div>
-    );
-  }
-
-  if (state.status === "error") {
-    return (
-      <section aria-labelledby="home-error-title" className="w-full max-w-lg py-1">
-        <h2 className="max-w-md font-brand text-[2rem] font-bold leading-[1.08] text-text-primary" id="home-error-title">
-          No pudimos actualizar tu estado
-        </h2>
-        <p className="mt-3 max-w-sm text-[0.9375rem] leading-6 text-text-secondary">
-          No podemos confirmar si tenés un entrenamiento en curso. Intentá nuevamente.
-        </p>
-        <Button
-          className="mt-7 max-w-sm"
-          fullWidth
-          onClick={() => {
-            setState({ status: "loading" });
-            setRequestKey((key) => key + 1);
-          }}
-          size="lg"
+    content = (
+      <CoachHomeLayout
+        expression="neutral"
+        greeting="Cargando tu entrenamiento..."
+        heightTier={heightTier}
+        subtitle="Verificando tu estado actual."
+      >
+        <div
+          aria-label="Cargando estado de entrenamiento"
+          className="rounded-container border border-border bg-surface-elevated p-4 sm:p-5"
+          role="status"
         >
-          Reintentar
-        </Button>
-      </section>
+          <Skeleton className="h-4 w-32" rounded="sm" />
+          <Skeleton className="mt-3 h-7 w-3/4" rounded="sm" />
+          <Skeleton className="mt-2 h-4 w-1/2" rounded="sm" />
+          <Skeleton className="mt-5 h-14 w-full" rounded="md" />
+        </div>
+      </CoachHomeLayout>
     );
-  }
-
-  if (state.status === "active-session") {
-    return (
-      <ActiveSessionState
-        onResolved={() => {
-          setState({ status: "loading" });
-          setRequestKey((key) => key + 1);
-        }}
+  } else if (state.status === "error") {
+    content = (
+      <CoachHomeLayout
+        expression="concern"
+        greeting="No pude cargar tu entrenamiento."
+        heightTier={heightTier}
+        subtitle="No podemos confirmar si tenés una sesión activa. Volvé a intentar."
+      >
+        <CoachHomeCard
+          eyebrow="Sin conexión"
+          eyebrowTone="error"
+          primaryAction={
+            <Button fullWidth onClick={handleReload} size="lg" variant="primary">
+              Reintentar
+            </Button>
+          }
+          title="No pudimos actualizar tu estado"
+        >
+          <Alert variant="error">
+            Revisá tu conexión e intentá nuevamente antes de iniciar un entrenamiento.
+          </Alert>
+        </CoachHomeCard>
+      </CoachHomeLayout>
+    );
+  } else if (state.status === "active-session") {
+    content = (
+      <ActiveSessionHome
+        globalCoachEnabled={globalCoachEnabled}
+        heightTier={heightTier}
+        isStartingConversation={isStarting}
+        onResolved={handleReload}
+        onSelectPromptSuggestion={handleSelectPromptSuggestion}
         onUnauthenticated={handleUnauthenticated}
         state={state}
       />
     );
+  } else if (state.status === "no-routines") {
+    content = (
+      <CoachHomeLayout
+        expression="neutral"
+        greeting="Empecemos juntos."
+        heightTier={heightTier}
+        isStartingConversation={isStarting}
+        onSelectPromptSuggestion={handleSelectPromptSuggestion}
+        promptSuggestions={
+          globalCoachEnabled ? NO_ROUTINES_PROMPT_SUGGESTIONS : undefined
+        }
+        subtitle={
+          globalCoachEnabled
+            ? "Estoy acá para ayudarte a entrenar mejor."
+            : "Vamos a encontrar tu forma de entrenar."
+        }
+        toolSuggestions={
+          globalCoachEnabled ? undefined : NO_ROUTINES_COACH_SUGGESTIONS
+        }
+      >
+        <CoachHomeCard
+          eyebrow="Tu punto de partida"
+          primaryAction={
+            <Link
+              className={buttonClassName({
+                fullWidth: true,
+                size: "lg",
+                variant: "primary",
+              })}
+              href="/coach/routines"
+            >
+              Crear mi rutina con el Coach
+            </Link>
+          }
+          secondaryAction={
+            <Link
+              className="inline-flex min-h-11 items-center justify-center rounded-control-sm px-3 text-sm font-semibold text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+              href="/routines/new"
+            >
+              Prefiero crearla manualmente
+            </Link>
+          }
+          title="Creemos tu primera rutina"
+        >
+          <p className="text-sm leading-5 text-text-secondary">
+            Armamos una planificación adaptada a tu perfil, tus días y tu equipamiento.
+          </p>
+        </CoachHomeCard>
+      </CoachHomeLayout>
+    );
+  } else {
+    content = (
+      <RoutinesAvailableHome
+        globalCoachEnabled={globalCoachEnabled}
+        heightTier={heightTier}
+        isStartingConversation={isStarting}
+        onResolved={handleReload}
+        onSelectPromptSuggestion={handleSelectPromptSuggestion}
+        onUnauthenticated={handleUnauthenticated}
+        routines={state.routines}
+      />
+    );
   }
 
-  if (state.status === "no-routines") return <NoRoutinesState />;
-
-  return <RoutinesAvailableState onUnauthenticated={handleUnauthenticated} routines={state.routines} />;
+  return (
+    <>
+      {content}
+      {bottomComposerNode ? (
+        <AppShellBottomSlot>{bottomComposerNode}</AppShellBottomSlot>
+      ) : null}
+    </>
+  );
 }
 
-function ActiveSessionState({
+function ActiveSessionHome({
+  globalCoachEnabled,
+  heightTier,
+  isStartingConversation,
   onResolved,
+  onSelectPromptSuggestion,
   onUnauthenticated,
   state,
 }: {
+  globalCoachEnabled: boolean;
+  heightTier: ViewportHeightTier;
+  isStartingConversation: boolean;
   onResolved: () => void;
+  onSelectPromptSuggestion: (suggestion: HomeCoachPromptSuggestion) => void;
   onUnauthenticated: () => void;
   state: Extract<HomeState, { status: "active-session" }>;
 }) {
   const [confirmingCancellation, setConfirmingCancellation] = useState(false);
 
+  const promptSuggestions = globalCoachEnabled
+    ? ACTIVE_SESSION_PROMPT_SUGGESTIONS
+    : undefined;
+  const toolSuggestions = globalCoachEnabled ? undefined : DEFAULT_COACH_SUGGESTIONS;
+
+  // Precedence preserved: stale recovery takes priority over ready-to-finish and active session.
   if (isStaleActiveSession(state.horaInicio)) {
     return (
-      <section aria-labelledby="active-training-title" className="w-full max-w-lg py-1">
-        <StatusLabel label="Entrenamiento pendiente" />
-        <h2 className="mt-4 max-w-md break-words font-brand text-[2rem] font-bold leading-[1.06] text-text-primary sm:text-4xl" id="active-training-title">
-          {state.exerciseName ?? "Tu entrenamiento"}
-        </h2>
-        <div className="mt-6 max-w-sm border-y border-border py-4">
-          <p className="text-[0.875rem] font-medium leading-5 text-text-primary">
-            {formatActiveSessionStart(state.horaInicio)}
-          </p>
-          <p className="mt-1.5 text-[0.8125rem] font-semibold leading-5 text-text-muted">
-            {state.registeredSetCount} {state.registeredSetCount === 1 ? "serie registrada" : "series registradas"}
-          </p>
-        </div>
-        <HomeActionLink className="mt-6" href="/training" variant="secondary">
-          Continuar entrenamiento
-        </HomeActionLink>
-        <Button
-          className="mt-2 px-1 text-[0.8125rem]"
-          onClick={() => setConfirmingCancellation(true)}
-          size="sm"
-          variant="ghost"
+      <CoachHomeLayout
+        expression="neutral"
+        greeting="Tenemos algo pendiente."
+        heightTier={heightTier}
+        isStartingConversation={isStartingConversation}
+        onSelectPromptSuggestion={onSelectPromptSuggestion}
+        promptSuggestions={promptSuggestions}
+        subtitle="Tu entrenamiento sigue guardado."
+        toolSuggestions={toolSuggestions}
+      >
+        <CoachHomeCard
+          eyebrow="Sesión pendiente"
+          eyebrowTone="warning"
+          primaryAction={
+            <Link
+              className={buttonClassName({
+                fullWidth: true,
+                size: "lg",
+                variant: "primary",
+              })}
+              href="/training"
+            >
+              <Play aria-hidden="true" strokeWidth={2} />
+              Continuar entrenamiento
+            </Link>
+          }
+          secondaryAction={
+            <button
+              className="inline-flex min-h-11 items-center justify-center rounded-control-sm px-3 text-sm font-semibold text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-error focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+              onClick={() => setConfirmingCancellation(true)}
+              type="button"
+            >
+              Cancelar sesión
+            </button>
+          }
+          title={state.exerciseName ?? "Tu entrenamiento"}
         >
-          Cancelar sesión
-        </Button>
+          <div className="space-y-1 text-sm leading-5 text-text-secondary">
+            <p>{formatActiveSessionStart(state.horaInicio)}</p>
+            <p className="font-brand font-semibold text-text-primary tabular-data">
+              {state.registeredSetCount}{" "}
+              {state.registeredSetCount === 1 ? "serie registrada" : "series registradas"}
+            </p>
+          </div>
+        </CoachHomeCard>
+
         {confirmingCancellation ? (
           <ActiveSessionRecoveryDialog
             initialStep="cancel"
@@ -150,422 +429,373 @@ function ActiveSessionState({
             session={{ id: state.sessionId, horaInicio: state.horaInicio }}
           />
         ) : null}
-      </section>
+      </CoachHomeLayout>
     );
   }
 
   if (state.readyToFinish) {
     return (
-      <section aria-labelledby="active-training-title" className="w-full max-w-lg py-1">
-        <StatusLabel label="Entrenamiento listo" tone="success" />
-        <h2 className="mt-4 max-w-md font-brand text-[2rem] font-bold leading-[1.06] text-text-primary sm:text-4xl" id="active-training-title">
-          Objetivos completados.
-        </h2>
-        <p className="mt-3 max-w-sm text-[0.9375rem] leading-6 text-text-secondary">
-          Tu sesión está lista para finalizar.
-        </p>
-        <dl className="mt-6 grid max-w-sm grid-cols-2 border-y border-border py-4">
-          <div className="min-w-0 border-r border-border pr-4">
-            <dt className="text-[0.8125rem] font-semibold leading-5 text-text-muted">Ejercicios</dt>
-            <dd className="mt-1 font-brand text-2xl font-bold tabular-nums text-text-primary">{state.exerciseCount}</dd>
-          </div>
-          <div className="min-w-0 pl-5">
-            <dt className="text-[0.8125rem] font-semibold leading-5 text-text-muted">Series registradas</dt>
-            <dd className="mt-1 font-brand text-2xl font-bold tabular-nums text-text-primary">{state.registeredSetCount}</dd>
-          </div>
-        </dl>
-        <HomeActionLink className="mt-6" href="/training" variant="secondary">
-          Continuar entrenamiento
-        </HomeActionLink>
-        <HistoryLink />
-      </section>
+      <CoachHomeLayout
+        expression="joy"
+        greeting="¡Gran trabajo!"
+        heightTier={heightTier}
+        isStartingConversation={isStartingConversation}
+        onSelectPromptSuggestion={onSelectPromptSuggestion}
+        promptSuggestions={promptSuggestions}
+        subtitle="Completaste las series previstas."
+        toolSuggestions={toolSuggestions}
+      >
+        <CoachHomeCard
+          eyebrow="Listo para finalizar"
+          eyebrowTone="success"
+          primaryAction={
+            <Link
+              className={buttonClassName({
+                fullWidth: true,
+                size: "lg",
+                variant: "primary",
+              })}
+              href="/training"
+            >
+              Continuar al cierre
+            </Link>
+          }
+          secondaryAction={
+            <Link
+              className="inline-flex min-h-11 items-center justify-center rounded-control-sm px-3 text-sm font-semibold text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+              href="/history"
+            >
+              Ver mi historial
+            </Link>
+          }
+          title="Series completadas"
+        >
+          <dl className="grid grid-cols-2 gap-4 border-t border-border/80 pt-3">
+            <div className="min-w-0">
+              <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+                Ejercicios
+              </dt>
+              <dd className="mt-0.5 font-brand text-xl font-bold text-text-primary tabular-data">
+                {state.exerciseCount}
+              </dd>
+            </div>
+            <div className="min-w-0">
+              <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+                Series registradas
+              </dt>
+              <dd className="mt-0.5 font-brand text-xl font-bold text-text-primary tabular-data">
+                {state.registeredSetCount}
+              </dd>
+            </div>
+          </dl>
+        </CoachHomeCard>
+      </CoachHomeLayout>
     );
   }
 
   return (
-    <section aria-labelledby="active-training-title" className="w-full max-w-lg py-1">
-      <StatusLabel label="Entrenamiento en curso" />
-      <h2 className="mt-4 max-w-md break-words font-brand text-[2rem] font-bold leading-[1.06] text-text-primary sm:text-4xl" id="active-training-title">
-        {state.exerciseName}
-      </h2>
-      <p className="mt-3 text-[0.8125rem] font-semibold leading-5 text-text-muted">
-        {formatActiveSessionStart(state.horaInicio)}
-      </p>
-
-      <dl className="mt-6 grid max-w-sm grid-cols-2 border-y border-border py-4">
-        <div className="min-w-0 border-r border-border pr-4">
-          <dt className="text-[0.8125rem] font-semibold uppercase leading-5 tracking-[0.08em] text-text-muted">Ejercicio</dt>
-          <dd className="mt-2 font-brand text-3xl font-bold leading-none tabular-nums text-steel">
-            {formatMetric(state.exercisePosition)} <span className="text-xl text-text-secondary">/ {formatMetric(state.exerciseCount)}</span>
-          </dd>
-        </div>
-        <div className="min-w-0 pl-5">
-          <dt className="text-[0.8125rem] font-semibold uppercase leading-5 tracking-[0.08em] text-text-muted">Serie</dt>
-          <dd className="mt-2 font-brand text-3xl font-bold leading-none tabular-nums text-steel">
-            {formatMetric(state.setNumber)} <span className="text-xl text-text-secondary">/ {formatMetric(state.targetSetCount)}</span>
-          </dd>
-        </div>
-      </dl>
-
-      <HomeActionLink className="mt-6" href="/training" variant="secondary">
-        Continuar entrenamiento
-      </HomeActionLink>
-      <HistoryLink />
-    </section>
+    <CoachHomeLayout
+      expression="attention"
+      greeting="Sigamos entrenando."
+      heightTier={heightTier}
+      isStartingConversation={isStartingConversation}
+      onSelectPromptSuggestion={onSelectPromptSuggestion}
+      promptSuggestions={promptSuggestions}
+      subtitle="Retomemos donde quedamos."
+      toolSuggestions={toolSuggestions}
+    >
+      <CoachHomeCard
+        eyebrow="Entrenamiento en curso"
+        eyebrowTone="thermal"
+        primaryAction={
+          <Link
+            className={buttonClassName({
+              fullWidth: true,
+              size: "lg",
+              variant: "primary",
+            })}
+            href="/training"
+          >
+            <Play aria-hidden="true" strokeWidth={2} />
+            Retomar entrenamiento
+          </Link>
+        }
+        title={state.exerciseName}
+      >
+        <p className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+          {formatActiveSessionStart(state.horaInicio)}
+        </p>
+        <dl className="mt-3 grid grid-cols-2 gap-4 border-t border-border/80 pt-3">
+          <div className="min-w-0">
+            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+              Ejercicio
+            </dt>
+            <dd className="mt-0.5 font-brand text-xl font-bold text-text-primary tabular-data">
+              {formatMetric(state.exercisePosition)}{" "}
+              <span className="text-base font-semibold text-text-secondary">
+                / {formatMetric(state.exerciseCount)}
+              </span>
+            </dd>
+          </div>
+          <div className="min-w-0">
+            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+              Serie
+            </dt>
+            <dd className="mt-0.5 font-brand text-xl font-bold text-text-primary tabular-data">
+              {formatMetric(state.setNumber)}{" "}
+              <span className="text-base font-semibold text-text-secondary">
+                / {formatMetric(state.targetSetCount)}
+              </span>
+            </dd>
+          </div>
+        </dl>
+      </CoachHomeCard>
+    </CoachHomeLayout>
   );
 }
 
-function NoRoutinesState() {
-  return (
-    <section aria-labelledby="first-routine-title" className="w-full max-w-lg py-1">
-      <h2 className="max-w-md font-brand text-[2rem] font-bold leading-[1.06] text-text-primary sm:text-4xl" id="first-routine-title">
-        Creá tu primera rutina.
-      </h2>
-      <p className="mt-4 max-w-sm text-[0.9375rem] leading-6 text-text-secondary">
-        Organizá tus ejercicios y empezá a registrar tus entrenamientos.
-      </p>
-      <HomeActionLink className="mt-8" href="/routines/new">
-        Crear rutina
-      </HomeActionLink>
-      <HistoryLink />
-    </section>
-  );
-}
-
-type RoutineStartError = {
-  routineId: string;
-  kind: "detail" | "empty" | "verification" | "start";
-};
-
-function RoutinesAvailableState({
+function RoutinesAvailableHome({
+  globalCoachEnabled,
+  heightTier,
+  isStartingConversation,
+  onResolved,
+  onSelectPromptSuggestion,
   onUnauthenticated,
   routines,
 }: {
+  globalCoachEnabled: boolean;
+  heightTier: ViewportHeightTier;
+  isStartingConversation: boolean;
+  onResolved: () => void;
+  onSelectPromptSuggestion: (suggestion: HomeCoachPromptSuggestion) => void;
   onUnauthenticated: () => void;
   routines: RoutineSummary[];
 }) {
-  const router = useRouter();
-  const [loadingRoutineId, setLoadingRoutineId] = useState<string | null>(null);
-  const [startingDayId, setStartingDayId] = useState<string | null>(null);
-  const [selectedRoutine, setSelectedRoutine] = useState<RoutineDetail | null>(null);
-  const [startError, setStartError] = useState<RoutineStartError | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [recoverySession, setRecoverySession] = useState<TrainingSession | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
 
-  const showSearch = routines.length >= 7;
-  const normalizedQuery = searchQuery.trim().toLocaleLowerCase("es-AR");
-  const visibleRoutines = normalizedQuery
-    ? routines.filter((routine) => routine.nombre.toLocaleLowerCase("es-AR").includes(normalizedQuery))
-    : routines;
-
-  async function recoverActiveSession(routineId: string): Promise<"none" | "blocked" | "unauthenticated" | "error"> {
-    const result = await getActiveTrainingSessionAction();
-
-    if (result.status === "success") {
-      setSelectedRoutine(null);
-      setRecoverySession(result.data);
-      return "blocked";
-    }
-    if (result.status === "unauthenticated") {
-      onUnauthenticated();
-      return "unauthenticated";
-    }
-    if (result.status === "not-found") return "none";
-
-    setStartError({ routineId, kind: "verification" });
-    return "error";
-  }
-
-  async function startDay(routineId: string, dayId: string) {
-    if (startingDayId) return;
-
-    setStartingDayId(dayId);
-    setStartError(null);
-
-    try {
-      const activeState = await recoverActiveSession(routineId);
-      if (activeState !== "none") return;
-
-      const result = await startTrainingSessionAction(dayId);
-      if (result.status === "success") {
-        router.push("/training");
-        return;
-      }
-      if (result.status === "unauthenticated") {
-        onUnauthenticated();
-        return;
-      }
-      if (result.status === "conflict") {
-        const recoveryState = await recoverActiveSession(routineId);
-        if (recoveryState === "none") setStartError({ routineId, kind: "start" });
-        return;
-      }
-
-      setStartError({ routineId, kind: "start" });
-    } catch {
-      setStartError({ routineId, kind: "verification" });
-    } finally {
-      setStartingDayId(null);
-    }
-  }
-
-  async function chooseRoutine(routineId: string) {
-    if (loadingRoutineId || startingDayId) return;
-
-    setLoadingRoutineId(routineId);
-    setStartError(null);
-
-    try {
-      const result = await getRoutineDetailAction(routineId);
-      if (result.status === "unauthenticated") {
-        onUnauthenticated();
-        return;
-      }
-      if (result.status !== "ready") {
-        setStartError({ routineId, kind: "detail" });
-        return;
-      }
-
-      const days = [...result.routine.dias].sort((first, second) => first.orden - second.orden);
-      if (days.length === 0) {
-        setStartError({ routineId, kind: "empty" });
-        return;
-      }
-      setSelectedRoutine({ ...result.routine, dias: days });
-    } catch {
-      setStartError({ routineId, kind: "detail" });
-    } finally {
-      setLoadingRoutineId(null);
-    }
-  }
+  const singleRoutine = routines.length === 1 ? routines[0] : null;
 
   return (
-    <section aria-labelledby="available-routines-title" className="w-full max-w-lg py-1">
-      <h2 className="font-brand text-[2rem] font-bold leading-[1.06] text-text-primary" id="available-routines-title">
-        Elegí una rutina.
-      </h2>
-
-      {showSearch ? (
-        <div className="relative mt-7 max-w-md">
-          <label className="sr-only" htmlFor="home-routine-search">Buscar rutina por nombre</label>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-text-secondary" size={18} strokeWidth={1.75} />
-          <Input
-            autoComplete="off"
-            className="min-h-12! rounded-control-sm pl-11 pr-4 text-[0.9375rem]"
-            id="home-routine-search"
-            onChange={(event) => setSearchQuery(event.target.value)}
-            placeholder="Buscar rutina"
-            type="search"
-            value={searchQuery}
-          />
-        </div>
-      ) : null}
-
-      {visibleRoutines.length > 0 ? (
-        <ul className={`${showSearch ? "mt-4" : "mt-7"} border-t border-border`}>
-          {visibleRoutines.map((routine) => {
-          const isLoading = loadingRoutineId === routine.id;
-          const error = startError?.routineId === routine.id ? getRoutineErrorMessage(startError.kind) : null;
-
-          return (
-            <li className="border-b border-border" key={routine.id}>
-              <button
-                aria-busy={isLoading}
-                className="group flex min-h-[4.75rem] w-full min-w-0 items-center gap-4 rounded-control-sm px-1 py-2.5 text-left transition-[background-color,transform] duration-200 hover:bg-surface/45 active:scale-[0.995] active:bg-surface-active/70 focus-visible:bg-surface/55 focus-visible:outline-focus disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none motion-reduce:active:scale-100"
-                disabled={Boolean(loadingRoutineId || startingDayId)}
-                onClick={() => void chooseRoutine(routine.id)}
-                type="button"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="line-clamp-2 break-words font-brand text-lg font-bold leading-6 text-text-primary">
-                    {routine.nombre}
-                  </span>
-                  <span className="mt-1 block text-[0.8125rem] font-semibold leading-5 text-text-secondary">
-                    {routine.cantidadDias} {routine.cantidadDias === 1 ? "día" : "días"}
-                  </span>
-                </span>
-                {isLoading ? (
-                  <Spinner className="size-5 shrink-0 text-primary" label={`Cargando ${routine.nombre}`} />
-                ) : (
-                  <ChevronRight aria-hidden="true" className="shrink-0 text-text-muted transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-steel motion-reduce:transition-none" size={20} />
-                )}
-              </button>
-              {error ? <p className="pb-3 text-[0.8125rem] leading-5 text-error" role="alert">{error}</p> : null}
-            </li>
-          );
-          })}
-        </ul>
-      ) : (
-        <p className="mt-4 border-y border-border/60 py-6 text-[0.9375rem] leading-6 text-text-secondary" role="status">
-          No encontramos rutinas con ese nombre.
+    <CoachHomeLayout
+      expression="neutral"
+      greeting={globalCoachEnabled ? "¿Cómo entrenamos hoy?" : "¿Entrenamos hoy?"}
+      heightTier={heightTier}
+      isStartingConversation={isStartingConversation}
+      onSelectPromptSuggestion={onSelectPromptSuggestion}
+      promptSuggestions={
+        globalCoachEnabled ? ROUTINES_AVAILABLE_PROMPT_SUGGESTIONS : undefined
+      }
+      subtitle={
+        globalCoachEnabled
+          ? "Estoy acá para ayudarte a entrenar mejor."
+          : "Elegí cómo querés entrenar hoy."
+      }
+      toolSuggestions={globalCoachEnabled ? undefined : DEFAULT_COACH_SUGGESTIONS}
+    >
+      <CoachHomeCard
+        eyebrow="Tu entrenamiento"
+        primaryAction={
+          <Button
+            fullWidth
+            onClick={() => setPickerOpen(true)}
+            size="lg"
+            variant="primary"
+          >
+            <CalendarDays aria-hidden="true" strokeWidth={2} />
+            Elegir sesión
+          </Button>
+        }
+        secondaryAction={
+          <Link
+            className="inline-flex min-h-11 items-center justify-center rounded-control-sm px-3 text-sm font-semibold text-text-secondary transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+            href="/routines"
+          >
+            Ver mis rutinas
+          </Link>
+        }
+        title={singleRoutine ? singleRoutine.nombre : "Elegí tu próxima sesión"}
+      >
+        <p className="text-sm font-medium leading-5 text-text-secondary">
+          {singleRoutine
+            ? `${singleRoutine.cantidadDias} ${singleRoutine.cantidadDias === 1 ? "día" : "días"} de entrenamiento`
+            : `${routines.length} rutinas disponibles`}
         </p>
-      )}
+      </CoachHomeCard>
 
-      <HistoryLink />
-
-      {selectedRoutine ? (
-        <DayPickerDialog
-          onClose={() => {
-            if (!startingDayId) setSelectedRoutine(null);
-          }}
-          onSelect={(dayId) => void startDay(selectedRoutine.id, dayId)}
-          routine={selectedRoutine}
-          startError={startError?.routineId === selectedRoutine.id ? getRoutineErrorMessage(startError.kind) : null}
-          startingDayId={startingDayId}
+      {pickerOpen ? (
+        <SessionPickerSheet
+          onActiveSessionFound={(session) => setRecoverySession(session)}
+          onClose={() => setPickerOpen(false)}
+          onUnauthenticated={onUnauthenticated}
+          open
+          routines={routines}
         />
       ) : null}
 
       {recoverySession ? (
         <ActiveSessionRecoveryDialog
           onClose={() => setRecoverySession(null)}
-          onResolved={() => setRecoverySession(null)}
+          onResolved={() => {
+            setRecoverySession(null);
+            onResolved();
+          }}
           onUnauthenticated={onUnauthenticated}
           session={recoverySession}
         />
       ) : null}
-    </section>
+    </CoachHomeLayout>
   );
 }
 
-function DayPickerDialog({
-  onClose,
-  onSelect,
-  routine,
-  startError,
-  startingDayId,
+function CoachHomeLayout({
+  children,
+  expression,
+  greeting,
+  heightTier,
+  isStartingConversation = false,
+  onSelectPromptSuggestion,
+  promptSuggestions,
+  subtitle,
+  toolSuggestions,
 }: {
-  onClose: () => void;
-  onSelect: (dayId: string) => void;
-  routine: RoutineDetail;
-  startError: string | null;
-  startingDayId: string | null;
+  children: ReactNode;
+  expression: CoachExpression;
+  greeting: string;
+  heightTier: ViewportHeightTier;
+  isStartingConversation?: boolean;
+  onSelectPromptSuggestion?: (suggestion: HomeCoachPromptSuggestion) => void;
+  promptSuggestions?: readonly HomeCoachPromptSuggestion[];
+  subtitle: string;
+  toolSuggestions?: readonly ToolSuggestion[];
 }) {
-  const dialogRef = useRef<HTMLDialogElement>(null);
-
-  useEffect(() => {
-    const dialog = dialogRef.current;
-    if (dialog && !dialog.open) dialog.showModal();
-  }, []);
+  const eyesSize =
+    heightTier === "ultra-compact" ? 96 : heightTier === "compact" ? 112 : 128;
 
   return (
-    <dialog
-      aria-labelledby="home-day-picker-title"
-      aria-modal="true"
-      className="mt-auto max-h-[calc(100dvh-1rem)] w-full max-w-full overflow-y-auto rounded-t-container border border-border bg-surface-elevated p-0 text-text-primary shadow-elevated backdrop:bg-black/75 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-md sm:rounded-container"
-      onCancel={(event) => {
-        if (startingDayId) event.preventDefault();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget && !startingDayId) event.currentTarget.close();
-      }}
-      onClose={onClose}
-      ref={dialogRef}
-    >
-      <div className="pb-[max(1.25rem,env(safe-area-inset-bottom))]">
-        <div className="flex min-w-0 items-start gap-4 px-5 pb-4 pt-5 sm:px-6 sm:pt-6">
-          <div className="min-w-0 flex-1">
-            <h2 className="break-words font-brand text-2xl font-bold leading-tight" id="home-day-picker-title">
-              {routine.nombre}
-            </h2>
-            <p className="mt-2 text-[0.9375rem] leading-6 text-text-secondary">Elegí un día para empezar.</p>
-          </div>
-          <button
-            aria-label="Cerrar selector de días"
-            className="flex size-11 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors duration-200 hover:bg-surface-active hover:text-text-primary focus-visible:outline-focus motion-reduce:transition-none"
-            disabled={Boolean(startingDayId)}
-            onClick={() => dialogRef.current?.close()}
-            type="button"
+    <div className="flex w-full flex-col gap-3.5 [@media(min-height:760px)]:gap-4">
+      <section
+        aria-labelledby="coach-home-greeting"
+        className="flex flex-col items-center text-center"
+      >
+        <CoachEyes
+          ambientMotion
+          expression={expression}
+          operationalState="available"
+          size={eyesSize}
+        />
+        <h1
+          className="mt-1.5 text-balance font-brand text-[1.75rem] font-bold leading-[1.15] tracking-[-0.015em] text-text-primary sm:text-[1.9375rem] [@media(max-height:620px)]:text-[1.5rem]"
+          id="coach-home-greeting"
+        >
+          {greeting}
+        </h1>
+        <p className="mt-1 max-w-md text-[0.9375rem] font-medium leading-[1.45] text-text-secondary">
+          {subtitle}
+        </p>
+      </section>
+
+      {children}
+
+      {promptSuggestions && promptSuggestions.length > 0 && onSelectPromptSuggestion ? (
+        <section aria-labelledby="coach-home-prompts-heading">
+          <h2
+            className="text-center text-[0.8125rem] font-semibold leading-5 text-text-muted"
+            id="coach-home-prompts-heading"
           >
-            <X aria-hidden="true" size={20} />
-          </button>
-        </div>
-
-        <ul className="border-y border-border">
-          {routine.dias.map((day) => (
-            <li className="border-b border-border px-5 py-2 last:border-b-0 sm:px-6" key={day.id}>
-              <button
-                className="group flex min-h-[4.25rem] w-full min-w-0 items-center gap-4 rounded-control-sm px-1 py-2 text-left transition-colors duration-200 hover:bg-surface-active/60 focus-visible:bg-surface-active/60 focus-visible:outline-focus disabled:cursor-wait disabled:opacity-60 motion-reduce:transition-none"
-                disabled={Boolean(startingDayId)}
-                onClick={() => onSelect(day.id)}
-                type="button"
+            Podés preguntarme
+          </h2>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            {promptSuggestions.slice(0, 3).map((item) => (
+              <Chip
+                disabled={isStartingConversation}
+                key={item.id}
+                onClick={() => onSelectPromptSuggestion(item)}
+                variant="suggestion"
               >
-                <span className="min-w-0 flex-1">
-                  <span className="block break-words font-brand text-lg font-bold leading-6 text-text-primary">
-                    {day.nombre}
-                  </span>
-                  <span className="mt-1 block text-[0.8125rem] font-semibold leading-5 text-text-secondary">
-                    {day.ejercicios.length} {day.ejercicios.length === 1 ? "ejercicio" : "ejercicios"}
-                  </span>
-                </span>
-                {startingDayId === day.id ? (
-                  <Spinner className="size-5 shrink-0 text-primary" label={`Iniciando ${day.nombre}`} />
-                ) : (
-                  <ChevronRight aria-hidden="true" className="shrink-0 text-text-muted transition-[color,transform] duration-200 group-hover:translate-x-0.5 group-hover:text-steel motion-reduce:transition-none" size={20} />
-                )}
-              </button>
-              {routine.activa ? (
+                {item.label}
+              </Chip>
+            ))}
+          </div>
+        </section>
+      ) : toolSuggestions && toolSuggestions.length > 0 ? (
+        <section aria-labelledby="coach-home-tools-heading">
+          <h2
+            className="text-center text-[0.8125rem] font-semibold leading-5 text-text-muted"
+            id="coach-home-tools-heading"
+          >
+            ¿En qué te ayudo?
+          </h2>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            {toolSuggestions.map((item) => {
+              const Icon = item.icon;
+              return (
                 <Link
-                  className="mb-1 flex min-h-11 w-full items-center gap-2 rounded-control-sm px-1 text-[0.8125rem] font-semibold text-text-secondary transition-colors hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
-                  href={`/coach/adaptive-training/${encodeURIComponent(routine.id)}/${encodeURIComponent(day.id)}`}
+                  className={chipClassName({ variant: "suggestion" })}
+                  href={item.href}
+                  key={item.href}
                 >
-                  <SlidersHorizontal aria-hidden="true" className="text-steel" size={16} />
-                  Adaptar hoy
+                  <Icon aria-hidden="true" className="text-text-muted" strokeWidth={1.9} />
+                  <span>{item.label}</span>
                 </Link>
-              ) : null}
-            </li>
-          ))}
-        </ul>
-        {startError ? <p className="px-5 pt-4 text-[0.8125rem] leading-5 text-error sm:px-6" role="alert">{startError}</p> : null}
-      </div>
-    </dialog>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
+    </div>
   );
 }
 
-function getRoutineErrorMessage(kind: RoutineStartError["kind"]): string {
-  if (kind === "empty") return "Esta rutina todavía no tiene días disponibles.";
-  if (kind === "verification") return "No pudimos verificar si ya tenés un entrenamiento en curso. Intentá nuevamente.";
-  if (kind === "start") return "No pudimos iniciar el entrenamiento. Intentá nuevamente.";
-  return "No pudimos cargar esta rutina. Intentá nuevamente.";
-}
+const EYEBROW_TONE_CLASSES: Record<CardEyebrowTone, string> = {
+  thermal: "text-thermal-accent",
+  warning: "text-warning",
+  success: "text-success",
+  error: "text-error",
+};
 
-function StatusLabel({ label, tone = "active" }: { label: string; tone?: "active" | "success" }) {
+function CoachHomeCard({
+  children,
+  eyebrow,
+  eyebrowTone = "thermal",
+  primaryAction,
+  secondaryAction,
+  title,
+}: {
+  children?: ReactNode;
+  eyebrow: string;
+  eyebrowTone?: CardEyebrowTone;
+  primaryAction: ReactNode;
+  secondaryAction?: ReactNode;
+  title: string;
+}) {
   return (
-    <p className="flex min-h-5 items-center gap-2 text-[0.8125rem] font-semibold uppercase leading-5 tracking-[0.1em] text-text-muted">
-      <span
-        aria-hidden="true"
-        className={`h-0.5 w-4 shrink-0 rounded-full ${tone === "success" ? "bg-success" : "bg-thermal-accent"}`}
-      />
-      {label}
-    </p>
-  );
-}
-
-function HistoryLink() {
-  return (
-    <Link className="group mt-6 flex min-h-[3.25rem] w-full max-w-lg items-center justify-between gap-4 border-t border-border px-1 py-2 text-[0.9375rem] font-semibold text-text-secondary transition-[background-color,color] duration-200 hover:bg-surface-interactive/45 hover:text-text-primary active:bg-surface-active/60 focus-visible:outline-focus motion-reduce:transition-none" href="/history">
-      <span className="flex min-w-0 items-center gap-3">
-        <CalendarDays aria-hidden="true" className="shrink-0 text-steel" size={18} strokeWidth={1.75} />
-        <span>Actividad e historial</span>
-      </span>
-      <ChevronRight aria-hidden="true" className="shrink-0 text-steel transition-transform duration-200 group-hover:translate-x-0.5 motion-reduce:transition-none" size={18} strokeWidth={1.75} />
-    </Link>
-  );
-}
-
-function HomeActionLink({ children, className, href, variant = "primary" }: { children: string; className?: string; href: string; variant?: "primary" | "secondary" }) {
-  return (
-    <Link
-      className={buttonClassName({
-        className: `max-w-sm justify-between gap-4 overflow-hidden ${variant === "secondary" ? "[&_svg]:text-thermal-accent" : ""} ${className ?? ""}`,
-        fullWidth: true,
-        size: "lg",
-        variant,
-      })}
-      href={href}
+    <section
+      aria-labelledby="coach-home-card-title"
+      className="rounded-container border border-border bg-surface-elevated p-3.5 sm:p-4"
     >
-      <span className="min-w-0 break-words leading-5">{children}</span>
-      <ArrowRight aria-hidden="true" className="shrink-0" size={18} strokeWidth={2} />
-    </Link>
+      <p
+        className={cn(
+          "text-[0.8125rem] font-semibold leading-5",
+          EYEBROW_TONE_CLASSES[eyebrowTone],
+        )}
+      >
+        {eyebrow}
+      </p>
+      <h2
+        className="mt-1 break-words font-brand text-[1.25rem] font-semibold leading-[1.24] text-text-primary sm:text-[1.375rem]"
+        id="coach-home-card-title"
+      >
+        {title}
+      </h2>
+
+      {children ? <div className="mt-1.5">{children}</div> : null}
+
+      <div className="mt-3.5 flex flex-col items-center gap-1">
+        {primaryAction}
+        {secondaryAction}
+      </div>
+    </section>
   );
 }
 

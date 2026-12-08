@@ -89,6 +89,37 @@ function SessionDetail({ onUnauthenticated, session }: { onUnauthenticated: () =
   const cancelled = session.estado === TRAINING_SESSION_STATUS.cancelled;
   const completed = session.estado === TRAINING_SESSION_STATUS.completed;
 
+  if (completed) {
+    return (
+      <PostSessionCoachSummary
+        date={date}
+        duration={duration}
+        exerciseLog={
+          exercises.length === 0 ? (
+            <p className="text-sm text-text-secondary">Sin ejercicios registrados.</p>
+          ) : (
+            <div>
+              {exercises.map((exercise) => (
+                <ExerciseResult
+                  canShowProgress={exercise.series.some((set) => set.completada)}
+                  compact
+                  exercise={exercise}
+                  key={exercise.id}
+                />
+              ))}
+            </div>
+          )
+        }
+        exercises={exercises}
+        onUnauthenticated={onUnauthenticated}
+        plannedExerciseCount={exercises.length}
+        registeredSetCount={registeredSetCount}
+        sessionId={session.id}
+        time={time}
+      />
+    );
+  }
+
   return (
     <>
       <header className="mt-5">
@@ -97,7 +128,7 @@ function SessionDetail({ onUnauthenticated, session }: { onUnauthenticated: () =
           {[time, duration].filter(Boolean).join(" · ")}
         </p>
         <p className={`mt-3 text-[0.8125rem] font-semibold leading-5 ${cancelled ? "text-warning/85" : "text-success"}`}>
-          {cancelled ? "Cancelada" : completed ? "Completada" : "En curso"}
+          {cancelled ? "Cancelada" : "En curso"}
         </p>
       </header>
 
@@ -107,12 +138,10 @@ function SessionDetail({ onUnauthenticated, session }: { onUnauthenticated: () =
         <SummaryValue label="Duración" value={duration ?? "—"} />
       </dl>
 
-      {completed ? <PostSessionCoachSummary onUnauthenticated={onUnauthenticated} sessionId={session.id} /> : null}
-
       <div className="mt-10 border-t border-border/70">
         {exercises.map((exercise) => (
           <ExerciseResult
-            canShowProgress={completed && exercise.series.some((set) => set.completada)}
+            canShowProgress={false}
             exercise={exercise}
             key={exercise.id}
           />
@@ -133,9 +162,11 @@ function SummaryValue({ label, value }: { label: string; value: string }) {
 
 function ExerciseResult({
   canShowProgress,
+  compact = false,
   exercise,
 }: {
   canShowProgress: boolean;
+  compact?: boolean;
   exercise: TrainingSessionExercise;
 }) {
   const sets = [...exercise.series].sort((first, second) => first.numeroSerie - second.numeroSerie);
@@ -146,10 +177,13 @@ function ExerciseResult({
   ].join(" · ");
 
   return (
-    <section aria-labelledby={`history-exercise-${exercise.id}`} className="border-b border-border/70 py-8">
+    <section
+      aria-labelledby={`history-exercise-${exercise.id}`}
+      className={compact ? "border-b border-border/60 py-5 first:pt-1 last:border-b-0 last:pb-1" : "border-b border-border/70 py-8"}
+    >
       <div className="flex min-w-0 items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
-          <h2 className="break-words font-brand text-xl font-bold leading-7 text-text-primary" id={`history-exercise-${exercise.id}`}>{exercise.nombre}</h2>
+          <h3 className={`break-words font-brand font-bold text-text-primary ${compact ? "text-base leading-6" : "text-xl leading-7"}`} id={`history-exercise-${exercise.id}`}>{exercise.nombre}</h3>
           <p className="mt-2 text-[0.8125rem] font-semibold leading-5 text-steel">Objetivo final · {prescription}</p>
           {exercise.omitido ? (
             <p className="mt-2 text-[0.8125rem] font-semibold leading-5 text-thermal-accent">

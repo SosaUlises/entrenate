@@ -763,8 +763,8 @@ export function ObjectiveStep() {
                     className={cn(
                       "font-brand text-[0.9375rem] leading-snug tracking-tight transition-[color,font-weight] duration-200 sm:text-base",
                       isSelected
-                        ? "font-extrabold text-text-primary"
-                        : "font-bold text-text-primary/85",
+                        ? "font-bold text-text-primary"
+                        : "font-semibold text-text-primary/85",
                     )}
                   >
                     {option.title}

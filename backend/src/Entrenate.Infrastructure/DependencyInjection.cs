@@ -1,11 +1,19 @@
+using Entrenate.Application.Coach.GlobalCoach.Context;
+using Entrenate.Application.Coach.GlobalCoach.Model;
+using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.GlobalCoach.Proposals;
+using Entrenate.Application.Coach.GlobalCoach.Voice;
 using Entrenate.Application.Coach.LiveCoach.Actions;
 using Entrenate.Application.Coach.LiveCoach.Clarifications;
 using Entrenate.Application.Coach.LiveCoach.Conversation;
 using Entrenate.Application.Common.Interfaces;
 using Entrenate.Application.Common.Settings;
+using Entrenate.Application.Common.Voice;
 using Entrenate.Infrastructure.Authentication;
 using Entrenate.Infrastructure.Coach.Conversation;
+using Entrenate.Infrastructure.Coach.GlobalCoach;
 using Entrenate.Infrastructure.Coach.LiveCoach;
+using Entrenate.Infrastructure.Coach.Voice;
 using Entrenate.Infrastructure.Email;
 using Entrenate.Infrastructure.Identity;
 using Entrenate.Infrastructure.Persistence;
@@ -185,6 +193,42 @@ namespace Entrenate.Infrastructure
                     "Frontend:BaseUrl es obligatorio.")
                 .ValidateOnStart();
 
+            // Global Coach Context Options
+            services
+                .AddOptions<GlobalCoachContextOptions>()
+                .Bind(configuration.GetSection(GlobalCoachContextOptions.SectionName))
+                .Validate(
+                    settings => GlobalCoachContextOptions.Validate(settings).Count == 0,
+                    "La configuración de GlobalCoachContext contiene valores fuera de rango.")
+                .ValidateOnStart();
+
+            // Global Coach Conversation Persistence Options
+            services
+                .AddOptions<GlobalCoachPersistenceOptions>()
+                .Bind(configuration.GetSection(GlobalCoachPersistenceOptions.SectionName))
+                .Validate(
+                    settings => GlobalCoachPersistenceOptions.Validate(settings).Count == 0,
+                    "La configuración de GlobalCoachPersistence contiene valores fuera de rango.")
+                .ValidateOnStart();
+
+            // Global Coach Model Options (03.B.3)
+            services
+                .AddOptions<GlobalCoachModelOptions>()
+                .Bind(configuration.GetSection(GlobalCoachModelOptions.SectionName))
+                .Validate(
+                    settings => GlobalCoachModelOptions.Validate(settings).Count == 0,
+                    "La configuración de GlobalCoachModel contiene valores fuera de rango.")
+                .ValidateOnStart();
+
+            // Global Coach Voice Options (03.D.1 — disabled by default)
+            services
+                .AddOptions<GlobalCoachVoiceOptions>()
+                .Bind(configuration.GetSection(GlobalCoachVoiceOptions.SectionName))
+                .Validate(
+                    settings => GlobalCoachVoiceOptions.Validate(settings).Count == 0,
+                    "La configuración de GlobalCoachVoice contiene valores fuera de rango.")
+                .ValidateOnStart();
+
             // Groq Coach Conversation
             services
                 .AddOptions<GroqSettings>()
@@ -239,8 +283,8 @@ namespace Entrenate.Infrastructure
                             settings.ApiKey);
                 }).ProtectAiProvider(AiProviderOperation.Conversation);
             services.AddHttpClient<
-                ILiveCoachSpeechToText,
-                GroqLiveCoachSpeechToTextAdapter>((serviceProvider, client) =>
+                IGlobalCoachModelProvider,
+                GroqGlobalCoachModelProvider>((serviceProvider, client) =>
                 {
                     var settings = serviceProvider
                         .GetRequiredService<
@@ -249,15 +293,34 @@ namespace Entrenate.Infrastructure
 
                     client.BaseAddress = new Uri(
                         settings.BaseUrl.TrimEnd('/') + "/");
-                    var timeoutSeconds = settings.SttTimeoutSeconds > 0
-                        ? settings.SttTimeoutSeconds
-                        : 10;
-                    client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+                    client.Timeout = TimeSpan.FromSeconds(
+                        Math.Max(settings.TimeoutSeconds, 35));
+                    client.DefaultRequestHeaders.Authorization =
+                        new AuthenticationHeaderValue(
+                            "Bearer",
+                            settings.ApiKey);
+                }).ProtectAiProvider(AiProviderOperation.Conversation);
+            services.AddHttpClient<
+                ISpeechToTextProvider,
+                GroqSpeechToTextProvider>((serviceProvider, client) =>
+                {
+                    var settings = serviceProvider
+                        .GetRequiredService<
+                            Microsoft.Extensions.Options.IOptions<GroqSettings>>()
+                        .Value;
+
+                    client.BaseAddress = new Uri(
+                        settings.BaseUrl.TrimEnd('/') + "/");
+                    // Per-request timeout CTS governs Live Coach (10s) vs Global Voice (12s) cleanly.
+                    client.Timeout = Timeout.InfiniteTimeSpan;
                     client.DefaultRequestHeaders.Authorization =
                         new AuthenticationHeaderValue(
                             "Bearer",
                             settings.ApiKey);
                 }).ProtectAiProvider(AiProviderOperation.SpeechToText);
+            services.AddScoped<ILiveCoachSpeechToText>(sp => new GroqLiveCoachSpeechToTextAdapter(
+                sp.GetRequiredService<ISpeechToTextProvider>(),
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<GroqSettings>>()));
 
             services.AddOptions<ElevenLabsSettings>()
                 .Bind(configuration.GetSection("ElevenLabs"))
@@ -292,8 +355,8 @@ namespace Entrenate.Infrastructure
                 });
 
             services.AddHttpClient<
-                ILiveCoachTextToSpeech,
-                ElevenLabsLiveCoachTextToSpeechAdapter>((serviceProvider, client) =>
+                ITextToSpeechProvider,
+                ElevenLabsTextToSpeechProvider>((serviceProvider, client) =>
                 {
                     var settings = serviceProvider
                         .GetRequiredService<
@@ -305,11 +368,12 @@ namespace Entrenate.Infrastructure
                         : settings.BaseUrl;
 
                     client.BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/");
-                    var timeoutSeconds = settings.TimeoutSeconds > 0
-                        ? settings.TimeoutSeconds
-                        : 15;
-                    client.Timeout = TimeSpan.FromSeconds(timeoutSeconds);
+                    // Per-request timeout CTS governs Live Coach vs Global Voice cleanly.
+                    client.Timeout = Timeout.InfiniteTimeSpan;
                 }).ProtectAiProvider(AiProviderOperation.TextToSpeech);
+            services.AddScoped<ILiveCoachTextToSpeech>(sp => new ElevenLabsLiveCoachTextToSpeechAdapter(
+                sp.GetRequiredService<ITextToSpeechProvider>(),
+                sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<ElevenLabsSettings>>()));
 
             services.AddScoped<DatabaseSeeder>();
 
@@ -318,6 +382,14 @@ namespace Entrenate.Infrastructure
             services.AddScoped<IExerciseRepository, ExerciseRepository>();
             services.AddScoped<IRoutineRepository, RoutineRepository>();
             services.AddScoped<ITrainingSessionRepository, TrainingSessionRepository>();
+            services.AddOptions<GlobalCoachProposalOptions>()
+                .Bind(configuration.GetSection(GlobalCoachProposalOptions.SectionName))
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
+
+            services.AddScoped<IGlobalCoachContextReadStore, GlobalCoachContextReadStore>();
+            services.AddScoped<IGlobalCoachConversationStore, GlobalCoachConversationStore>();
+            services.AddScoped<IGlobalCoachProposalStore, GlobalCoachProposalStore>();
             services.AddSingleton<MemoryLiveCoachResponseCache>();
             services.AddSingleton<ILiveCoachResponseCache>(services => services.GetRequiredService<MemoryLiveCoachResponseCache>());
             services.AddSingleton<MemoryLiveCoachPendingActionStore>();
@@ -327,6 +399,7 @@ namespace Entrenate.Infrastructure
             services.AddSingleton<MemoryLiveCoachSessionConversationStore>();
             services.AddSingleton<ILiveCoachSessionConversationStore>(services => services.GetRequiredService<MemoryLiveCoachSessionConversationStore>());
             services.AddHostedService<LiveCoachExpiredEntryCleanup>();
+            services.AddHostedService<GlobalCoachRetentionCleanupService>();
 
 
 

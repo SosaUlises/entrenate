@@ -73,7 +73,7 @@ export function ForgotPasswordForm() {
   return (
     <div>
       <header className="space-y-4">
-        <h1 className="font-brand text-[2.25rem] font-extrabold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
+        <h1 className="font-brand text-[2.25rem] font-bold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
           Recuperá tu contraseña
         </h1>
         <p className="max-w-[38ch] text-[0.9375rem] leading-6 text-text-secondary">
@@ -125,7 +125,7 @@ function ForgotPasswordSuccess({ email }: { email: string }) {
   return (
     <div>
       <header className="space-y-4">
-        <h1 className="font-brand text-[2.25rem] font-extrabold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
+        <h1 className="font-brand text-[2.25rem] font-bold leading-[1.05] tracking-[-0.025em] text-text-primary sm:text-[2.5rem]">
           Revisá tu correo
         </h1>
         <p className="max-w-[38ch] text-[0.9375rem] leading-6 text-text-secondary">

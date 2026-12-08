@@ -15,7 +15,7 @@ export function OnboardingWelcome({ nombre }: OnboardingWelcomeProps) {
   return (
     <article className="mx-auto flex min-h-[calc(100dvh-3rem)] w-full max-w-[520px] -translate-y-3 flex-col justify-center py-2 sm:min-h-[calc(100dvh-4rem)] sm:-translate-y-4 sm:py-4">
       <header>
-        <h1 className="font-brand text-[2.5rem] font-extrabold leading-[1.04] tracking-[-0.03em] text-text-primary sm:text-5xl">
+        <h1 className="font-brand text-[2.5rem] font-bold leading-[1.04] tracking-[-0.03em] text-text-primary sm:text-5xl">
           {greeting}
         </h1>
         <p className="mt-3 max-w-[460px] text-base leading-7 text-text-secondary">
@@ -78,7 +78,7 @@ function ConfigurationItem({
         </span>
       </div>
       <div className="min-w-0">
-        <h2 className="font-brand text-[1.0625rem] font-extrabold leading-6 tracking-[-0.01em] text-text-primary sm:text-lg">
+        <h2 className="font-brand text-[1.0625rem] font-bold leading-6 tracking-[-0.01em] text-text-primary sm:text-lg">
           {label}
         </h2>
         <p className="mt-0.5 text-[0.8125rem] leading-5 text-text-secondary">

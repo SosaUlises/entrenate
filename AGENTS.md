@@ -9,7 +9,9 @@ Entrenate is a mobile-first strength and hypertrophy training platform:
 ## Sources of truth
 
 - Product scope and semantics: `PRODUCT.md`.
-- Visual system: `DESIGN.md`.
+- Visual system (canonical): `DESIGN.md`.
+- Frontend visual implementation contract: `docs/design-system.md`.
+- Visual migration audit, component inventory and phase tracker: `docs/design-migration.md`.
 - Agent workflow and validation: `docs/agent-workflow.md`.
 - Current implementation and migration status: `docs/PROJECT-STATUS.md`.
 - Entrenate Coach vision, functional scope, version roadmap and AI/adaptive constraints: `docs/coach.md`.

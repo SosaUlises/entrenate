@@ -64,12 +64,14 @@ frontend/
 │   │
 │   ├── features/
 │   │   ├── auth/
-│   │   ├── profile/
+│   │   ├── coach/
 │   │   ├── exercises/
-│   │   ├── routines/
-│   │   ├── workouts/
 │   │   ├── history/
-│   │   └── progress/
+│   │   ├── home/
+│   │   ├── progress/
+│   │   ├── routines/
+│   │   ├── training/
+│   │   └── training-profile/
 │   │
 │   ├── lib/
 │   ├── services/
@@ -179,13 +181,14 @@ src/components/layout/
 Examples:
 
 ```text
+app-shell.tsx
 auth-shell.tsx
-app-header.tsx
-mobile-navigation.tsx
-desktop-sidebar.tsx
+onboarding-shell.tsx
+brand-mark.tsx
+main-page-header.tsx
 ```
 
-Only auth layout is needed for the first milestone.
+The approved target navigation architecture (`DESIGN.md`, tracked in `docs/design-migration.md`) consolidates primary navigation into three destinations (`Entrenar · Coach · Mi actividad`), with mobile Bottom Nav Variante A and a desktop sidebar sharing the same three destinations, plus an Active Session Bar outside immersive Training. Immersive Global Coach routes (`/coach/c/[conversationId]`, `/coach/c/[conversationId]/proposals/[proposalId]`, `/coach/history`, `/coach/new`) hide the Bottom Nav under the `coach` section. Preserve existing routes and redirects safely during incremental migration.
 
 ---
 
@@ -380,26 +383,20 @@ Keep `globals.css` focused on:
 
 # 20. Design tokens
 
-Initial semantic tokens:
+Canonical semantic tokens (colors, typography, radii, spacing and motion) are defined in [`DESIGN.md`](../DESIGN.md) and contracted for CSS/Tailwind implementation in [`docs/design-system.md`](design-system.md).
+
+Core token groups:
 
 ```text
-background
-surface
-surface-elevated
-
-primary
-primary-strong
-secondary
-
-text-primary
-text-secondary
-
-success
-warning
-error
+background / surface / surface-elevated / surface-interactive / surface-active
+technical-white / primary / primary-foreground / primary-pressed
+thermal-accent / focus
+text-primary / text-secondary / text-muted
+border / border-strong
+success / warning / error / info
 ```
 
-Exact Tailwind configuration should follow the installed Tailwind version instead of forcing an outdated pattern.
+Exact Tailwind configuration should follow the installed Tailwind version (`@theme inline` in `globals.css`) and maintain transitional aliases only as documented in `docs/design-system.md` during migration.
 
 ---
 
@@ -418,9 +415,7 @@ Do not add a heavy styling abstraction.
 
 # 22. Icons
 
-Use one icon family.
-
-Recommended:
+Use one icon family for functional iconography:
 
 **Lucide React**
 
@@ -430,20 +425,20 @@ Reason:
 - consistent;
 - compatible with the selected visual direction.
 
-Do not mix unrelated icon packs.
+Do not mix unrelated icon packs. The **two ceramic eyes** symbol is reserved exclusively for **Entrenate Coach** identity and navigation (never robots, brains, AI sparkles or legacy cropped wordmarks).
 
 ---
 
 # 23. Fonts
 
-Use:
+Approved typography under **Inteligencia en movimiento** (`DESIGN.md`, implemented starting in Phase 01):
 
-- Raleway → brand, headings, metrics;
-- Manrope → body, forms, navigation, UI.
+- **Space Grotesk** (`600`, `700`) → identity, primary headings, metrics, timers (`--font-brand`);
+- **Manrope** (`400`, `500`, `600`, `700`) → conversation, body, forms, labels, navigation, metadata (`--font-sans`).
 
-Do not use Space Grotesk.
+`Raleway` (Acero Térmico V5) is deprecated and retired progressively starting in Phase 01. Do not use weights above `700` with Space Grotesk.
 
-Prefer Next.js font loading mechanisms.
+Prefer Next.js font loading mechanisms (`next/font/google` in `src/app/layout.tsx`).
 
 ---
 
@@ -636,14 +631,58 @@ Keep product behavior grouped by feature:
 ```text
 features/
 ├── auth/
-├── profile/
+├── coach/
 ├── exercises/
-├── routines/
-├── workouts/
 ├── history/
-└── progress/
+├── home/
+├── progress/
+├── routines/
+├── training/
+└── training-profile/
 ```
 
 The architecture should evolve from real complexity.
 
-Do not create AI, nutrition, social or subscription modules during MVP 1.
+Do not create unimplemented nutrition, social or subscription modules until their product specification and backend contracts are approved.
+
+---
+
+# 36. Global Coach Frontend Foundation (`features/coach/global/`)
+
+Global Coach frontend access is centralized under `frontend/src/features/coach/global/`:
+
+- `types/global-coach.types.ts`: strict TypeScript contracts matching `docs/architecture/global-coach-contracts.md`.
+- `utils/global-coach-validation.ts`: defensive runtime payload normalization (`schemaVersion === 1`), strict internal route allowlist for `handoff.route` and `executionResult.route`, and turn pagination merging.
+- `utils/global-coach-errors.ts`: safe HTTP/provider/conflict error mapping without inferring conflict subtypes from raw backend text.
+- `utils/global-coach-handoff-draft.ts`: transient, TTL-bounded (5 min), user-scoped handoff for Home → `/coach/c/[conversationId]` initial messages (never in URL params, never stored in `localStorage`, cleared only after backend confirmation or logout/user switch).
+- `services/global-coach.service.ts`: typed `apiRequest` wrappers exclusively targeting `/api/coach/global/...`.
+- `actions/global-coach.actions.ts`: `"use server"` actions using `getAuthToken()` / `clearAuthSession()`.
+- `hooks/use-global-coach-conversation.ts`: `useGlobalCoachConversation` and `useGlobalCoachStarter` with `clientTurnId` retry stability, double-submit guards, pagination merge, and `requestEpochRef` stale-response isolation.
+
+### Idempotency boundaries
+
+- `POST /api/coach/global/conversations` is **not** idempotent: if the network response is lost after server creation, an empty conversation may remain on the backend (covered by scheduled 90-day retention).
+- `POST /api/coach/global/conversations/{id}/turns` **is** idempotent via `clientTurnId` (same `(conversationId, clientTurnId, message)` replays; different message with same `clientTurnId` returns `409 Conflict`).
+- Discarding a stale client response on route change or unmount does **not** cancel an in-flight backend turn.
+
+*(Browser + live backend validation for Global Coach is executed starting in Fase `03.C.2`.)*
+
+### Availability gate & Home/Conversation integration (`03.C.2`)
+
+- `env.globalCoachEnabled` (`NEXT_PUBLIC_GLOBAL_COACH_ENABLED === "true"`) controls availability of Coach Home V2 and `/coach/c/[conversationId]` so incomplete stages are not exposed by default in production.
+- `AppShellBottomSlot` (`frontend/src/components/layout/app-shell.tsx`) mounts the Home `ConversationComposer` directly above the integrated navigation bar and adjusts `<main>` bottom padding without prop-drilling through App Router layouts.
+- `/coach/c/[conversationId]` renders through `AppShell` in immersive passthrough mode (no bottom nav, no duplicate AppShell header) inside `ConversationShell mode="page"`.
+- `AppShell` clears all transient handoff drafts (`clearAllInitialTurnHandoffs()`) on logout to prevent cross-user recovery.
+
+### Global Voice Engine (`03.D.2` — `features/coach/global/voice/`)
+
+- Feature flag: `env.globalCoachVoiceEnabled` (`NEXT_PUBLIC_GLOBAL_COACH_ENABLED === "true" && NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED === "true"`, default `false`; never an authorization boundary).
+- App Router Route Handlers (JWT stays server-side; zero Groq/ElevenLabs secrets in browser):
+  - `POST /api/coach/global/voice/transcriptions`: streams bounded raw multipart bytes up to `3 211 264` B (protecting chunked uploads without `Content-Length` and preserving exact multipart boundary) to backend STT.
+  - `POST /api/coach/global/conversations/[conversationId]/turns/[turnId]/speech`: validates UUIDs, ignores any client body, and returns bounded buffered `audio/mpeg` (`<= 2 MB`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`).
+- Modular engine under `frontend/src/features/coach/global/voice/`:
+  - `types/global-coach-voice.types.ts`, `utils/global-coach-voice-errors.ts` (all 19 `03.D.1` codes + client errors), `utils/global-coach-voice-formats.ts`, pure 16-state reducer `utils/global-coach-voice-state-machine.ts` with epoch fencing and monotonic timings, typed `services/global-coach-voice.service.ts`.
+  - `hooks/use-global-voice-capture.ts`: explicit-action `getUserMedia`, real `AnalyserNode` metering, 30 s auto-cutoff forcing `transcript_review`, `> 3 MB` early abort, late-permission track cleanup, and `visibilitychange`/`pagehide`/unmount teardown.
+  - `hooks/use-global-voice-playback.ts`: `HTMLAudioElement` + `ObjectURL` lifecycle, `speaking` gated on real `playing` event, `NotAllowedError` → `audio_blocked` ephemeral single-Blob replay without re-calling TTS, and full revocation on stop/switch/unmount.
+  - `hooks/use-global-coach-voice.ts`: composes `useGlobalCoachConversation`, `useGlobalCoachStarter`, `stageInitialTurnHandoff`, composer draft isolation, `422 SpeechTextTooLong` text-only fallback, `paused_for_proposal` (zero voice confirmation), and explicit barge-in.
+  - `03.D.3` immersive UI & entry points: `/coach/voice` and `/coach/c/[conversationId]/voice` (`GlobalVoiceView`, `global-coach-voice-ui.ts`), plus `GlobalVoiceComposerLink` inside `ConversationComposer.trailingSlot` on Home, Conversation, and New Conversation (strictly gated by `env.globalCoachVoiceEnabled`).

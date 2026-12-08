@@ -1,8 +1,10 @@
 "use client";
 
-import { X } from "lucide-react";
+import { Play, RefreshCw } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type MouseEvent } from "react";
+import { useRef, useState } from "react";
+import { Alert } from "@/components/ui/alert";
+import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
 import { ActiveSessionRecoveryDialog } from "@/features/training/components/active-session-recovery-dialog";
@@ -17,66 +19,86 @@ type ConfirmationState =
   | { status: "confirming" | "error" | "idle" | "stale" }
   | { session: TrainingSession; status: "active-session" };
 
-export function AdaptiveTrainingConfirmationSheet({
-  onInvalidate,
-  onRegenerate,
-  proposal,
-  request,
-}: {
+type AdaptiveTrainingConfirmationSheetProps = {
+  dayName: string;
+  hasChanges: boolean;
   onInvalidate: () => void;
   onRegenerate: () => Promise<void>;
   proposal: SessionAdaptationProposalResponse;
   request: SessionAdaptationRequest;
-}) {
+};
+
+export function AdaptiveTrainingConfirmationSheet({
+  dayName,
+  hasChanges,
+  onInvalidate,
+  onRegenerate,
+  proposal,
+  request,
+}: AdaptiveTrainingConfirmationSheetProps) {
+  return (
+    <AdaptiveTrainingConfirmationController
+      dayName={dayName}
+      hasChanges={hasChanges}
+      key={`${proposal.proposalId}:${proposal.proposalHash}`}
+      onInvalidate={onInvalidate}
+      onRegenerate={onRegenerate}
+      proposal={proposal}
+      request={request}
+    />
+  );
+}
+
+function AdaptiveTrainingConfirmationController({
+  dayName,
+  hasChanges,
+  onInvalidate,
+  onRegenerate,
+  proposal,
+  request,
+}: AdaptiveTrainingConfirmationSheetProps) {
   const router = useRouter();
   const { invalidateSession } = useTrainingProfileGate();
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const requestInFlightRef = useRef(false);
+  const [open, setOpen] = useState(false);
   const [state, setState] = useState<ConfirmationState>({ status: "idle" });
 
   const isNotFeasible = proposal.feasibility === "NotFeasible";
   const isConfirming = state.status === "confirming";
+  const isStale = state.status === "stale";
+
+  if (isNotFeasible) {
+    return null;
+  }
+
+  const adaptedExerciseCount = proposal.adaptedExercises.length;
+  const adaptedTotalSets = proposal.adaptedExercises.reduce(
+    (sum, exercise) => sum + exercise.sets,
+    0,
+  );
 
   function handleUnauthenticated() {
     invalidateSession();
     router.replace("/login");
   }
 
-  function openSheet() {
-    if (isNotFeasible) return;
-
-    const dialog = dialogRef.current;
-    if (!dialog || dialog.open) return;
-
-    if (state.status === "error") setState({ status: "idle" });
-    dialog.showModal();
-  }
-
-  function closeSheet() {
-    if (requestInFlightRef.current) return;
-    dialogRef.current?.close();
-  }
-
-  function handleBackdropClick(event: MouseEvent<HTMLDialogElement>) {
-    if (requestInFlightRef.current || event.target !== event.currentTarget) {
-      return;
+  function handleOpen() {
+    if (state.status === "error") {
+      setState({ status: "idle" });
     }
-
-    event.currentTarget.close();
+    setOpen(true);
   }
 
-  function handleDialogClose() {
-    if (state.status === "stale") onInvalidate();
+  function handleClose() {
+    if (requestInFlightRef.current) return;
+    setOpen(false);
+    if (isStale) {
+      onInvalidate();
+    }
   }
 
   async function confirmProposal() {
-    if (
-      requestInFlightRef.current ||
-      isNotFeasible ||
-      state.status === "stale"
-    ) {
-      return;
-    }
+    if (requestInFlightRef.current || isStale) return;
 
     requestInFlightRef.current = true;
     setState({ status: "confirming" });
@@ -99,7 +121,7 @@ export function AdaptiveTrainingConfirmationSheet({
       }
 
       if (result.status === "active-session") {
-        dialogRef.current?.close();
+        setOpen(false);
         setState({ session: result.session, status: "active-session" });
         return;
       }
@@ -122,109 +144,127 @@ export function AdaptiveTrainingConfirmationSheet({
     }
   }
 
-  function regenerateProposal() {
-    dialogRef.current?.close();
+  function handleRegenerate() {
+    setOpen(false);
     void onRegenerate();
   }
 
+  const footer = isStale ? (
+    <Button
+      fullWidth
+      onClick={handleRegenerate}
+      size="lg"
+      variant="primary"
+    >
+      <RefreshCw aria-hidden="true" strokeWidth={2} />
+      Generar nueva adaptación
+    </Button>
+  ) : (
+    <div className="flex flex-col gap-2">
+      <Button
+        fullWidth
+        isLoading={isConfirming}
+        onClick={() => void confirmProposal()}
+        size="lg"
+        variant="primary"
+      >
+        {!isConfirming ? <Play aria-hidden="true" strokeWidth={2} /> : null}
+        {isConfirming
+          ? "Iniciando entrenamiento..."
+          : state.status === "error"
+            ? "Reintentar inicio"
+            : "Confirmar e iniciar"}
+      </Button>
+      <Button
+        disabled={isConfirming}
+        fullWidth
+        onClick={handleClose}
+        size="md"
+        variant="ghost"
+      >
+        Volver a revisar
+      </Button>
+    </div>
+  );
+
   return (
     <>
-      <div>
-        <Button
-          disabled={isNotFeasible}
-          fullWidth
-          onClick={openSheet}
-          size="lg"
-        >
-          Comenzar entrenamiento adaptado
-        </Button>
-        {isNotFeasible ? (
-          <p className="mt-2 text-[0.8125rem] leading-5 text-text-muted">
-            Edit&aacute; las condiciones para generar una propuesta que pueda
-            confirmarse.
-          </p>
-        ) : null}
-      </div>
-
-      <dialog
-        aria-describedby="adaptive-confirmation-description"
-        aria-labelledby="adaptive-confirmation-title"
-        aria-modal="true"
-        className="mt-auto w-full max-w-full rounded-t-container border border-border-strong bg-surface-elevated p-0 text-text-primary shadow-elevated backdrop:bg-black/75 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-md sm:rounded-container"
-        onCancel={(event) => {
-          if (requestInFlightRef.current) event.preventDefault();
-        }}
-        onClick={handleBackdropClick}
-        onClose={handleDialogClose}
-        ref={dialogRef}
+      <Button
+        fullWidth
+        onClick={handleOpen}
+        size="lg"
+        variant="primary"
       >
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-border-strong sm:hidden" />
-        <div className="px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-5 sm:p-6">
-          {state.status === "stale" ? (
-            <StaleContent onRegenerate={regenerateProposal} />
-          ) : (
-            <>
-              <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1">
-                  <h2
-                    className="font-brand text-xl font-bold leading-7 text-text-primary"
-                    id="adaptive-confirmation-title"
-                  >
-                    Comenzar entrenamiento adaptado
-                  </h2>
-                  <p
-                    className="mt-3 text-sm leading-6 text-text-secondary"
-                    id="adaptive-confirmation-description"
-                  >
-                    Se iniciar&aacute; una sesi&oacute;n con la adaptaci&oacute;n
-                    mostrada. Tu rutina base no se modifica: estos cambios
-                    aplican solo al entrenamiento de hoy.
-                  </p>
+        <Play aria-hidden="true" strokeWidth={2} />
+        {hasChanges ? "Usar sesión adaptada" : "Usar esta sesión"}
+      </Button>
+
+      <BottomSheet
+        closeLabel="Cerrar confirmación"
+        dismissible={!isConfirming}
+        footer={footer}
+        onClose={handleClose}
+        open={open}
+        title={isStale ? "La propuesta cambió" : "¿Empezamos a entrenar?"}
+      >
+        {isStale ? (
+          <Alert variant="warning">
+            Tu rutina activa, perfil o equipamiento cambiaron desde que se preparó esta propuesta. Generá una nueva adaptación antes de comenzar.
+          </Alert>
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-card border border-border bg-surface p-4">
+              <p className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+                Sesión de hoy
+              </p>
+              <p className="mt-0.5 font-brand text-lg font-semibold leading-6 text-text-primary">
+                {dayName}
+              </p>
+              <dl className="mt-3 grid grid-cols-3 gap-3 border-t border-border/70 pt-3">
+                <div className="min-w-0">
+                  <dt className="text-[0.8125rem] text-text-muted">Duración est.</dt>
+                  <dd className="mt-0.5 font-brand text-base font-bold text-text-primary tabular-data">
+                    ~{formatDuration(proposal.adaptedDurationSeconds)}
+                  </dd>
                 </div>
-                <button
-                  aria-label="Cerrar confirmaci&oacute;n"
-                  className="flex size-11 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors duration-150 hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus disabled:cursor-wait disabled:text-text-muted motion-reduce:transition-none"
-                  disabled={isConfirming}
-                  onClick={closeSheet}
-                  type="button"
-                >
-                  <X aria-hidden="true" size={20} />
-                </button>
-              </div>
+                <div className="min-w-0">
+                  <dt className="text-[0.8125rem] text-text-muted">Ejercicios</dt>
+                  <dd className="mt-0.5 font-brand text-base font-bold text-text-primary tabular-data">
+                    {adaptedExerciseCount}
+                  </dd>
+                </div>
+                <div className="min-w-0">
+                  <dt className="text-[0.8125rem] text-text-muted">Series</dt>
+                  <dd className="mt-0.5 font-brand text-base font-bold text-text-primary tabular-data">
+                    {adaptedTotalSets}
+                  </dd>
+                </div>
+              </dl>
+            </div>
 
-              {state.status === "error" ? (
-                <p
-                  className="mt-4 text-[0.8125rem] leading-5 text-error"
-                  role="alert"
-                >
-                  No pudimos iniciar el entrenamiento. Pod&eacute;s reintentar
-                  sin perder la propuesta.
-                </p>
-              ) : null}
+            {proposal.feasibility === "FeasibleWithChanges" ? (
+              <Alert variant="warning">
+                Esta planificación incluye ajustes para las condiciones de hoy. Revisalos antes de iniciar si todavía no los viste.
+              </Alert>
+            ) : null}
 
-              <div className="mt-6 flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
-                <Button
-                  disabled={isConfirming}
-                  onClick={closeSheet}
-                  variant="secondary"
-                >
-                  Cancelar
-                </Button>
-                <Button
-                  isLoading={isConfirming}
-                  onClick={() => void confirmProposal()}
-                >
-                  {isConfirming
-                    ? "Iniciando"
-                    : state.status === "error"
-                      ? "Reintentar"
-                      : "Comenzar entrenamiento"}
-                </Button>
-              </div>
-            </>
-          )}
-        </div>
-      </dialog>
+            <div className="space-y-2 text-sm leading-6 text-text-secondary">
+              <p className="font-medium text-text-primary">
+                Se iniciará un entrenamiento con esta planificación.
+              </p>
+              <p>
+                Los cambios se aplicarán únicamente a esta sesión. Tu rutina original se conservará intacta.
+              </p>
+            </div>
+
+            {state.status === "error" ? (
+              <Alert variant="error">
+                No pudimos confirmar el inicio del entrenamiento. Podés reintentar sin perder esta propuesta ni duplicar la sesión.
+              </Alert>
+            ) : null}
+          </div>
+        )}
+      </BottomSheet>
 
       {state.status === "active-session" ? (
         <ActiveSessionRecoveryDialog
@@ -238,25 +278,12 @@ export function AdaptiveTrainingConfirmationSheet({
   );
 }
 
-function StaleContent({ onRegenerate }: { onRegenerate: () => void }) {
-  return (
-    <div role="alert">
-      <h2
-        className="font-brand text-xl font-bold leading-7 text-text-primary"
-        id="adaptive-confirmation-title"
-      >
-        La propuesta cambi&oacute;
-      </h2>
-      <p
-        className="mt-3 text-sm leading-6 text-text-secondary"
-        id="adaptive-confirmation-description"
-      >
-        Las condiciones usadas para generarla ya no son v&aacute;lidas.
-        Gener&aacute; una nueva propuesta antes de iniciar el entrenamiento.
-      </p>
-      <Button className="mt-6" fullWidth onClick={onRegenerate} size="lg">
-        Generar nueva propuesta
-      </Button>
-    </div>
-  );
+function formatDuration(totalSeconds: number): string {
+  const safeSeconds = Math.max(0, Math.round(totalSeconds));
+  const minutes = Math.floor(safeSeconds / 60);
+  const seconds = safeSeconds % 60;
+
+  if (minutes === 0) return `${seconds} s`;
+  if (seconds === 0) return `${minutes} min`;
+  return `${minutes} min ${seconds} s`;
 }

@@ -88,7 +88,7 @@ export function WeightStep() {
             }
             aria-invalid={showError}
             autoComplete="off"
-            className="w-full max-w-52 border-0 bg-transparent text-center font-brand font-extrabold tracking-[-0.04em] text-text-primary caret-thermal-accent shadow-none outline-none placeholder:text-text-muted focus:border-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:shadow-none"
+            className="w-full max-w-52 border-0 bg-transparent text-center font-brand font-bold tabular-nums tracking-[-0.04em] text-text-primary caret-thermal-accent shadow-none outline-none placeholder:text-text-muted focus:border-0 focus:outline-none focus:ring-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:shadow-none"
             id="peso-kg"
             inputMode="decimal"
             onBlur={handleBlur}
@@ -97,9 +97,9 @@ export function WeightStep() {
             style={{
               border: 0,
               boxShadow: "none",
-              fontFamily: "var(--font-raleway), sans-serif",
+              fontFamily: "var(--font-brand), sans-serif",
               fontSize: "clamp(3rem, 9vw, 3.5rem)",
-              fontWeight: 800,
+              fontWeight: 700,
               lineHeight: 1,
               outline: "none",
             }}

@@ -53,7 +53,7 @@ export function DurationStep() {
                     : "border-border bg-surface-interactive hover:border-border-strong",
                 )}
               >
-                <span className="font-brand text-[2rem] font-extrabold leading-none tracking-[-0.03em] text-text-primary">
+                <span className="font-brand text-[2rem] font-bold leading-none tracking-[-0.03em] text-text-primary">
                   {duration}
                 </span>
                 <span className="mt-1 text-[0.8125rem] font-semibold leading-5 text-text-secondary">

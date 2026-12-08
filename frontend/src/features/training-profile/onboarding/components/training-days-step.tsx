@@ -61,7 +61,7 @@ export function TrainingDaysStep() {
                 )}
               >
                 <span
-                  className="font-brand text-[2rem] font-extrabold leading-none tracking-[-0.03em] text-text-primary"
+                  className="font-brand text-[2rem] font-bold leading-none tracking-[-0.03em] text-text-primary"
                 >
                   {days}
                 </span>

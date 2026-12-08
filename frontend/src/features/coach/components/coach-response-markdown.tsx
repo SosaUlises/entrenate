@@ -122,6 +122,7 @@ const coachPresentationTokenPattern = new RegExp(
 );
 
 type MarkdownBlock =
+  | { text: string; type: "heading" }
   | { lines: string[]; type: "paragraph" }
   | { items: string[]; type: "ordered-list" }
   | { items: string[]; type: "unordered-list" };
@@ -138,12 +139,23 @@ export function CoachResponseMarkdown({
   );
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       {blocks.map((block, blockIndex) => {
+        if (block.type === "heading") {
+          return (
+            <h4
+              className="pt-1 font-brand text-[1rem] font-semibold leading-[1.35] text-text-primary"
+              key={`heading-${blockIndex}`}
+            >
+              {renderInlineMarkdown(block.text)}
+            </h4>
+          );
+        }
+
         if (block.type === "unordered-list") {
           return (
             <ul
-              className="list-disc space-y-2 pl-5 marker:text-steel"
+              className="list-disc space-y-1.5 pl-5 marker:text-steel"
               key={`unordered-${blockIndex}`}
             >
               {block.items.map((item, itemIndex) => (
@@ -158,7 +170,7 @@ export function CoachResponseMarkdown({
         if (block.type === "ordered-list") {
           return (
             <ol
-              className="list-decimal space-y-2 pl-5 marker:font-semibold marker:text-steel"
+              className="list-decimal space-y-1.5 pl-5 marker:font-semibold marker:text-steel"
               key={`ordered-${blockIndex}`}
             >
               {block.items.map((item, itemIndex) => (
@@ -230,6 +242,14 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
       continue;
     }
 
+    const headingMatch = /^\s*#{1,4}\s+(.+?)\s*#*$/.exec(line);
+    if (headingMatch) {
+      flushParagraph();
+      flushList();
+      blocks.push({ text: headingMatch[1].trim(), type: "heading" });
+      continue;
+    }
+
     const unorderedItem = /^\s*[-*]\s+(.+)$/.exec(line);
     const orderedItem = /^\s*\d+[.)]\s+(.+)$/.exec(line);
     const nextListType = unorderedItem
@@ -258,22 +278,37 @@ function parseMarkdownBlocks(content: string): MarkdownBlock[] {
 
 function renderInlineMarkdown(content: string): ReactNode[] {
   return content
-    .split(/(\*\*[^*]+\*\*|__[^_]+__)/g)
+    .split(/(\*\*[^*]+\*\*|__[^_]+__|(?<!\*)\*[^*\n]+\*(?!\*))/g)
     .filter(Boolean)
     .map((segment, index) => {
       const isBold =
         (segment.startsWith("**") && segment.endsWith("**")) ||
         (segment.startsWith("__") && segment.endsWith("__"));
 
-      if (!isBold) return segment;
+      if (isBold) {
+        return (
+          <strong
+            className="font-bold text-text-primary"
+            key={`${index}-${segment}`}
+          >
+            {segment.slice(2, -2)}
+          </strong>
+        );
+      }
 
-      return (
-        <strong
-          className="font-bold text-text-primary"
-          key={`${index}-${segment}`}
-        >
-          {segment.slice(2, -2)}
-        </strong>
-      );
+      const isItalic =
+        segment.length > 2 && segment.startsWith("*") && segment.endsWith("*");
+      if (isItalic) {
+        return (
+          <em
+            className="italic text-text-primary/95"
+            key={`${index}-${segment}`}
+          >
+            {segment.slice(1, -1)}
+          </em>
+        );
+      }
+
+      return segment;
     });
 }

@@ -197,8 +197,8 @@ export function ExperienceStep() {
                     className={cn(
                       "block font-brand text-base leading-5 tracking-tight transition-[color,font-weight] duration-200",
                       isSelected
-                        ? "font-extrabold text-text-primary"
-                        : "font-bold text-text-primary/90",
+                        ? "font-bold text-text-primary"
+                        : "font-semibold text-text-primary/90",
                     )}
                   >
                     {option.title}

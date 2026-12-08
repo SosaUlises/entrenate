@@ -1,41 +1,56 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-10-20T00:00:00.000Z",
-  "title": "Design System: Entrenate — Acero Térmico",
+  "generatedAt": "2026-12-01T00:00:00.000Z",
+  "title": "Design System: Entrenate — Inteligencia en movimiento",
   "extensions": {
     "colorMeta": {
-      "background": { "role": "neutral", "displayName": "Carbón", "canonical": "#10110f", "tonalRamp": ["#10110f", "#181a17", "#1d1f1b", "#22251f", "#292c25"] },
-      "surface": { "role": "neutral", "displayName": "Grafito", "canonical": "#181a17", "tonalRamp": ["#10110f", "#181a17", "#1d1f1b", "#22251f", "#292c25"] },
-      "surface-elevated": { "role": "neutral", "displayName": "Grafito elevado", "canonical": "#22251f", "tonalRamp": ["#10110f", "#181a17", "#1d1f1b", "#22251f", "#292c25"] },
-      "technical-white": { "role": "primary", "displayName": "Blanco técnico", "canonical": "#e8e7df", "tonalRamp": ["#151612", "#7e8178", "#b2b2a9", "#e8e7df", "#f2f1ea"] },
-      "thermal-accent": { "role": "secondary", "displayName": "Señal térmica", "canonical": "#e1734e", "tonalRamp": ["#44251c", "#713c2a", "#a65338", "#e1734e", "#f0ab8d"] },
-      "steel": { "role": "secondary", "displayName": "Acero", "canonical": "#7fa4ad", "tonalRamp": ["#263638", "#40565b", "#5c7980", "#7fa4ad", "#b3c9ce"] },
-      "text-primary": { "role": "neutral", "displayName": "Texto primario", "canonical": "#f2f1ea", "tonalRamp": ["#151612", "#7e8178", "#b2b2a9", "#e8e7df", "#f2f1ea"] },
-      "text-secondary": { "role": "neutral", "displayName": "Texto secundario", "canonical": "#b2b2a9", "tonalRamp": ["#151612", "#7e8178", "#b2b2a9", "#e8e7df", "#f2f1ea"] },
-      "success": { "role": "semantic", "displayName": "Éxito", "canonical": "#67b77a", "tonalRamp": ["#203c27", "#376d45", "#4e9360", "#67b77a", "#a1d6ad"] },
-      "warning": { "role": "semantic", "displayName": "Advertencia", "canonical": "#d8ae55", "tonalRamp": ["#493b1d", "#7d632d", "#ae8c43", "#d8ae55", "#ead18e"] },
-      "error": { "role": "semantic", "displayName": "Error", "canonical": "#d85d56", "tonalRamp": ["#4b211e", "#7f3732", "#ad4943", "#d85d56", "#e99b96"] }
+      "background": { "role": "neutral", "displayName": "Obsidiana", "canonical": "#101113", "tonalRamp": ["#101113", "#191B1E", "#202226", "#26292D", "#30343A"] },
+      "surface": { "role": "neutral", "displayName": "Surface", "canonical": "#191B1E", "tonalRamp": ["#101113", "#191B1E", "#202226", "#26292D", "#30343A"] },
+      "surface-elevated": { "role": "neutral", "displayName": "Grafito", "canonical": "#202226", "tonalRamp": ["#101113", "#191B1E", "#202226", "#26292D", "#30343A"] },
+      "surface-interactive": { "role": "neutral", "displayName": "Superficie interactiva", "canonical": "#26292D", "tonalRamp": ["#101113", "#191B1E", "#202226", "#26292D", "#30343A"] },
+      "surface-active": { "role": "neutral", "displayName": "Superficie activa", "canonical": "#30343A", "tonalRamp": ["#101113", "#191B1E", "#202226", "#26292D", "#30343A"] },
+      "technical-white": { "role": "primary", "displayName": "Cerámica", "canonical": "#F3F1EB", "tonalRamp": ["#101113", "#929DA8", "#B4BBC3", "#CBC9C3", "#F3F1EB"] },
+      "primary": { "role": "primary", "displayName": "Cerámica / Primary", "canonical": "#F3F1EB", "tonalRamp": ["#101113", "#929DA8", "#B4BBC3", "#CBC9C3", "#F3F1EB"] },
+      "thermal-accent": { "role": "secondary", "displayName": "Señal térmica", "canonical": "#FF8055", "tonalRamp": ["#4A2317", "#7D3922", "#BA5533", "#FF8055", "#FFB296"] },
+      "text-primary": { "role": "neutral", "displayName": "Texto primario", "canonical": "#F3F1EB", "tonalRamp": ["#101113", "#929DA8", "#B4BBC3", "#CBC9C3", "#F3F1EB"] },
+      "text-secondary": { "role": "neutral", "displayName": "Texto secundario", "canonical": "#B4BBC3", "tonalRamp": ["#101113", "#929DA8", "#B4BBC3", "#CBC9C3", "#F3F1EB"] },
+      "text-muted": { "role": "neutral", "displayName": "Titanio", "canonical": "#929DA8", "tonalRamp": ["#101113", "#383C42", "#555B63", "#929DA8", "#B4BBC3"] },
+      "border-control": { "role": "neutral", "displayName": "Borde editable", "canonical": "#707680", "tonalRamp": ["#383C42", "#555B63", "#707680", "#929DA8", "#B4BBC3"] },
+      "success": { "role": "semantic", "displayName": "Éxito", "canonical": "#62C98A", "tonalRamp": ["#1C3B28", "#2F6845", "#479867", "#62C98A", "#9CE0B6"] },
+      "warning": { "role": "semantic", "displayName": "Atención", "canonical": "#E8B95B", "tonalRamp": ["#4A3B1B", "#7E642B", "#B38E40", "#E8B95B", "#F3D699"] },
+      "error": { "role": "semantic", "displayName": "Error", "canonical": "#F07178", "tonalRamp": ["#4A1F22", "#7E3439", "#B64D54", "#F07178", "#F7A6AB"] },
+      "info": { "role": "semantic", "displayName": "Información", "canonical": "#82AFC5", "tonalRamp": ["#22343D", "#3B5B6B", "#5B8498", "#82AFC5", "#B5D2E0"] }
     },
     "typographyMeta": {
-      "display": { "displayName": "Display", "purpose": "Métricas, timers y cifras protagonistas en Raleway." },
-      "headline": { "displayName": "Headline", "purpose": "Títulos principales y estados en Raleway." },
-      "title": { "displayName": "Title", "purpose": "Entidades y secciones en Raleway." },
-      "body": { "displayName": "Body", "purpose": "Contenido legible en Manrope." },
-      "label": { "displayName": "Label", "purpose": "Controles y navegación en Manrope." },
-      "metadata": { "displayName": "Metadata", "purpose": "Contexto breve en Manrope, nunca menor a 13px." }
+      "timer": { "displayName": "Timer", "purpose": "Temporizadores de descanso en Space Grotesk 64–80px / 700 con cifras tabulares." },
+      "display": { "displayName": "Display", "purpose": "Métricas protagonistas en Space Grotesk 40–56px / 700." },
+      "headline": { "displayName": "Headline", "purpose": "Hero y títulos principales en Space Grotesk 28–32px / 600–700." },
+      "title": { "displayName": "Title", "purpose": "Títulos de sección en Space Grotesk 22px / 600." },
+      "body": { "displayName": "Body", "purpose": "Lectura general en Manrope 15px / 400–500." },
+      "conversation": { "displayName": "Conversation", "purpose": "Turnos de conversación e inputs en Manrope 16px / 500 con interlineado 1.6." },
+      "label": { "displayName": "Label", "purpose": "Botones, labels y controles en Manrope 14px / 600." },
+      "metadata": { "displayName": "Metadata", "purpose": "Metadatos y navegación en Manrope 13px / 500–600, nunca menor a 13px." }
     },
     "shadows": [
-      { "name": "elevated", "value": "0 12px 28px rgba(0, 0, 0, 0.28)", "purpose": "Solo capas superpuestas: navegación, menús, dialogs, sheets y popovers." }
+      { "name": "elevated", "value": "0 12px 28px rgba(0, 0, 0, 0.28)", "purpose": "Solo capas superpuestas reales: navegación flotante, menús, dialogs, sheets y popovers." }
     ],
     "motion": [
-      { "name": "feedback-fast", "value": "150ms cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Feedback inmediato." },
-      { "name": "state-standard", "value": "200ms cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Cambios de estado, color y superficie." },
-      { "name": "state-deliberate", "value": "220ms cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Entrada de overlays y cambios de contexto." },
-      { "name": "reduced-motion", "value": "prefers-reduced-motion: reduce", "purpose": "Eliminar movimiento no esencial." }
+      { "name": "instant", "value": "80ms", "purpose": "Feedback inmediato." },
+      { "name": "fast", "value": "120ms", "purpose": "Presión y microcambios." },
+      { "name": "standard", "value": "180ms", "purpose": "Controles y cambios de estado." },
+      { "name": "transition", "value": "240ms", "purpose": "Navegación y overlays." },
+      { "name": "expressive", "value": "320ms", "purpose": "Morph de ojos y transición Home a conversación." },
+      { "name": "gesture", "value": "650ms", "purpose": "Gestos breves del Coach." },
+      { "name": "celebration", "value": "1000ms", "purpose": "Celebración breve respaldada por datos reales." },
+      { "name": "ease-precise", "value": "cubic-bezier(0.2, 0, 0, 1)", "purpose": "Motion funcional preciso." },
+      { "name": "ease-organic", "value": "cubic-bezier(0.4, 0, 0.2, 1)", "purpose": "Transiciones orgánicas." },
+      { "name": "ease-expressive", "value": "cubic-bezier(0.34, 1.22, 0.64, 1)", "purpose": "Overshoot mínimo reservado exclusivamente a gestos del Coach." },
+      { "name": "reduced-motion", "value": "prefers-reduced-motion: reduce", "purpose": "Detener animaciones no esenciales preservando estado visual equivalente." }
     ],
     "breakpoints": [
       { "name": "sm", "value": "640px" },
-      { "name": "md", "value": "768px" }
+      { "name": "md", "value": "768px" },
+      { "name": "lg", "value": "1024px" }
     ]
   },
   "components": [
@@ -43,75 +58,107 @@
       "name": "Primary Button",
       "kind": "button",
       "refersTo": "button-primary",
-      "description": "Acción dominante sobre superficie mineral oscura, texto blanco técnico y acento térmico limitado al icono.",
-      "html": "<button class=\"ds-btn-primary\">Completar serie</button>",
-      "css": ".ds-btn-primary{min-height:48px;padding:0 20px;border:1px solid color-mix(in srgb,#e8e7df 24%,transparent);border-radius:12px;background:color-mix(in srgb,#292c25 84%,#e8e7df);color:#f2f1ea;font:600 14px/1.25 Manrope,sans-serif;transition:background-color 200ms,transform 200ms}.ds-btn-primary:hover{background:color-mix(in srgb,#292c25 78%,#e8e7df)}.ds-btn-primary:active{background:color-mix(in srgb,#292c25 92%,#e8e7df);transform:scale(.99)}.ds-btn-primary:focus-visible{outline:2px solid #e1734e;outline-offset:3px}.ds-btn-primary svg{color:#e1734e}"
+      "description": "CTA principal en cerámica sólida con texto e icono en obsidiana y escala de presión 0,98.",
+      "html": "<button class=\"ds-btn-primary\">Confirmar serie</button>",
+      "css": ".ds-btn-primary{min-height:48px;padding:0 20px;border:1px solid transparent;border-radius:12px;background:#F3F1EB;color:#101113;font:600 14px/1.4 Manrope,system-ui,sans-serif;transition:background-color 180ms cubic-bezier(0.2,0,0,1),transform 180ms cubic-bezier(0.2,0,0,1)}.ds-btn-primary:hover{background:#E2E0DA}.ds-btn-primary:active{background:#CBC9C3;transform:scale(.98)}.ds-btn-primary:focus-visible{outline:2px solid #FF8055;outline-offset:2px}"
     },
     {
       "name": "Secondary Button",
       "kind": "button",
       "refersTo": "button-secondary",
-      "description": "Acción secundaria mineral.",
-      "html": "<button class=\"ds-btn-secondary\">Cambiar modo</button>",
-      "css": ".ds-btn-secondary{min-height:48px;padding:0 20px;border:1px solid rgba(242,241,234,.20);border-radius:12px;background:#22251f;color:#f2f1ea;font:600 14px/1.25 Manrope,sans-serif}.ds-btn-secondary:hover{background:#292c25}.ds-btn-secondary:focus-visible{outline:2px solid #e1734e;outline-offset:3px}"
+      "description": "Acción secundaria sobre Grafito con borde definido y texto cerámico.",
+      "html": "<button class=\"ds-btn-secondary\">Ajustar sesión</button>",
+      "css": ".ds-btn-secondary{min-height:48px;padding:0 20px;border:1px solid #555B63;border-radius:12px;background:#202226;color:#F3F1EB;font:600 14px/1.4 Manrope,system-ui,sans-serif;transition:background-color 180ms cubic-bezier(0.2,0,0,1),transform 180ms cubic-bezier(0.2,0,0,1)}.ds-btn-secondary:hover{background:#30343A}.ds-btn-secondary:active{transform:scale(.98)}.ds-btn-secondary:focus-visible{outline:2px solid #FF8055;outline-offset:2px}"
+    },
+    {
+      "name": "Destructive Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "Acción destructiva en rojo semántico sobre superficie tenue y borde de error, nunca térmico.",
+      "html": "<button class=\"ds-btn-destructive\">Cancelar sesión</button>",
+      "css": ".ds-btn-destructive{min-height:48px;padding:0 20px;border:1px solid rgba(240,113,120,.45);border-radius:12px;background:#2B1C1E;color:#F07178;font:600 14px/1.4 Manrope,system-ui,sans-serif;transition:background-color 180ms cubic-bezier(0.2,0,0,1),transform 180ms cubic-bezier(0.2,0,0,1)}.ds-btn-destructive:hover{background:#382225;border-color:rgba(240,113,120,.65)}.ds-btn-destructive:active{transform:scale(.98)}.ds-btn-destructive:focus-visible{outline:2px solid #F07178;outline-offset:2px}"
     },
     {
       "name": "Text Field",
       "kind": "input",
       "refersTo": "input",
-      "description": "Entrada mineral con foco técnico, sin halo.",
-      "html": "<label class=\"ds-field\"><span>Nombre</span><input class=\"ds-input\"></label>",
-      "css": ".ds-field{display:grid;gap:8px;color:#f2f1ea;font:600 14px/1.25 Manrope,sans-serif}.ds-input{min-height:56px;padding:0 16px;border:1px solid rgba(242,241,234,.12);border-radius:12px;background:#1d1f1b;color:#f2f1ea;font:400 15px/1.6 Manrope,sans-serif}.ds-input:focus{border-color:#e1734e;box-shadow:inset 0 -1px 0 #e1734e;outline:none}.ds-input:focus-visible{outline:2px solid #e1734e;outline-offset:3px}"
+      "description": "Entrada en superficie interactiva de 52px con borde editable #707680, texto Manrope 16px y foco térmico sin halo.",
+      "html": "<label class=\"ds-field\"><span>Nombre de rutina</span><input class=\"ds-input\" value=\"Torso / Pierna\"></label>",
+      "css": ".ds-field{display:grid;gap:8px;color:#F3F1EB;font:600 14px/1.4 Manrope,system-ui,sans-serif}.ds-input{min-height:52px;padding:0 16px;border:1px solid #707680;border-radius:12px;background:#26292D;color:#F3F1EB;font:400 16px/1.5 Manrope,system-ui,sans-serif}.ds-input:hover{border-color:#929DA8}.ds-input:focus{border-color:#FF8055;outline:none}.ds-input:focus-visible{outline:2px solid #FF8055;outline-offset:2px}"
     },
     {
       "name": "Active Chip",
       "kind": "chip",
       "refersTo": "chip-active",
-      "description": "Selección compacta por contraste y marcador.",
-      "html": "<button aria-pressed=\"true\" class=\"ds-chip-active\">Espalda</button>",
-      "css": ".ds-chip-active{min-height:44px;padding:0 16px;border:1px solid rgba(242,241,234,.20);border-radius:9999px;background:#292c25;color:#f2f1ea;font:600 14px/1.25 Manrope,sans-serif;box-shadow:inset 0 -2px 0 #e1734e}.ds-chip-active:focus-visible{outline:2px solid #e1734e;outline-offset:3px}"
+      "description": "Chip multiselección cerámico con check integrado y target mínimo de 44px.",
+      "html": "<button aria-pressed=\"true\" class=\"ds-chip-active\">Pecho</button>",
+      "css": ".ds-chip-active{min-height:44px;padding:0 16px;border:1px solid #F3F1EB;border-radius:9999px;background:#F3F1EB;color:#101113;font:600 14px/1.4 Manrope,system-ui,sans-serif}.ds-chip-active:focus-visible{outline:2px solid #FF8055;outline-offset:2px}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "card-functional",
+      "description": "Selector segmentado en Grafito con superficie activa y marcador térmico inferior.",
+      "html": "<div class=\"ds-seg\" role=\"radiogroup\"><button aria-checked=\"true\" class=\"ds-seg-item ds-seg-active\" role=\"radio\">Guiado</button><button aria-checked=\"false\" class=\"ds-seg-item\" role=\"radio\">Libre</button></div>",
+      "css": ".ds-seg{display:inline-grid;grid-auto-flow:column;gap:4px;padding:4px;border:1px solid #383C42;border-radius:12px;background:#202226}.ds-seg-item{position:relative;min-height:44px;padding:0 16px;border:0;border-radius:8px;background:transparent;color:#B4BBC3;font:600 14px/1.4 Manrope,system-ui,sans-serif}.ds-seg-active{background:#30343A;color:#F3F1EB}.ds-seg-active:after{position:absolute;bottom:4px;left:50%;width:20px;height:2px;border-radius:9999px;background:#FF8055;content:'';transform:translateX(-50%)}"
     },
     {
       "name": "Floating Navigation",
       "kind": "nav",
       "refersTo": "nav-floating",
-      "description": "Navegación mineral elevada con marcador térmico corto.",
-      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item ds-nav-active\">Inicio</a><a class=\"ds-nav-item\">Rutinas</a></nav>",
-      "css": ".ds-nav{display:grid;grid-auto-flow:column;padding:4px;border:1px solid rgba(242,241,234,.12);border-radius:18px;background:#22251f;box-shadow:0 12px 28px rgba(0,0,0,.28)}.ds-nav-item{position:relative;display:flex;min-height:48px;align-items:center;justify-content:center;border-radius:8px;color:#b2b2a9;font:600 13px/1.25 Manrope,sans-serif}.ds-nav-active{color:#f2f1ea}.ds-nav-active:after{position:absolute;bottom:2px;width:16px;height:2px;border-radius:9999px;background:#e1734e;content:''}"
+      "description": "Navegación equilibrada de 3 destinos (Entrenar · Coach · Mi actividad) en Grafito radio 20px.",
+      "html": "<nav class=\"ds-nav\"><a class=\"ds-nav-item\">Entrenar</a><a class=\"ds-nav-item ds-nav-active\">Coach</a><a class=\"ds-nav-item\">Mi actividad</a></nav>",
+      "css": ".ds-nav{display:grid;grid-auto-flow:column;min-height:64px;padding:4px;border:1px solid #383C42;border-radius:20px;background:#202226;box-shadow:0 12px 28px rgba(0,0,0,.28)}.ds-nav-item{position:relative;display:flex;min-height:56px;align-items:center;justify-content:center;border-radius:12px;color:#929DA8;font:600 13px/1.4 Manrope,system-ui,sans-serif}.ds-nav-active{color:#F3F1EB}.ds-nav-active:after{position:absolute;bottom:4px;width:20px;height:2px;border-radius:9999px;background:#FF8055;content:''}"
+    },
+    {
+      "name": "Coach Eyes",
+      "kind": "custom",
+      "refersTo": "card-functional",
+      "description": "Presencia expresiva del Coach mediante dos ojos cerámicos (72u diámetro, 20u separación) con Organic Morph de 12 segmentos cúbicos Bézier.",
+      "html": "<div class=\"ds-coach-eyes\"><svg viewBox=\"-22 -30 208 132\" width=\"128\" height=\"81\" aria-label=\"Coach\"><circle cx=\"36\" cy=\"36\" r=\"36\" fill=\"#F3F1EB\"/><circle cx=\"128\" cy=\"36\" r=\"36\" fill=\"#F3F1EB\"/></svg></div>",
+      "css": ".ds-coach-eyes{display:inline-flex;align-items:center;justify-content:center;padding:12px;border-radius:16px;background:#101113}"
+    },
+    {
+      "name": "Voice Mic Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Botón circular de voz (44/56/76 px): cerámica disponible, térmico escucha activa, grafito procesando/respondiendo.",
+      "html": "<button class=\"ds-mic\" aria-label=\"Iniciar escucha\"><svg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z\"/><path d=\"M19 10v2a7 7 0 0 1-14 0v-2\"/><line x1=\"12\" x2=\"12\" y1=\"19\" y2=\"22\"/></svg></button>",
+      "css": ".ds-mic{display:inline-flex;align-items:center;justify-content:center;width:56px;height:56px;border:1px solid transparent;border-radius:9999px;background:#F3F1EB;color:#101113;transition:background-color 180ms cubic-bezier(0.2,0,0,1),transform 180ms cubic-bezier(0.2,0,0,1)}.ds-mic:hover{background:#E2E0DA}.ds-mic:active{background:#CBC9C3;transform:scale(.98)}.ds-mic:focus-visible{outline:2px solid #FF8055;outline-offset:2px}"
     }
   ],
   "narrative": {
-    "northStar": "Precisión en movimiento",
-    "overview": "Acero Térmico convierte Entrenate en un instrumento deportivo digital: carbón, grafito, acero, blanco técnico y una señal térmica contenida. Training es la referencia visual. La jerarquía nace de datos, tipografía, espacio, feedback y materialidad, sin decoración futurista.",
+    "northStar": "Inteligencia en movimiento",
+    "overview": "Entrenate es un instrumento deportivo inteligente mobile-first centrado en el Coach (Coach First · Voice First, no Voice Only) con la filosofía Menos celular. Más entrenamiento. Combina Obsidiana, Grafito, Cerámica, una señal térmica precisa y Titanio, con Space Grotesk para métricas/títulos y Manrope para conversación y controles, y presencia propia del Coach mediante dos ojos vivos cerámicos.",
     "keyCharacteristics": [
-      "Dark-first y mobile-first.",
-      "Cerámica técnica controlada para acciones y blanco técnico para datos protagonistas.",
-      "Señal térmica breve para foco, avance y performance.",
-      "Acero para información.",
-      "Superficies planas y capas elevadas solo cuando se superponen.",
-      "Targets de 44–48px y texto funcional mínimo de 13px."
+      "Coach First y Voice First (siempre con alternativa táctil y textual).",
+      "Dark-first en Obsidiana (#101113) y Grafito (#202226) con profundidad tonal.",
+      "Cerámica sólida (#F3F1EB) para CTA primario, ojos del Coach y datos protagonistas.",
+      "Señal térmica (#FF8055) acotada a foco, escucha activa, marca y serie protagonista.",
+      "Space Grotesk (600–700) y Manrope (400–700) con cifras tabulares y formato es-AR.",
+      "Radios 8/12/16/20/24 px, targets >= 44–48px y motion funcional + expresivo con reduced-motion."
     ],
     "rules": [
-      { "name": "Primary is not accent", "body": "Primary es una acción cerámica controlada sobre grafito; Thermal Accent es una señal pequeña y contextual.", "section": "colors" },
-      { "name": "Color is signal", "body": "El color comunica interacción, información o estado; nunca reemplaza jerarquía.", "section": "colors" },
-      { "name": "Flat by default", "body": "Espacio, tipografía, divisores y bordes resuelven jerarquía antes que elevación.", "section": "elevation" },
-      { "name": "Operational legibility", "body": "Datos y controles frecuentes priorizan lectura inmediata, targets amplios y una columna clara.", "section": "typography" },
-      { "name": "Firm geometry", "body": "Los radios 8/12/16/18 expresan escala sin suavizar toda la interfaz.", "section": "shapes" },
-      { "name": "Functional motion", "body": "El movimiento de 150–220ms confirma, encaja, avanza o guarda.", "section": "motion" }
+      { "name": "Primary is Cerámica", "body": "La acción primaria usa cerámica sólida con texto e iconos obsidiana; térmico se reserva a señal funcional y captura de audio activa.", "section": "colors" },
+      { "name": "Color is never alone", "body": "Ningún estado ni selección depende exclusivamente del color.", "section": "colors" },
+      { "name": "Tonal depth, no nested cards", "body": "Separar por espacio, jerarquía y capas tonales; sombras solo en overlays reales.", "section": "elevation" },
+      { "name": "Space Grotesk + Manrope", "body": "Space Grotesk hasta peso 700 para títulos, métricas y temporizadores; Manrope 400–700 para conversación, controles y lectura desde 13px.", "section": "typography" },
+      { "name": "Organic precision", "body": "Radios 8/12/16/20/24 px y objetivos táctiles >= 44–48 px.", "section": "shapes" },
+      { "name": "Alive when it matters", "body": "Motion funcional 80–240ms preciso y motion expresivo 320–1000ms orgánico, siempre interrumpible y respetando prefers-reduced-motion.", "section": "motion" }
     ],
     "dos": [
-      "Do usar cerámica técnica controlada para la acción primaria.",
-      "Do usar señal térmica como marcador contenido.",
-      "Do usar acero para información.",
-      "Do mantener foco visible y texto funcional desde 13px.",
-      "Do validar 390×667 antes que desktop."
+      "Do usar Cerámica sólida (#F3F1EB) con contenido Obsidiana (#101113) para el CTA primario.",
+      "Do usar Space Grotesk (<= 700) en métricas, temporizadores y títulos principales, y Manrope en conversación y controles.",
+      "Do respetar targets mínimos de 44–48 px, foco térmico visible de 2 px y texto funcional >= 13 px.",
+      "Do mantener alternativas táctiles/textuales a la voz y respetar prefers-reduced-motion.",
+      "Do validar 390×667, 390×844 y desktop sin overflow horizontal."
     ],
     "donts": [
-      "Don't usar gradientes, glow, halos o glassmorphism.",
-      "Don't llenar superficies con el acento térmico.",
-      "Don't usar color semántico fuera de su función.",
-      "Don't anidar cards ni agregar sombras a contenido plano.",
-      "Don't introducir violeta o azul heredado como identidad."
+      "Don't usar Raleway ni peso 800 con Space Grotesk.",
+      "Don't usar degradados, glow, halos, glassmorphism ni tarjetas anidadas.",
+      "Don't llenar grandes superficies con el acento térmico ni usarlo en acciones destructivas.",
+      "Don't introducir mascotas con cuerpo, robots, anime, destellos de IA ni GymBro.",
+      "Don't inventar métricas, capacidades del Coach ni exponer controles inexistentes."
     ]
   }
 }
