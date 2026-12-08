@@ -1559,9 +1559,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     UpdatedState: currentState ?? new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.ClarificationNeeded)));
             }
 
-            var question = string.IsNullOrWhiteSpace(routing.ClarificationReason)
-                ? "¿Podés contarme un poco más qué querés revisar? Puedo ayudarte con tu rutina, tu progreso en un ejercicio o tu último entrenamiento."
-                : $"{routing.ClarificationReason} ¿Querés revisar tu rutina, un ejercicio en particular o tu último entrenamiento?";
+            const string question = "¿Podés contarme un poco más qué querés hacer? Puedo ayudarte con tu rutina, adaptar tu entrenamiento de hoy, revisar tu progreso o resolver una duda.";
 
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: question,

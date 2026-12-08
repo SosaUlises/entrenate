@@ -201,3 +201,10 @@ Especificación y detalle en [`docs/design/coach-personality.md`](../design/coac
 - **`GlobalCoachPersonality` + `GlobalCoachResponseComposer`:** instrucciones adaptadas a modalidad (`GlobalCoachResponseMode`) y nivel de experiencia (`UserExperienceLevel`), eliminando la restricción fija de `"2 o 3 párrafos breves"` y reforzando profundidad progresiva, directividad y adecuación para voz.
 - **Reducción de redundancia texto-tarjeta en mensajes determinísticos:** `HandleActiveRoutineAsync` (`509` → `~99` chars en rutina 4D) y `HandleTrainingHistoryAsync` (`392` → `~156` chars en 5 sesiones) sintetizan `turn.answer` manteniendo `structuredContent.Highlights` intacto; `HandleRoutinePlanningAsync`, `HandleSessionAdaptationAsync`, `HandleOutOfScope` y `HandleGeneralGuidance` unifican voseo natural y puntuación apta para TTS preservando todas las advertencias obligatorias.
 - **`GroqGlobalCoachModelProvider` (`ReplyMaxOutputTokens = 900`, retry `2048`):** auditado y preservado intacto hasta validación real en `03.E.4`.
+
+### Actualización `03.E.4` — Cierre de la serie `03.E` (Global Coach Intelligence V1)
+
+- **Estado:** Serie `03.E` **CERRADA** — Global Coach Intelligence V1 queda consolidado como baseline funcional del desarrollo interno (no constituye Production Readiness).
+- Validado en benchmark consolidado de **75 casos determinísticos (`75/75`, `139/139` pruebas en `Evaluation` incluyendo Caso A y Caso B de `E4-20`)** y en evaluación acotada con **Groq LLM real, Groq Whisper STT real y ElevenLabs TTS real** (ver [`docs/qa/03e4-global-coach-conversational-evaluation.md`](../qa/03e4-global-coach-conversational-evaluation.md)).
+- `ReplyMaxOutputTokens = 900` completó todas las respuestas reales (incluyendo profundización educativa de `1,534` chars en A6) sin truncamiento ni retry `2048`.
+- Corregidos 2 defectos P2 detectados en QA real (revalidados por pruebas unitarias determinísticas): `HandleClarificationNeeded` ya no filtra `ClarificationReason` en tercera persona, y `GlobalCoachProposalService.FormatAdaptationDiagnosticWarning` traduce códigos PascalCase de adaptación a español natural sin modificar los motores deportivos.

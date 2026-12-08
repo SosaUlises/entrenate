@@ -141,3 +141,14 @@ El dataset definitivo (`18` escenarios `E1-01`–`E1-18`) y el mismo runner (`Co
 | Suite completa `Entrenate.Infrastructure.UnitTests` (PostgreSQL 19 real) | `76 / 76` | **76 / 76** (`0` regresiones) |
 | QA HTTP aislado (Release `Entrenate.Api.exe` + PostgreSQL 19 desechable) | `4 / 4` | **4 / 4 flujos** (`exit code 0`, `0` llamadas externas/pagas) |
 | Validación funcional manual del responsable del producto (separada de pruebas automatizadas) | N/A | **APROBADO** en rutina, progreso/continuidad, educación/profundidad, adaptación temporal, experiencia hablada y seguridad en hilo separado. |
+
+### Resultados finales `03.E.4` — Cierre de la serie `03.E` (Global Coach Intelligence V1)
+
+Informe definitivo: [`docs/qa/03e4-global-coach-conversational-evaluation.md`](03e4-global-coach-conversational-evaluation.md).
+
+- **Estado:** Serie **`03.E` CERRADA** (Global Coach Intelligence V1 consolidado como baseline funcional del desarrollo interno; no declara Production Readiness).
+- **Benchmark determinístico consolidado (`75` casos, `0` llamadas pagas):** **75 / 75** (`18` `03.E.1` + `18` `03.E.2` + `18` `03.E.3` + `21` `03.E.4`, con transparencia de ajuste de fixture en `E4-20` Caso B y nueva regresión independiente de Caso A sin propuesta pendiente; **139 / 139** pruebas en `Coach.GlobalCoach.Evaluation`).
+- **Evaluación acotada con proveedores reales (`0` llamadas en cierre):** `21–23 / 24` Groq LLM *(intervalo estimado por limitación de trazabilidad en Run 1 y Run 3)*, `1 / 6` Groq Whisper STT *(verificado)*, `1 / 6` ElevenLabs TTS *(verificado)*.
+  - Suite A (Groq LLM real pre-P2): trazabilidad consolidada de `A1`–`A9`; se descubrieron y corrigieron `E4-P2-01` y `E4-P2-02` (revalidados determinísticamente por pruebas unitarias, sin re-ejecución en Groq real).
+  - Suite B (Global Voice Browser E2E real, `n = 1` sin SLA): `MediaRecorder` `audio/webm;codecs=opus` + Groq Whisper + PostgreSQL 19 desechable + ElevenLabs + `HTMLAudioElement` `playing`/`ended` (`stopToTextMs = 2,756 ms`, `stopToAudioPlayingMs = 4,223 ms`, `totalStopToDoneMs = 13,939 ms`) + continuidad por teclado en el mismo hilo + `0` mutaciones deportivas verificadas en PostgreSQL.
+- **Validaciones finales:** `1,235 / 1,235` backend (`1,159` Application + `76` Infrastructure en PostgreSQL 19), `52 / 52` frontend, `39` rutas, `0` migraciones EF pendientes, `0` bases QA remanentes.

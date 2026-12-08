@@ -743,7 +743,10 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
                 $"Ejercicios: {proposal.OriginalExercises.Count} originales → {proposal.AdaptedExercises.Count} adaptados ({proposal.Changes.Count} ajustes)."
             };
 
-            var warnings = proposal.Diagnostics.Select(d => d.Message).ToList();
+            var warnings = proposal.Diagnostics
+                .Select(FormatAdaptationDiagnosticWarning)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             if (!saved.IsFeasible)
                 warnings.Add("La adaptación no es viable con estas restricciones y no puede confirmarse.");
 
@@ -771,6 +774,21 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
                 Warnings: warnings,
                 ExpiresAtUtc: saved.ExpiresAtUtc,
                 CreatedResourceId: null);
+        }
+
+        public static string FormatAdaptationDiagnosticWarning(AdaptiveDiagnosticDto diagnostic)
+        {
+            return diagnostic.Code switch
+            {
+                "RequiredExerciseHasNoSubstitute" => "Uno o más ejercicios principales no tienen reemplazo compatible con el equipamiento disponible.",
+                "ExerciseSubstituted" => "Se sustituyeron ejercicios para ajustarse a tus restricciones.",
+                "InsufficientTime" or "TimeBudgetExceeded" => "El tiempo disponible es demasiado corto para conservar una sesión viable.",
+                "NoCompatibleEquipment" => "El equipamiento disponible no alcanza para cubrir los ejercicios de este día.",
+                _ => !string.IsNullOrWhiteSpace(diagnostic.Message) &&
+                     !diagnostic.Message.StartsWith("Diagnóstico de adaptación:", StringComparison.OrdinalIgnoreCase)
+                    ? diagnostic.Message
+                    : "Se registraron restricciones al adaptar esta sesión."
+            };
         }
 
         private static GlobalCoachProposalConfirmationResponseDto BuildConfirmationResponse(
