@@ -72,7 +72,7 @@ export type UseGlobalCoachConversationResult = {
   isDeleting: boolean;
   isNotFound: boolean;
   error: GlobalCoachConversationError | null;
-  sendMessage: (overrideMessage?: string) => Promise<boolean>;
+  sendMessage: (overrideMessage?: string, overrideClientTurnId?: string) => Promise<boolean>;
   retryLastFailedTurn: () => Promise<boolean>;
   loadOlderTurns: () => Promise<boolean>;
   refresh: () => Promise<boolean>;
@@ -386,15 +386,17 @@ export function useGlobalCoachConversation(
   }, [autoLoad, conversationId, loadLatestPage]);
 
   const sendMessage = useCallback(
-    async (overrideMessage?: string): Promise<boolean> => {
+    async (overrideMessage?: string, overrideClientTurnId?: string): Promise<boolean> => {
       if (!conversationId) return false;
       const text = overrideMessage !== undefined ? overrideMessage : draft;
-      // If user explicitly retries the exact same failed text via sendMessage,
-      // generate a fresh clientTurnId only when the text changed.
+      // If caller supplies an explicit stable clientTurnId (e.g. Global Voice), preserve it.
+      // Otherwise reuse failedTurn.clientTurnId when retrying the exact same text.
       const reuseClientTurnId =
-        failedTurn && failedTurn.userMessage === text.trim()
-          ? failedTurn.clientTurnId
-          : createClientTurnId();
+        overrideClientTurnId && overrideClientTurnId.trim().length > 0
+          ? overrideClientTurnId
+          : failedTurn && failedTurn.userMessage === text.trim()
+            ? failedTurn.clientTurnId
+            : createClientTurnId();
 
       return dispatchTurn(
         conversationId,

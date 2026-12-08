@@ -1,6 +1,6 @@
 # Entrenate — Contratos Propuestos de Global Voice V1 (Fase 03.D)
 
-**Estado:** **Implementado y cerrado en backend (`03.D.1`, `GlobalCoachVoice:Enabled=false` por defecto; sin implementación frontend ni pruebas con proveedores reales/móviles todavía).**
+**Estado:** **Backend `03.D.1` (`2add567`) y Frontend Voice Engine + Route Handlers `03.D.2` cerrados** (flags de voz en `false` por defecto; sin pruebas con proveedores reales/dispositivos físicos todavía).
 Todos los endpoints requieren JWT (`Authorization: Bearer <token>`), derivan el propietario exclusivamente de `ICurrentUserService` y no aceptan `userId`, `voiceId`, `modelId` ni texto arbitrario para síntesis desde el cliente.
 
 ---

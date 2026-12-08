@@ -673,3 +673,15 @@ Global Coach frontend access is centralized under `frontend/src/features/coach/g
 - `AppShellBottomSlot` (`frontend/src/components/layout/app-shell.tsx`) mounts the Home `ConversationComposer` directly above the integrated navigation bar and adjusts `<main>` bottom padding without prop-drilling through App Router layouts.
 - `/coach/c/[conversationId]` renders through `AppShell` in immersive passthrough mode (no bottom nav, no duplicate AppShell header) inside `ConversationShell mode="page"`.
 - `AppShell` clears all transient handoff drafts (`clearAllInitialTurnHandoffs()`) on logout to prevent cross-user recovery.
+
+### Global Voice Engine (`03.D.2` — `features/coach/global/voice/`)
+
+- Feature flag: `env.globalCoachVoiceEnabled` (`NEXT_PUBLIC_GLOBAL_COACH_ENABLED === "true" && NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED === "true"`, default `false`; never an authorization boundary).
+- App Router Route Handlers (JWT stays server-side; zero Groq/ElevenLabs secrets in browser):
+  - `POST /api/coach/global/voice/transcriptions`: streams bounded raw multipart bytes up to `3 211 264` B (protecting chunked uploads without `Content-Length` and preserving exact multipart boundary) to backend STT.
+  - `POST /api/coach/global/conversations/[conversationId]/turns/[turnId]/speech`: validates UUIDs, ignores any client body, and returns bounded buffered `audio/mpeg` (`<= 2 MB`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`).
+- Modular engine under `frontend/src/features/coach/global/voice/`:
+  - `types/global-coach-voice.types.ts`, `utils/global-coach-voice-errors.ts` (all 19 `03.D.1` codes + client errors), `utils/global-coach-voice-formats.ts`, pure 16-state reducer `utils/global-coach-voice-state-machine.ts` with epoch fencing and monotonic timings, typed `services/global-coach-voice.service.ts`.
+  - `hooks/use-global-voice-capture.ts`: explicit-action `getUserMedia`, real `AnalyserNode` metering, 30 s auto-cutoff forcing `transcript_review`, `> 3 MB` early abort, late-permission track cleanup, and `visibilitychange`/`pagehide`/unmount teardown.
+  - `hooks/use-global-voice-playback.ts`: `HTMLAudioElement` + `ObjectURL` lifecycle, `speaking` gated on real `playing` event, `NotAllowedError` → `audio_blocked` ephemeral single-Blob replay without re-calling TTS, and full revocation on stop/switch/unmount.
+  - `hooks/use-global-coach-voice.ts`: composes `useGlobalCoachConversation`, `useGlobalCoachStarter`, `stageInitialTurnHandoff`, composer draft isolation, `422 SpeechTextTooLong` text-only fallback, `paused_for_proposal` (zero voice confirmation), and explicit barge-in. Ready for `03.D.3` visual integration.

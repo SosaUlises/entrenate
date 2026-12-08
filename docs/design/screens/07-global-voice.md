@@ -1,6 +1,6 @@
 # Screen 07 — Global Coach · Global Voice V1 (Especificación de diseño e integración)
 
-**Estado:** Especificación aprobada y cerrada (`03.D.0`). **Sin implementación visual todavía (planificada en `03.D.3`).**  
+**Estado:** Especificación aprobada (`03.D.0`). **Motor frontend `03.D.2` implementado (`useGlobalCoachVoice`, `useGlobalVoiceCapture`, `useGlobalVoicePlayback`, `globalVoiceReducer`, Route Handlers); pantalla inmersiva y accesos visuales planificados en `03.D.3`.**
 **Identidad:** Acero Térmico / Inteligencia en movimiento (`DESIGN.md`, `docs/design-system.md`).
 
 ---
