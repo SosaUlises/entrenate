@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Entrenate.Application.Coach.GlobalCoach.Model;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
@@ -38,8 +39,23 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             GlobalCoachContextWindowDto contextWindow,
             CancellationToken cancellationToken = default)
         {
+            var sw = Stopwatch.StartNew();
+            var capabilityName = capabilityResult.GroundingContract?.Capability
+                ?? capabilityResult.UpdatedState?.ActiveIntent
+                ?? "Unknown";
+
             if (capabilityResult.SkipLlmComposer || capabilityResult.GroundedFacts is null)
             {
+                sw.Stop();
+                GlobalCoachDiagnostics.RecordGroundingValidation(
+                    capabilityName,
+                    outcome: "deterministic",
+                    fallbackUsed: false,
+                    incompatibilityReason: null,
+                    missingRequiredWarning: false,
+                    compositionElapsedMs: sw.Elapsed.TotalMilliseconds,
+                    modelCalls: 0);
+
                 return GlobalCoachPersonality.SanitizeCoachAnswer(
                     capabilityResult.DeterministicFallbackAnswer,
                     _persistenceOptions.MaxCoachResponseChars);
@@ -65,18 +81,46 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 reply.Answer,
                 _persistenceOptions.MaxCoachResponseChars);
 
-            if (string.IsNullOrWhiteSpace(sanitized) ||
-                !GlobalCoachProgressGrounding.IsCompatibleWithGrounding(
-                    sanitized,
-                    capabilityResult.GroundingExpectations))
+            var validation = GlobalCoachGroundingValidator.Validate(
+                sanitized,
+                capabilityResult.GroundingContract,
+                capabilityResult.GroundingExpectations);
+
+            sw.Stop();
+
+            if (!validation.IsValid)
             {
                 GlobalCoachDiagnostics.RecordGroundingFallback();
+                GlobalCoachDiagnostics.RecordGroundingValidation(
+                    capabilityName,
+                    outcome: "rejected_fallback",
+                    fallbackUsed: true,
+                    incompatibilityReason: validation.IncompatibilityReason,
+                    missingRequiredWarning: validation.MissingWarningCode is not null,
+                    compositionElapsedMs: sw.Elapsed.TotalMilliseconds,
+                    modelCalls: 1);
+
                 return GlobalCoachPersonality.SanitizeCoachAnswer(
                     capabilityResult.DeterministicFallbackAnswer,
                     _persistenceOptions.MaxCoachResponseChars);
             }
 
-            return sanitized;
+            GlobalCoachDiagnostics.RecordGroundingValidation(
+                capabilityName,
+                outcome: "accepted",
+                fallbackUsed: false,
+                incompatibilityReason: null,
+                missingRequiredWarning: false,
+                compositionElapsedMs: sw.Elapsed.TotalMilliseconds,
+                modelCalls: 1);
+
+            var withWarnings = GlobalCoachGroundingValidator.EnsureRequiredWarnings(
+                sanitized,
+                capabilityResult.GroundingContract);
+
+            return GlobalCoachPersonality.SanitizeCoachAnswer(
+                withWarnings,
+                _persistenceOptions.MaxCoachResponseChars);
         }
     }
 }

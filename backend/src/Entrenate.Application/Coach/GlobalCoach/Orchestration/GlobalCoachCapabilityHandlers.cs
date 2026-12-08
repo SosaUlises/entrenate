@@ -23,7 +23,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         GlobalCoachStructuredState UpdatedState,
         GlobalCoachGroundingExpectations? GroundingExpectations = null,
         GlobalCoachProposalSummaryDto? Proposal = null,
-        GlobalCoachPendingProposalCommit? PendingProposalCommit = null);
+        GlobalCoachPendingProposalCommit? PendingProposalCommit = null,
+        GlobalCoachGroundingContract? GroundingContract = null);
 
     public interface IGlobalCoachCapabilityDispatcher
     {
@@ -356,7 +357,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 {
                     var label = string.IsNullOrWhiteSpace(s.RoutineDayName) ? "Entrenamiento" : s.RoutineDayName;
                     var date = (s.CompletedAtUtc ?? s.StartedAtUtc).ToString("dd/MM/yyyy");
-                    return $"{date} · {label} ({s.CompletedSets} series)";
+                    var setsText = s.CompletedSets == 0
+                        ? "sin series registradas"
+                        : s.CompletedSets == 1
+                            ? "1 serie"
+                            : $"{s.CompletedSets} series";
+                    return $"{date} · {label} ({setsText})";
                 })
                 .ToArray();
 
@@ -467,6 +473,13 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 ],
                 Highlights: grounding.StructuredHighlights);
 
+            var groundingContract = await BuildProgressGroundingContractAsync(
+                exerciseName,
+                progress,
+                exposures,
+                grounding,
+                cancellationToken);
+
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: isDirectEffort
                     ? grounding.DeterministicEffortAnswer
@@ -482,7 +495,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ActiveIntent: nameof(GlobalCoachIntent.ProgressQuery),
                     SelectedExerciseId: resolution.ExerciseId.Value,
                     PendingClarificationCode: null),
-                GroundingExpectations: grounding.Expectations);
+                GroundingExpectations: grounding.Expectations,
+                GroundingContract: groundingContract);
         }
 
         private async Task<IReadOnlyList<string>> GetSuggestedRoutineExerciseNamesAsync(
@@ -879,8 +893,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             var prepared = _proposalService.PrepareRoutineProposal(conversationId, proposal);
             var summary = prepared.Summary;
 
+            var warningSuffix = summary.IsFeasible && summary.Warnings.Count > 0
+                ? $" Advertencia importante: {string.Join(" ", summary.Warnings)}"
+                : string.Empty;
+
             var answer = summary.IsFeasible
-                ? $"Preparé una propuesta de rutina basada en tu perfil ({proposal.Days.Count} días por semana) para que la revises. Todavía no se creó ni modificó ninguna rutina; podés ver el detalle completo y confirmarla o cancelarla explícitamente."
+                ? $"Preparé una propuesta de rutina basada en tu perfil ({proposal.Days.Count} días por semana) para que la revises.{warningSuffix} Todavía no se creó ni modificó ninguna rutina; podés ver el detalle completo y confirmarla o cancelarla explícitamente."
                 : $"Generé una propuesta basada en tu perfil, pero con la configuración actual no es viable y no puede confirmarse. Revisá tu perfil o equipamiento disponible antes de intentarlo de nuevo.";
 
             var structured = new GlobalCoachStructuredContentDto(
@@ -890,6 +908,14 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 Subtitle: summary.Subtitle,
                 Metrics: summary.Metrics,
                 Highlights: summary.Highlights);
+
+            var routineWarnings = summary.Warnings
+                .Select((w, i) => new GlobalCoachRequiredWarning(
+                    $"routine_warning_{i + 1}",
+                    summary.IsFeasible ? GlobalCoachWarningCategory.CapabilityLimitation : GlobalCoachWarningCategory.Feasibility,
+                    w,
+                    RequiredInAnswer: true))
+                .ToArray();
 
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: answer,
@@ -904,7 +930,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ActiveProposalId: summary.ProposalId,
                     ActiveProposalType: summary.Type),
                 Proposal: summary,
-                PendingProposalCommit: prepared.CommitPayload);
+                PendingProposalCommit: prepared.CommitPayload,
+                GroundingContract: new GlobalCoachGroundingContract(
+                    Capability: nameof(GlobalCoachIntent.RoutinePlanning),
+                    ResponseMode: GlobalCoachResponseMode.DeterministicOnly,
+                    PrimaryEntityName: summary.Title,
+                    DataAvailability: GlobalCoachDataAvailability.Available,
+                    Facts: [],
+                    AllowedClaims: [],
+                    ForbiddenClaims: ["confirmed_execution"],
+                    Warnings: routineWarnings,
+                    ProposalStatus: summary.Status));
         }
 
         private static GlobalCoachCapabilityExecutionResult BuildTrainMuscleTodayResponse(
@@ -1229,14 +1265,45 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
             var excludedIds = exclusionResolution.ExcludedIds;
 
-            var proposal = await _sender.Send(
-                new GenerateSessionAdaptationProposalQuery(
-                    RoutineDayId: resolvedDay!.RoutineDayId,
-                    AvailableMinutes: mergedMinutes,
-                    AvailableEquipmentIds: equipmentIds,
-                    ExcludedExerciseIds: excludedIds,
-                    EffortPreference: mergedEffort),
-                cancellationToken);
+            Entrenate.Application.Coach.AdaptiveTraining.DTOs.SessionAdaptationProposalDto proposal;
+            try
+            {
+                proposal = await _sender.Send(
+                    new GenerateSessionAdaptationProposalQuery(
+                        RoutineDayId: resolvedDay!.RoutineDayId,
+                        AvailableMinutes: mergedMinutes,
+                        AvailableEquipmentIds: equipmentIds,
+                        ExcludedExerciseIds: excludedIds,
+                        EffortPreference: mergedEffort),
+                    cancellationToken);
+            }
+            catch (ArgumentException ex) when (IsEmptyAdaptedSessionException(ex))
+            {
+                // Scoped protection for reachable profile-vs-routine equipment incompatibility
+                // where Stage 1 substitution removes all exercises before Stage 2 time adaptation.
+                GlobalCoachDiagnostics.RecordGroundingValidation(
+                    nameof(GlobalCoachIntent.SessionAdaptation),
+                    outcome: "equipment_incompatibility_guard",
+                    fallbackUsed: true,
+                    incompatibilityReason: "empty_adapted_session",
+                    missingRequiredWarning: false,
+                    compositionElapsedMs: 0,
+                    modelCalls: 0);
+
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: $"Con tu equipamiento actual y las restricciones indicadas no quedó ningún ejercicio adaptable en «{resolvedDay!.Name}», por lo que no se pudo adaptar la sesión ni generar una propuesta confirmable. Revisá tu equipamiento en el perfil o ajustá las restricciones para intentarlo de nuevo.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: new GlobalCoachHandoffDto("profile", "Revisar mi perfil y equipamiento", "/profile"),
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                        SelectedRoutineDayId: resolvedDay.RoutineDayId,
+                        PendingClarificationCode: null,
+                        UserConstraints: mergedConstraints));
+            }
 
             var requestSnapshot = new AdaptiveProposalRequestSnapshotV1(
                 RoutineDayId: resolvedDay.RoutineDayId,
@@ -1255,9 +1322,38 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             var origMin = (int)Math.Round(proposal.OriginalDurationSeconds / 60.0);
             var adaptMin = (int)Math.Round(proposal.AdaptedDurationSeconds / 60.0);
             var effortNote = mergedEffort == SessionEffortPreference.Lighter ? " con esfuerzo más liviano" : string.Empty;
-            var answer = summary.IsFeasible
-                ? $"Preparé una propuesta de adaptación para «{resolvedDay.Name}»{effortNote} (~{origMin} min estimados originales → ~{adaptMin} min estimados adaptados, con {proposal.Changes.Count} ajustes). La duración es estimada y tu rutina original no se modifica. Todavía no inicié la sesión; podés revisarla y confirmarla o cancelarla explícitamente."
-                : $"Evalué la adaptación para «{resolvedDay.Name}», pero con estas restricciones no resultó viable y no puede confirmarse. Podés ajustar el tiempo o el equipamiento para generar otra propuesta.";
+
+            var diagnosticMessages = proposal.Diagnostics
+                .Select(d => d.Message)
+                .Where(m => !string.IsNullOrWhiteSpace(m))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(2)
+                .ToArray();
+
+            string answer;
+            if (!summary.IsFeasible)
+            {
+                var diagDetail = diagnosticMessages.Length > 0
+                    ? $" Aviso: {string.Join(" ", diagnosticMessages)}"
+                    : string.Empty;
+                answer = $"Evalué la adaptación para «{resolvedDay.Name}», pero con estas restricciones no resultó viable y no puede confirmarse.{diagDetail} Podés ajustar el tiempo o el equipamiento para generar otra propuesta.";
+            }
+            else
+            {
+                var core = proposal.Changes.Count == 0
+                    ? $"Evalué «{resolvedDay.Name}»{effortNote} y no hizo falta modificar ejercicios ni series: el entrenamiento queda sin cambios (~{adaptMin} min estimados)."
+                    : $"Preparé una propuesta de adaptación para «{resolvedDay.Name}»{effortNote} (~{origMin} min estimados originales → ~{adaptMin} min estimados adaptados, con {proposal.Changes.Count} {(proposal.Changes.Count == 1 ? "ajuste" : "ajustes")}).";
+
+                var durationGapNote = mergedMinutes.HasValue && adaptMin > mergedMinutes.Value
+                    ? $" Aviso: la duración estimada (~{adaptMin} min) supera los {mergedMinutes.Value} min solicitados."
+                    : string.Empty;
+
+                var diagNote = diagnosticMessages.Length > 0
+                    ? $" Avisos importantes: {string.Join(" ", diagnosticMessages)}"
+                    : string.Empty;
+
+                answer = $"{core}{durationGapNote}{diagNote} La duración es estimada y tu rutina original no se modifica. Todavía no inicié la sesión; podés revisarla y confirmarla o cancelarla explícitamente.";
+            }
 
             var structured = new GlobalCoachStructuredContentDto(
                 SchemaVersion: 1,
@@ -1266,6 +1362,14 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 Subtitle: summary.Subtitle,
                 Metrics: summary.Metrics,
                 Highlights: summary.Highlights);
+
+            var adaptWarnings = summary.Warnings
+                .Select((w, i) => new GlobalCoachRequiredWarning(
+                    $"adaptation_warning_{i + 1}",
+                    summary.IsFeasible ? GlobalCoachWarningCategory.UnmetConstraint : GlobalCoachWarningCategory.Feasibility,
+                    w,
+                    RequiredInAnswer: true))
+                .ToArray();
 
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: answer,
@@ -1283,7 +1387,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ActiveProposalId: summary.ProposalId,
                     ActiveProposalType: summary.Type),
                 Proposal: summary,
-                PendingProposalCommit: prepared.CommitPayload);
+                PendingProposalCommit: prepared.CommitPayload,
+                GroundingContract: new GlobalCoachGroundingContract(
+                    Capability: nameof(GlobalCoachIntent.SessionAdaptation),
+                    ResponseMode: GlobalCoachResponseMode.DeterministicOnly,
+                    PrimaryEntityName: resolvedDay.Name,
+                    DataAvailability: GlobalCoachDataAvailability.Available,
+                    Facts: [],
+                    AllowedClaims: [],
+                    ForbiddenClaims: ["confirmed_execution"],
+                    Warnings: adaptWarnings,
+                    ProposalStatus: summary.Status));
         }
 
         private async Task<IReadOnlyCollection<Guid>?> ResolveEquipmentIdsAsync(
@@ -1484,8 +1598,136 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     SelectedRoutineId: currentState?.SelectedRoutineId,
                     SelectedRoutineDayId: currentState?.SelectedRoutineDayId,
                     PendingClarificationCode: pendingSafety,
-                    SafetyAdvisoryActive: hasSafety ? true : null));
+                    SafetyAdvisoryActive: hasSafety ? true : null),
+                GroundingContract: new GlobalCoachGroundingContract(
+                    Capability: nameof(GlobalCoachIntent.GeneralGuidance),
+                    ResponseMode: GlobalCoachResponseMode.EducationalGeneralGuidance,
+                    PrimaryEntityName: null,
+                    DataAvailability: GlobalCoachDataAvailability.NotApplicable,
+                    Facts: [],
+                    AllowedClaims: ["general_strength_education"],
+                    ForbiddenClaims: ["fabricated_user_record", "confirmed_execution", "clinical_diagnosis"],
+                    Warnings: []));
         }
+
+        private async Task<GlobalCoachGroundingContract> BuildProgressGroundingContractAsync(
+            string exerciseName,
+            Entrenate.Application.Coach.Progress.DTOs.CoachProgressDto progress,
+            GlobalCoachExerciseExposuresContext? exposures,
+            GlobalCoachProgressGroundingBundle grounding,
+            CancellationToken cancellationToken)
+        {
+            var authorizedLoads = new HashSet<decimal>();
+            var authorizedReps = new HashSet<int>();
+            var authorizedRirs = new HashSet<int>();
+
+            if (progress.Analysis.LatestExposure?.ReferenceLoad is decimal latestLoad && latestLoad > 0)
+                authorizedLoads.Add(latestLoad);
+
+            var authorizedDates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            decimal? latestExposureLoadKg = progress.Analysis.LatestExposure?.ReferenceLoad;
+            var latestExposureReps = new HashSet<int>();
+            var latestExposureRirs = new HashSet<int>();
+
+            if (progress.Analysis.LatestExposure is not null)
+            {
+                authorizedDates.Add(progress.Analysis.LatestExposure.StartedAt.ToString("dd/MM/yyyy"));
+                authorizedDates.Add(progress.Analysis.LatestExposure.StartedAt.ToString("yyyy-MM-dd"));
+            }
+
+            if (exposures is not null)
+            {
+                var latestExp = exposures.RecentExposures
+                    .OrderByDescending(e => e.StartedAt)
+                    .FirstOrDefault();
+
+                foreach (var exp in exposures.RecentExposures)
+                {
+                    authorizedDates.Add(exp.StartedAt.ToString("dd/MM/yyyy"));
+                    authorizedDates.Add(exp.StartedAt.ToString("yyyy-MM-dd"));
+
+                    if (exp.Prescription.MinReps > 0) authorizedReps.Add(exp.Prescription.MinReps);
+                    if (exp.Prescription.MaxReps > 0) authorizedReps.Add(exp.Prescription.MaxReps);
+                    for (var r = exp.Prescription.MinReps; r <= exp.Prescription.MaxReps && r <= exp.Prescription.MinReps + 30; r++)
+                    {
+                        if (r > 0) authorizedReps.Add(r);
+                    }
+
+                    foreach (var s in exp.CompletedSets)
+                    {
+                        if (s.Weight > 0) authorizedLoads.Add(s.Weight);
+                        if (s.Repetitions > 0) authorizedReps.Add(s.Repetitions);
+                        if (s.Rir.HasValue) authorizedRirs.Add(s.Rir.Value);
+
+                        if (latestExp is not null && exp.ExerciseSessionId == latestExp.ExerciseSessionId)
+                        {
+                            if (s.Weight > 0 && !latestExposureLoadKg.HasValue) latestExposureLoadKg = s.Weight;
+                            if (s.Repetitions > 0) latestExposureReps.Add(s.Repetitions);
+                            if (s.Rir.HasValue) latestExposureRirs.Add(s.Rir.Value);
+                        }
+                    }
+                }
+            }
+
+            // Only include target RIRs in authorizedRirs when individual RIR values actually exist;
+            // when RIR is null/missing, keep authorizedRirs empty so invented RIR claims are rejected.
+            if (grounding.Expectations.HasIndividualRirValues &&
+                grounding.Rir.TargetMinRir.HasValue && grounding.Rir.TargetMaxRir.HasValue)
+            {
+                for (var r = grounding.Rir.TargetMinRir.Value; r <= grounding.Rir.TargetMaxRir.Value; r++)
+                    authorizedRirs.Add(r);
+            }
+
+            IReadOnlyList<string> otherEntities = [];
+            if (_exerciseRepository is not null)
+            {
+                var catalog = await _exerciseRepository.GetActiveAsync(cancellationToken);
+                otherEntities = catalog
+                    .Select(e => e.Nombre)
+                    .Where(n => !string.IsNullOrWhiteSpace(n) && !n.Equals(exerciseName, StringComparison.OrdinalIgnoreCase))
+                    .Take(50)
+                    .ToArray();
+            }
+
+            var availability = progress.Analysis.ValidExposureCount == 0
+                ? GlobalCoachDataAvailability.Unavailable
+                : progress.Analysis.ComparableExposureCount < 2
+                    ? GlobalCoachDataAvailability.Insufficient
+                    : GlobalCoachDataAvailability.Available;
+
+            var progressWarnings = new List<GlobalCoachRequiredWarning>();
+            if (grounding.Rir.DataAvailability == GlobalCoachRirDataAvailability.None &&
+                progress.Analysis.ValidExposureCount > 0)
+            {
+                progressWarnings.Add(new GlobalCoachRequiredWarning(
+                    "missing_rir",
+                    GlobalCoachWarningCategory.InsufficientData,
+                    "En esa sesión no registraste RIR, así que el esfuerzo no es evaluable.",
+                    RequiredInAnswer: true));
+            }
+
+            return new GlobalCoachGroundingContract(
+                Capability: nameof(GlobalCoachIntent.ProgressQuery),
+                ResponseMode: GlobalCoachResponseMode.GroundedComposition,
+                PrimaryEntityName: exerciseName,
+                DataAvailability: availability,
+                Facts: [],
+                AllowedClaims: grounding.Expectations.CanClaimImprovementTrend ? ["comparable_trend"] : ["single_or_insufficient_evidence"],
+                ForbiddenClaims: ["confirmed_execution", "clinical_diagnosis"],
+                Warnings: progressWarnings,
+                AuthorizedLoadsKg: authorizedLoads.ToArray(),
+                AuthorizedReps: authorizedReps.ToArray(),
+                AuthorizedRirValues: authorizedRirs.ToArray(),
+                KnownOtherEntityNames: otherEntities,
+                LatestExposureLoadKg: latestExposureLoadKg,
+                LatestExposureReps: latestExposureReps.Count > 0 ? latestExposureReps.ToArray() : null,
+                LatestExposureRirValues: latestExposureRirs.Count > 0 ? latestExposureRirs.ToArray() : null,
+                AuthorizedDates: authorizedDates.ToArray());
+        }
+
+        private static bool IsEmptyAdaptedSessionException(ArgumentException ex)
+            => ex.Message.Contains("debe contener ejercicios", StringComparison.OrdinalIgnoreCase) ||
+               ex.Message.Contains("must contain at least one exercise", StringComparison.OrdinalIgnoreCase);
 
         private static string FormatGoal(ObjetivoEntrenamiento goal) => goal switch
         {

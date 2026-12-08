@@ -102,3 +102,22 @@ El dataset definitivo (`18` escenarios `E1-01`–`E1-18`) y el mismo runner (`Co
 | Regresión completa `Entrenate.Infrastructure.UnitTests` (PostgreSQL 19 real) | `76 / 76` | **76 / 76** (`0` regresiones) |
 | Migraciones EF Core pendientes (`has-pending-model-changes`) | `0` | **0** (`exit code 0`) |
 | QA HTTP aislado (Release `Entrenate.Api.exe` + PostgreSQL 19 desechable + guarda `0` llamadas externas) | N/A | **6 / 6 flujos** (`exit code 0`): adaptación multi-turno + reinicio API, cambio de tema desde `select_routine_day`, preservación `PendingMuscleFocus`, divulgación aislada `"Tengo dolor lumbar"` + cambio de tema + bloqueo, cancelación de adaptación, y `"Una hora y media"` (`90` min) + bloqueo ante exclusión inexistente (`clarify_excluded_exercise`). |
+
+---
+
+## 7. Resultados determinísticos `03.E.2 — Grounded Responses` (sin llamadas pagas)
+
+- **Dataset versionado:** `backend/tests/Entrenate.Application.UnitTests/Coach/GlobalCoach/Evaluation/global-coach-03e2-grounding-dataset.json` (**18 escenarios sintéticos** `E2-01`–`E2-18`, reutilizable en `03.E.4`).
+- **Harness y regresiones:** `GlobalCoachGroundingEvaluationTests.cs` + `GlobalCoachGroundingValidatorTests.cs`.
+
+### Comparativa estrictamente comparable Antes (`9356f80` en worktree aislado) vs. Después (`03.E.2`)
+
+| Métrica / Suite | Baseline verificado (`9356f80`, worktree aislado) | Post-implementación (`03.E.2`) |
+|---|---|---|
+| Dataset de fundamentación definitivo `E2-01`–`E2-18` | **5 / 18** (`13` fallos: `E2-01`–`E2-04`, `E2-07`, `E2-08`, `E2-10`, `E2-12`, `E2-13`, `E2-15`, `E2-16`, `E2-17`, `E2-18`) | **18 / 18** (`100 %`, `0` fallos) |
+| Regresiones unitarias del validador y cierre (`GlobalCoachGroundingValidatorTests` + guarda estrecha `ArgumentException`) | N/A | **25 / 25** (`24` en `GlobalCoachGroundingValidatorTests` + `1` en `GlobalCoachGroundingEvaluationTests`) |
+| Regresión `03.E.1` (`global-coach-03e1-contextual-dataset.json`) | `18 / 18` | **18 / 18** (`0` regresiones) |
+| Suite completa `Entrenate.Application.UnitTests` (Release) | `1070 / 1070` | **1113 / 1113** (`0` regresiones) |
+| Suite completa `Entrenate.Infrastructure.UnitTests` (PostgreSQL 19 real) | `76 / 76` | **76 / 76** (`0` regresiones) |
+| Migraciones EF Core pendientes (`has-pending-model-changes`) | `0` | **0** (`exit code 0`) |
+| QA HTTP aislado `03.E.2` (Release `Entrenate.Api.exe` + PostgreSQL 19 desechable + guarda `0` llamadas externas) | N/A | **4 / 4 flujos** (`exit code 0`): guarda de incompatibilidad de equipamiento (`Casa` `0` equipo + rutina de barra → HTTP `200`, `proposal: null`), adaptación sin cambios, advertencias de Routine Proposal en `turn.answer`, y seguridad persistente (`0` mutaciones). |

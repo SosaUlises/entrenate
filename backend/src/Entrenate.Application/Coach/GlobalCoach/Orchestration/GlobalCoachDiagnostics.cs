@@ -22,6 +22,15 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         private static readonly Counter<long> GroundingFallbacksTotal =
             Meter.CreateCounter<long>("entrenate.global_coach.grounding.fallbacks.total");
 
+        private static readonly Counter<long> GroundingValidationsTotal =
+            Meter.CreateCounter<long>("entrenate.global_coach.grounding.validations.total");
+
+        private static readonly Histogram<double> GroundingCompositionDurationMs =
+            Meter.CreateHistogram<double>("entrenate.global_coach.grounding.composition.duration_ms", "ms");
+
+        private static readonly Counter<long> GroundingModelCallsTotal =
+            Meter.CreateCounter<long>("entrenate.global_coach.grounding.model_calls.total");
+
         private static readonly Counter<long> ProposalsGeneratedTotal =
             Meter.CreateCounter<long>("entrenate.global_coach.proposals.generated.total");
 
@@ -78,6 +87,37 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         }
 
         public static void RecordGroundingFallback() => GroundingFallbacksTotal.Add(1);
+
+        public static void RecordGroundingValidation(
+            string capability,
+            string outcome,
+            bool fallbackUsed,
+            string? incompatibilityReason,
+            bool missingRequiredWarning,
+            double compositionElapsedMs,
+            int modelCalls)
+        {
+            GroundingValidationsTotal.Add(1, new TagList
+            {
+                { "capability", capability },
+                { "outcome", outcome },
+                { "fallback_used", fallbackUsed },
+                { "reason", incompatibilityReason ?? "none" },
+                { "missing_warning", missingRequiredWarning }
+            });
+            GroundingCompositionDurationMs.Record(compositionElapsedMs, new TagList
+            {
+                { "capability", capability },
+                { "outcome", outcome }
+            });
+            if (modelCalls > 0)
+            {
+                GroundingModelCallsTotal.Add(modelCalls, new TagList
+                {
+                    { "capability", capability }
+                });
+            }
+        }
 
         public static void RecordProposalGenerated(string type)
             => ProposalsGeneratedTotal.Add(1, new TagList { { "type", type } });

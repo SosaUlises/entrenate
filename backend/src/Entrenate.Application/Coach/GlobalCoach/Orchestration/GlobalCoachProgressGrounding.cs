@@ -583,6 +583,10 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     parts.Add($"En la última sesión anotaste {valuesText}.");
                 }
             }
+            else if (rir.DataAvailability == GlobalCoachRirDataAvailability.None)
+            {
+                parts.Add("En esa sesión no registraste RIR, así que el esfuerzo no es evaluable.");
+            }
             else if (rir.DataAvailability == GlobalCoachRirDataAvailability.CompleteWithoutValues)
             {
                 parts.Add("El RIR fue cargado en las series de tu última sesión, aunque no tengo los valores individuales para evaluar cuán cerca del fallo entrenaste.");

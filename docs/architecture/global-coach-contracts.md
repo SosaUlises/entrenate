@@ -113,7 +113,7 @@ Todos los endpoints están bajo `/api/coach/global/conversations`, requieren JWT
 | `/history` | `frontend/src/app/(app)/history/page.tsx` |
 | `/history/{sessionId}` | `frontend/src/app/(app)/history/[id]/page.tsx` |
 
-El frontend nunca debe inferir acciones ni estados a partir del texto `answer`: debe basarse exclusivamente en `proposal.status`, `proposal.isConfirmable`, `proposal.createdResourceId`, `clarification`, `handoff` y `structuredContent`.
+El frontend nunca debe inferir acciones ni estados a partir del texto `answer`: debe basarse exclusivamente en `proposal.status`, `proposal.isConfirmable`, `proposal.createdResourceId`, `clarification`, `handoff` y `structuredContent`. Adicionalmente, desde `03.E.2`, las advertencias obligatorias de propuestas y diagnósticos relevantes de adaptación se incluyen también en `turn.answer` para garantizar coherencia entre lectura textual, tarjetas y voz (`MaxSpokenChars = 600`).
 
 ---
 
