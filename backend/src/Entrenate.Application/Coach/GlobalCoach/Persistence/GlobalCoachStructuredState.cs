@@ -17,7 +17,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         string? PendingClarificationCode = null,
         GlobalCoachStructuredConstraints? UserConstraints = null,
         Guid? ActiveProposalId = null,
-        string? ActiveProposalType = null)
+        string? ActiveProposalType = null,
+        IReadOnlyList<string>? PendingExerciseOptions = null)
     {
         public const int CurrentSchemaVersion = 1;
         public const int MaxCodeFieldChars = 64;

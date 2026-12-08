@@ -127,7 +127,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 !text.Contains("rutina") &&
                 !text.Contains("entrenamiento") &&
                 !text.Contains("perfil") &&
-                !text.Contains("registra"))
+                !text.Contains("registra") &&
+                !text.Contains("adapta") &&
+                !text.Contains("minutos") &&
+                !text.Contains("sesion") &&
+                !text.Contains("historial"))
             {
                 return new GlobalCoachRoutingDecision(
                     GlobalCoachIntent.ProgressQuery,

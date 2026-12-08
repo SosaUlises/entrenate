@@ -31,7 +31,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         bool CanClaimNearFailure,
         bool CanClaimOnTargetEffort,
         bool CanClaimHistoricalEffortTrend,
-        bool HasTargetRir);
+        bool HasTargetRir,
+        int DistinctSessionCount = 0,
+        int ComparableExposureCount = 0);
 
     public sealed record GlobalCoachRirGrounding(
         GlobalCoachRirDataAvailability DataAvailability,
@@ -49,7 +51,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         GlobalCoachGroundingExpectations Expectations,
         string DeterministicProgressFallback,
         string DeterministicEffortAnswer,
-        object GroundedFactsForModel);
+        object GroundedFactsForModel,
+        string StructuredSubtitle,
+        IReadOnlyList<string> StructuredHighlights);
 
     /// <summary>
     /// Grounds Progress Coach outputs and authorized exposure details into
@@ -145,18 +149,23 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 CanClaimNearFailure: hasIndividualValues && hasNearFailureSet,
                 CanClaimOnTargetEffort: canClaimOnTargetEffort,
                 CanClaimHistoricalEffortTrend: hasHistoricalEffortTrend,
-                HasTargetRir: hasTargetRir);
+                HasTargetRir: hasTargetRir,
+                DistinctSessionCount: progress.Analysis.DistinctSessionCount,
+                ComparableExposureCount: progress.Analysis.ComparableExposureCount);
 
             var deterministicEffort = BuildDeterministicEffortAnswer(exerciseName, progress, rirGrounding);
+            var (structuredSubtitle, structuredHighlights) = BuildStructuredPresentation(exerciseName, progress, rirGrounding);
             var deterministicProgress = BuildDeterministicProgressFallback(exerciseName, progress, rirGrounding);
-            var factsForModel = BuildGroundedFactsForModel(exerciseName, progress, rirGrounding);
+            var factsForModel = BuildGroundedFactsForModel(exerciseName, progress, rirGrounding, structuredSubtitle, structuredHighlights);
 
             return new GlobalCoachProgressGroundingBundle(
                 Rir: rirGrounding,
                 Expectations: expectations,
                 DeterministicProgressFallback: deterministicProgress,
                 DeterministicEffortAnswer: deterministicEffort,
-                GroundedFactsForModel: factsForModel);
+                GroundedFactsForModel: factsForModel,
+                StructuredSubtitle: structuredSubtitle,
+                StructuredHighlights: structuredHighlights);
         }
 
         public static bool IsDirectEffortQuestion(string userMessage)
@@ -216,11 +225,24 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     return false;
             }
 
-            // If we don't have >= 2 comparable sessions, reject affirmative improvement claims
+            // If we don't have >= 2 comparable sessions, reject affirmative improvement,
+            // comparative deterioration/drop, historical stability, or nonexistent multi-session claims.
             if (!expectations.CanClaimImprovementTrend)
             {
                 if (AffirmativeImprovementClaimRegex().IsMatch(text))
                     return false;
+
+                if (ComparativePerformanceClaimRegex().IsMatch(text))
+                    return false;
+
+                if (HistoricalStabilityClaimRegex().IsMatch(text))
+                    return false;
+            }
+
+            if (expectations.DistinctSessionCount <= 1 &&
+                MultipleExposuresClaimRegex().IsMatch(text))
+            {
+                return false;
             }
 
             return true;
@@ -372,12 +394,108 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             }
         }
 
+        private static (string Subtitle, IReadOnlyList<string> Highlights) BuildStructuredPresentation(
+            string exerciseName,
+            CoachProgressDto progress,
+            GlobalCoachRirGrounding rir)
+        {
+            if (progress.Analysis.ComparableExposureCount >= 2)
+            {
+                var motorHighlights = new List<string>();
+                if (!string.IsNullOrWhiteSpace(progress.Explanation.Detection))
+                    motorHighlights.Add(progress.Explanation.Detection);
+                if (!string.IsNullOrWhiteSpace(progress.Explanation.Recommendation))
+                    motorHighlights.Add(progress.Explanation.Recommendation);
+                if (!string.IsNullOrWhiteSpace(progress.Explanation.Rationale))
+                    motorHighlights.Add(progress.Explanation.Rationale);
+
+                return (progress.Explanation.Detection, motorHighlights);
+            }
+
+            // Fewer than 2 comparable exposures: never claim trend, improvement, deterioration,
+            // stability, or multi-session variation that isn't backed by comparable history.
+            if (progress.Analysis.ValidExposureCount == 0 || progress.Analysis.DistinctSessionCount == 0)
+            {
+                const string subtitle = "Todavía no hay entrenamientos registrados para analizar este ejercicio.";
+                return (subtitle, [
+                    subtitle,
+                    "Registrá al menos dos sesiones completas con la misma carga y prescripción para empezar a evaluar tu evolución."
+                ]);
+            }
+
+            var isMixedLoadInLatest = string.Equals(
+                progress.Analysis.LatestExposure?.LoadClassification,
+                nameof(LoadClassification.MixedLoad),
+                StringComparison.OrdinalIgnoreCase);
+            var isPartialLatest = progress.Analysis.LatestExposure is not null &&
+                !progress.Analysis.LatestExposure.IsComplete;
+
+            string groundedSubtitle;
+            var highlights = new List<string>();
+
+            if (progress.Analysis.DistinctSessionCount == 1)
+            {
+                if (progress.Analysis.ComparableExposureCount == 0)
+                {
+                    groundedSubtitle = isMixedLoadInLatest
+                        ? "Tu única sesión registrada tuvo cargas distintas entre series; todavía no hay exposiciones comparables."
+                        : isPartialLatest
+                            ? "Tu única sesión registrada quedó incompleta; todavía no hay exposiciones comparables."
+                            : "Tenés una única sesión registrada y todavía no hay exposiciones comparables para evaluar tendencia.";
+                }
+                else
+                {
+                    groundedSubtitle = "Tenés una única sesión registrada; hace falta al menos otra sesión comparable para evaluar tendencia.";
+                }
+            }
+            else
+            {
+                groundedSubtitle = progress.Analysis.PrescriptionChanged
+                    ? $"Tenés {progress.Analysis.DistinctSessionCount} sesiones registradas, pero cambió la prescripción y todavía faltan sesiones comparables."
+                    : progress.Analysis.LoadChanged
+                        ? $"Tenés {progress.Analysis.DistinctSessionCount} sesiones registradas, pero la carga cambió entre sesiones y todavía faltan sesiones comparables."
+                        : $"Tenés {progress.Analysis.DistinctSessionCount} sesiones registradas, pero todavía no alcanzan sesiones comparables para confirmar una tendencia.";
+            }
+
+            highlights.Add(groundedSubtitle);
+
+            if (progress.Analysis.LatestExposure?.ReferenceLoad is decimal load && load > 0)
+            {
+                highlights.Add($"Última carga estable registrada: {load:0.##} kg.");
+            }
+
+            if (rir.DataAvailability == GlobalCoachRirDataAvailability.CompleteWithValues &&
+                rir.TargetMinRir.HasValue && rir.TargetMaxRir.HasValue)
+            {
+                var valuesText = FormatRirValues(rir.RecordedRirValues);
+                var range = FormatRirRange(rir.TargetMinRir.Value, rir.TargetMaxRir.Value);
+                if (rir.EffortVsTarget == GlobalCoachEffortVsTarget.HarderThanTarget)
+                {
+                    highlights.Add(
+                        $"En esa sesión registraste {valuesText} frente a un objetivo de {range}: mayor esfuerzo, sin que eso implique por sí solo una pérdida de rendimiento.");
+                }
+                else if (rir.EffortVsTarget == GlobalCoachEffortVsTarget.OnTarget)
+                {
+                    highlights.Add($"En esa sesión registraste {valuesText}, dentro de tu objetivo ({range}).");
+                }
+                else if (rir.EffortVsTarget == GlobalCoachEffortVsTarget.EasierThanTarget)
+                {
+                    highlights.Add($"En esa sesión registraste {valuesText}, con más margen que tu objetivo ({range}).");
+                }
+            }
+
+            highlights.Add(
+                $"Registrá otra sesión completa de {exerciseName} con carga y prescripción consistentes para poder comparar tu progreso.");
+
+            return (groundedSubtitle, highlights);
+        }
+
         private static string BuildDeterministicProgressFallback(
             string exerciseName,
             CoachProgressDto progress,
             GlobalCoachRirGrounding rir)
         {
-            if (progress.Analysis.ValidExposureCount == 0)
+            if (progress.Analysis.ValidExposureCount == 0 || progress.Analysis.DistinctSessionCount == 0)
             {
                 return $"Todavía no tengo entrenamientos registrados de {exerciseName} para analizar tu progreso.";
             }
@@ -385,10 +503,39 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             var parts = new List<string>();
             if (progress.Analysis.ComparableExposureCount < 2)
             {
-                var loadNote = progress.Analysis.LoadChanged
-                    ? $"En {exerciseName} tenés {progress.Analysis.DistinctSessionCount} entrenamientos registrados, pero las cargas variaron y todavía no hay suficientes entrenamientos comparables para confirmar si estás mejorando."
-                    : $"En {exerciseName} todavía no tengo suficientes entrenamientos comparables para confirmar una tendencia clara.";
-                parts.Add(loadNote);
+                var isMixedLoadInLatest = string.Equals(
+                    progress.Analysis.LatestExposure?.LoadClassification,
+                    nameof(LoadClassification.MixedLoad),
+                    StringComparison.OrdinalIgnoreCase);
+                var isPartialLatest = progress.Analysis.LatestExposure is not null &&
+                    !progress.Analysis.LatestExposure.IsComplete;
+
+                if (progress.Analysis.DistinctSessionCount == 1)
+                {
+                    if (progress.Analysis.ComparableExposureCount == 0)
+                    {
+                        var singleSessionReason = isMixedLoadInLatest
+                            ? $"En {exerciseName} tenés 1 entrenamiento registrado, pero las cargas variaron entre series dentro de esa misma sesión, así que todavía no hay exposiciones comparables ni se puede evaluar una tendencia."
+                            : isPartialLatest
+                                ? $"En {exerciseName} tenés 1 entrenamiento registrado pero quedó incompleto, así que todavía no hay exposiciones comparables para evaluar una tendencia."
+                                : $"En {exerciseName} tenés 1 entrenamiento registrado y todavía no hay exposiciones comparables para evaluar una tendencia.";
+                        parts.Add(singleSessionReason);
+                    }
+                    else
+                    {
+                        parts.Add(
+                            $"En {exerciseName} tenés 1 entrenamiento registrado. Hace falta al menos otro entrenamiento comparable para evaluar una tendencia o comparar tu rendimiento.");
+                    }
+                }
+                else
+                {
+                    var multiSessionReason = progress.Analysis.PrescriptionChanged
+                        ? $"En {exerciseName} tenés {progress.Analysis.DistinctSessionCount} entrenamientos registrados, pero cambió la prescripción y todavía no hay suficientes sesiones comparables para confirmar una tendencia."
+                        : progress.Analysis.LoadChanged
+                            ? $"En {exerciseName} tenés {progress.Analysis.DistinctSessionCount} entrenamientos registrados, pero la carga cambió entre sesiones y todavía no hay suficientes sesiones comparables para confirmar una tendencia."
+                            : $"En {exerciseName} tenés {progress.Analysis.DistinctSessionCount} entrenamientos registrados, pero todavía no hay suficientes sesiones comparables para confirmar una tendencia.";
+                    parts.Add(multiSessionReason);
+                }
             }
             else if (!string.IsNullOrWhiteSpace(progress.Explanation.Detection))
             {
@@ -408,7 +555,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     var range = FormatRirRange(rir.TargetMinRir.Value, rir.TargetMaxRir.Value);
                     var relation = rir.EffortVsTarget switch
                     {
-                        GlobalCoachEffortVsTarget.HarderThanTarget => $"más cerca del fallo que tu objetivo ({range})",
+                        GlobalCoachEffortVsTarget.HarderThanTarget =>
+                            $"más cerca del fallo que tu objetivo ({range}); eso refleja mayor esfuerzo en esa sesión, pero no demuestra por sí solo una pérdida de rendimiento",
                         GlobalCoachEffortVsTarget.OnTarget => $"dentro de tu objetivo ({range})",
                         GlobalCoachEffortVsTarget.EasierThanTarget => $"con más margen que tu objetivo ({range})",
                         _ => $"frente a un objetivo de {range}"
@@ -425,9 +573,14 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 parts.Add("El RIR fue cargado en las series de tu última sesión, aunque no tengo los valores individuales para evaluar cuán cerca del fallo entrenaste.");
             }
 
-            if (!string.IsNullOrWhiteSpace(progress.Explanation.Recommendation))
+            if (progress.Analysis.ComparableExposureCount >= 2 &&
+                !string.IsNullOrWhiteSpace(progress.Explanation.Recommendation))
             {
                 parts.Add(progress.Explanation.Recommendation);
+            }
+            else if (progress.Analysis.ComparableExposureCount < 2)
+            {
+                parts.Add("Registrá al menos una sesión completa más con carga y prescripción consistentes para poder evaluar tu evolución.");
             }
 
             return string.Join(" ", parts);
@@ -436,7 +589,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         private static object BuildGroundedFactsForModel(
             string exerciseName,
             CoachProgressDto progress,
-            GlobalCoachRirGrounding rir)
+            GlobalCoachRirGrounding rir,
+            string structuredSubtitle,
+            IReadOnlyList<string> structuredHighlights)
         {
             var rirAvailabilityText = rir.DataAvailability switch
             {
@@ -453,7 +608,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
             var effortComparisonText = rir.EffortVsTarget switch
             {
-                GlobalCoachEffortVsTarget.HarderThanTarget => "Más cerca del fallo que el RIR objetivo (mayor esfuerzo, no implica necesariamente bajo rendimiento).",
+                GlobalCoachEffortVsTarget.HarderThanTarget => "Más cerca del fallo que el RIR objetivo (mayor esfuerzo en esa sesión; por sí solo NO demuestra pérdida de rendimiento ni permite comparar contra referencias previas inexistentes).",
                 GlobalCoachEffortVsTarget.OnTarget => "Dentro del RIR objetivo.",
                 GlobalCoachEffortVsTarget.EasierThanTarget => "Con más margen que el RIR objetivo.",
                 GlobalCoachEffortVsTarget.Mixed => "Mixto entre series frente al RIR objetivo.",
@@ -461,12 +616,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 _ => "No evaluable con los datos disponibles (no inferir esfuerzo ni cercanía al fallo)."
             };
 
+            var hasComparableHistory = progress.Analysis.ComparableExposureCount >= 2;
+
             return new
             {
                 ejercicio = exerciseName,
                 sesionesRegistradas = progress.Analysis.DistinctSessionCount,
                 sesionesComparables = progress.Analysis.ComparableExposureCount,
-                puedeConfirmarTendenciaDeProgreso = progress.Analysis.ComparableExposureCount >= 2,
+                puedeConfirmarTendenciaDeProgreso = hasComparableHistory,
+                reglasDeFundamentacion = hasComparableHistory
+                    ? "Hay sesiones comparables suficientes; mantenete fiel a los hechos del motor."
+                    : "NO hay sesiones comparables suficientes: NO afirmar mejora, empeoramiento, estabilidad, caída de rendimiento ni variación entre sesiones inexistentes. Diferenciar comparabilidad, esfuerzo (RIR) y rendimiento.",
                 cargaEstableUltimaSesionKg = progress.Analysis.LatestExposure?.ReferenceLoad,
                 disponibilidadDatosRir = rirAvailabilityText,
                 valoresRirUltimaSesion = rir.RecordedRirValues.Count > 0 ? rir.RecordedRirValues : null,
@@ -475,9 +635,13 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     : null,
                 evaluacionEsfuerzoUltimaSesion = effortComparisonText,
                 hayTendenciaHistoricaDeEsfuerzo = rir.HasHistoricalEffortTrend,
-                resumenMotor = progress.Explanation.Detection,
-                recomendacionMotor = progress.Explanation.Recommendation,
-                motivoMotor = progress.Explanation.Rationale
+                resumenMotor = hasComparableHistory ? progress.Explanation.Detection : structuredSubtitle,
+                recomendacionMotor = hasComparableHistory
+                    ? progress.Explanation.Recommendation
+                    : "Registrar al menos una sesión completa más con carga y prescripción consistentes antes de ajustar la progresión.",
+                motivoMotor = hasComparableHistory
+                    ? progress.Explanation.Rationale
+                    : string.Join(" ", structuredHighlights)
             };
         }
 
@@ -507,5 +671,14 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
         [GeneratedRegex(@"(?<!no )(?<!ni )(?<!si )(estas mejorando|venis mejorando|tu rendimiento esta subiendo|mejoraste tu rendimiento)", RegexOptions.CultureInvariant)]
         private static partial Regex AffirmativeImprovementClaimRegex();
+
+        [GeneratedRegex(@"(por debajo de tu rendimiento comparable|por encima de tu rendimiento comparable|quedo por debajo de tu rendimiento|caida de rendimiento|perdiste rendimiento|empeor[oa]ste|empeoro tu rendimiento|bajo tu rendimiento|rendimiento (inferior|superior) al comparable|rendimiento empeor)", RegexOptions.CultureInvariant)]
+        private static partial Regex ComparativePerformanceClaimRegex();
+
+        [GeneratedRegex(@"(?<!no )(tu rendimiento se mantiene estable|se mantiene estable entre sesiones|tendencia estable|progreso estable|venis estable)", RegexOptions.CultureInvariant)]
+        private static partial Regex HistoricalStabilityClaimRegex();
+
+        [GeneratedRegex(@"(dentro de las exposiciones recientes|en las exposiciones recientes|en tus ultimas sesiones|entre tus sesiones|entre sesiones recientes|variaron entre sesiones)", RegexOptions.CultureInvariant)]
+        private static partial Regex MultipleExposuresClaimRegex();
     }
 }

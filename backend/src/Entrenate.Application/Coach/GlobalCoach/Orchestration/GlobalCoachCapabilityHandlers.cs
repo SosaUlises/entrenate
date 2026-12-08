@@ -383,22 +383,38 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     Handoff: null,
                     UpdatedState: new GlobalCoachStructuredState(
                         ActiveIntent: nameof(GlobalCoachIntent.ProgressQuery),
-                        PendingClarificationCode: "select_exercise"));
+                        PendingClarificationCode: "select_exercise",
+                        PendingExerciseOptions: resolution.AmbiguousOptions));
             }
 
             if (resolution.Status == EntityResolutionStatus.NotFound || !resolution.ExerciseId.HasValue)
             {
-                const string question = "¿Sobre qué ejercicio querés revisar tu progreso?";
+                var suggestedOptions = await GetSuggestedRoutineExerciseNamesAsync(snapshot, cancellationToken);
+                var cleanMention = routing.ExerciseMention?.Trim();
+
+                string question;
+                if (!string.IsNullOrWhiteSpace(cleanMention))
+                {
+                    question = suggestedOptions.Count > 0
+                        ? $"No encontré «{cleanMention}» en el catálogo de ejercicios. ¿Querés revisar alguno de tu rutina o decirme el nombre exacto?"
+                        : $"No encontré «{cleanMention}» en el catálogo de ejercicios. Decime el nombre exacto del ejercicio que querés revisar (por ejemplo, Press banca con barra o Sentadilla con barra).";
+                }
+                else
+                {
+                    question = "¿Sobre qué ejercicio querés revisar tu progreso?";
+                }
+
                 return new GlobalCoachCapabilityExecutionResult(
                     DeterministicFallbackAnswer: question,
                     SkipLlmComposer: true,
                     GroundedFacts: null,
                     StructuredContent: null,
-                    Clarification: new GlobalCoachClarificationDto("select_exercise", question, []),
+                    Clarification: new GlobalCoachClarificationDto("select_exercise", question, suggestedOptions),
                     Handoff: null,
                     UpdatedState: new GlobalCoachStructuredState(
                         ActiveIntent: nameof(GlobalCoachIntent.ProgressQuery),
-                        PendingClarificationCode: "select_exercise"));
+                        PendingClarificationCode: "select_exercise",
+                        PendingExerciseOptions: null));
             }
 
             var progress = await _sender.Send(
@@ -414,26 +430,18 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             var isDirectEffort = GlobalCoachProgressGrounding.IsDirectEffortQuestion(userMessage);
             var skipLlm = isDirectEffort || progress.Analysis.ValidExposureCount == 0;
 
-            var highlights = new List<string>();
-            if (!string.IsNullOrWhiteSpace(progress.Explanation.Detection))
-                highlights.Add(progress.Explanation.Detection);
-            if (!string.IsNullOrWhiteSpace(progress.Explanation.Recommendation))
-                highlights.Add(progress.Explanation.Recommendation);
-            if (!string.IsNullOrWhiteSpace(progress.Explanation.Rationale))
-                highlights.Add(progress.Explanation.Rationale);
-
             var structured = new GlobalCoachStructuredContentDto(
                 SchemaVersion: 1,
                 Kind: "exercise_progress",
                 Title: exerciseName,
-                Subtitle: progress.Explanation.Detection,
+                Subtitle: grounding.StructuredSubtitle,
                 Metrics:
                 [
                     new("Sesiones analizadas", progress.Analysis.DistinctSessionCount.ToString()),
                     new("Sesiones comparables", progress.Analysis.ComparableExposureCount.ToString()),
                     new("Evidencia", FormatEvidenceLevel(progress.Recommendation.EvidenceLevel))
                 ],
-                Highlights: highlights);
+                Highlights: grounding.StructuredHighlights);
 
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: isDirectEffort
@@ -449,6 +457,29 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     SelectedExerciseId: resolution.ExerciseId.Value,
                     PendingClarificationCode: null),
                 GroundingExpectations: grounding.Expectations);
+        }
+
+        private async Task<IReadOnlyList<string>> GetSuggestedRoutineExerciseNamesAsync(
+            GlobalCoachSnapshot snapshot,
+            CancellationToken cancellationToken)
+        {
+            if (snapshot.ActiveRoutine is null)
+                return [];
+
+            var detail = await _contextBuilder.GetRoutineDetailAsync(
+                snapshot.ActiveRoutine.RoutineId,
+                cancellationToken);
+
+            if (detail is null)
+                return [];
+
+            return detail.Days
+                .SelectMany(d => d.Exercises)
+                .Select(e => e.ExerciseName)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .Take(4)
+                .ToArray();
         }
 
         private static string FormatEvidenceLevel(string evidenceLevel) => evidenceLevel switch
