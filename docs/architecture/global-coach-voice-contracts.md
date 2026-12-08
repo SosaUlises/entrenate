@@ -1,6 +1,6 @@
 # Entrenate — Contratos Propuestos de Global Voice V1 (Fase 03.D)
 
-**Estado:** Contrato aprobado en Fase `03.D.0` (implementación backend en `03.D.1`).  
+**Estado:** **Implementado y cerrado en backend (`03.D.1`, `GlobalCoachVoice:Enabled=false` por defecto; sin implementación frontend ni pruebas con proveedores reales/móviles todavía).**
 Todos los endpoints requieren JWT (`Authorization: Bearer <token>`), derivan el propietario exclusivamente de `ICurrentUserService` y no aceptan `userId`, `voiceId`, `modelId` ni texto arbitrario para síntesis desde el cliente.
 
 ---
@@ -15,15 +15,12 @@ Todos los endpoints requieren JWT (`Authorization: Bearer <token>`), derivan el 
   - `audio` (archivo binario, **obligatorio**): archivo de audio grabado.
   - `clientDurationMs` (`int?`, opcional, solo informativo; **nunca** fuente de verdad).
 - **Validación defensiva obligatoria (backend, configurable vía `GlobalCoachVoiceOptions` con `ValidateOnStart`):**
-  - Tamaño mínimo: `MinAudioBytes = 1024` bytes (`1 KB`) → `< 1 KB` devuelve `400 EmptyAudio`.
-  - Tamaño máximo de archivo: `MaxAudioBytes = 3_145_728` bytes (`3 MB`; distinguido explícitamente del límite del cuerpo HTTP que suma overhead multipart; Live Coach conserva `2 MB`) → `413 AudioPayloadTooLarge`.
-  - Duración máxima: `ClientMaxDurationSeconds = 30` / `ServerMaxDurationSeconds = 35` (validada contra la duración real reportada por Groq Whisper `verbose_json`; si solo puede verificarse tras consultar a Whisper, se documenta expresamente) → `400 AudioDurationExceeded`.
-  - Formatos admitidos + validación de firma mágica de 12 bytes (`AudioSignatureValidator`, reutilizando `LiveAudioSignature`):
-    - `audio/webm` (`1A 45 DF A3` — Chrome/Edge/Android/Firefox)
-    - `audio/ogg` (`OggS` — Firefox/Chrome)
-    - `audio/mp4`, `audio/m4a`, `audio/x-m4a` (`ftyp` en bytes 4..8 — iOS Safari)
-    - `audio/wav`, `audio/mpeg`, `audio/mp3`, `audio/aac` (compatibles con Groq Whisper)
-  - Cualquier discrepancia entre MIME declarado y firma real, archivo truncado o < 12 bytes → `400 UnsupportedAudio`.
+  - **Techo HTTP absoluto (`AbsoluteMaxHttpRequestBytes = 3_211_264` bytes = `3 MB` + `64 KB`):** validado al inicio (`MaxAudioBytes <= 3 MB`, `MultipartOverheadBytes <= 64 KB`, `MaxAudioBytes + MultipartOverheadBytes <= 3_211_264`) para garantizar coherencia estricta con `[RequestSizeLimit]`, `[LiveAudioUploadLimit]` y `[RequestFormLimits(MultipartBodyLengthLimit = 3_211_264, MemoryBufferThreshold = 3_211_264)]`.
+  - **Orden de pipeline y privacidad multipart:** `MaxRequestBodySize` (Kestrel, protege también transferencias chunked sin `Content-Length`) → `Authentication`/`Authorization` (`401`) → `RateLimiter` (`429`) → `GlobalCoachVoiceEnabledFilterAttribute` (`404 GlobalCoachVoiceDisabled` **antes** de leer/bufferizar el multipart) → `LiveAudioUploadLimitAttribute` (`413` si `Content-Length` conocido supera `3_211_264`, **antes** de bufferizar) → `RequestFormLimits` (buffering exclusivamente en memoria hasta `3_211_264` bytes, máx. `8` campos / `512` bytes por valor) → validación de archivo único (`Files.Count <= 1`).
+  - Tamaño mínimo: `MinAudioBytes = 1024` bytes (`1 KB`) → `400 EmptyAudio`.
+  - Tamaño máximo de archivo: `MaxAudioBytes = 3_145_728` bytes (`3 MB`) → `413 AudioPayloadTooLarge`.
+  - Duración máxima: `ClientMaxDurationSeconds = 30` / `ServerMaxDurationSeconds = 35` (`clientDurationMs > 35 000` se rechaza antes del proveedor; la duración autoritativa se valida contra `duration` de Groq Whisper `verbose_json`) → `400 AudioDurationExceeded`.
+  - Formatos admitidos + validación de firma mágica de 12 bytes (`AudioSignatureValidator`): `audio/webm`, `audio/ogg`, `audio/mp4`, `audio/m4a`, `audio/x-m4a`, `audio/wav`, `audio/wave`, `audio/x-wav`, `audio/aac`, `audio/mpeg`, `audio/mp3`. Cualquier MIME no admitido, discrepancia MIME/firma, múltiples archivos o archivo truncado `< 12` bytes → `400 UnsupportedAudio`. *(Guardia estructural de cabecera; no decodificación completa de audio.)*
 - **Timeout y cancelación:** `SttTimeoutSeconds = 12` configurable, vinculado a `HttpContext.RequestAborted`.
 
 ### Respuesta exitosa (`200 OK`)
@@ -49,38 +46,43 @@ Todos los endpoints requieren JWT (`Authorization: Bearer <token>`), derivan el 
 - **Feature flag backend:** `GlobalCoachVoice:Enabled` (default `false`). Deshabilitado → `404 Not Found` (`GlobalCoachVoiceDisabled`), sin invocar proveedores ni generar costos.
 - **Autenticación y ownership:** verifica en PostgreSQL que `TurnosConversacionalesCoach` pertenece a `(userId, conversationId, turnId)` y que `Estado == Completado` con `RespuestaCoach` no vacía. Si no existe o pertenece a otro usuario → `404 Not Found`. Si el turno está `Procesando` o `Fallido` → `409 Conflict` (`TurnNotSpeakable`).
 - **Rate limiting:** política dedicada `coach-global-voice-tts` (`20` síntesis / `5 min` por usuario, en memoria por instancia, acotada junto a `AiProviderProtection`).
-- **Request body:** vacío (sin parámetros de texto, voz, modelo ni URLs desde cliente).
+- **Request body (contrato real):** el endpoint **no vincula ni consume ningún body**; si el cliente enviara un cuerpo arbitrario, el servidor lo ignora y jamás utiliza su contenido para elegir texto, voz, modelo ni URLs. La fuente exclusiva del texto es `TurnosConversacionalesCoach.RespuestaCoach` en PostgreSQL.
 - **Proxy Next.js (`03.D.2`):** `POST /api/coach/global/voice/speech` recibe `{ conversationId, turnId }`, valida ambos UUIDs, adjunta JWT del servidor y reenvía `audio/mpeg` con `Cache-Control: no-store` y `X-Content-Type-Options: nosniff`.
 - **Límite de síntesis sin truncamiento (`GlobalCoachVoiceOptions.MaxSpokenChars`):** valor inicial aprobado **`600` caracteres** tras normalización oral conservadora. Este límite **NO** autoriza truncar respuestas ni sintetizar parcialmente las primeras oraciones: si el texto normalizado supera `600` caracteres, el backend devuelve `422 Unprocessable Entity` (`SpeechTextTooLong`) para que el frontend presente la respuesta escrita completa sin perder advertencias ni detalles deportivos.
-- **Reutilización de voz:** misma configuración `ElevenLabsSettings` (`eleven_multilingual_v2`, `VoiceId`, `mp3_44100_128`, `stability: 0.5`, `similarity_boost: 0.75`, timeout `15 s`).
-- **Transferencia bufferizada y acotada en V1:** límite máximo explícito de bytes de respuesta TTS (`MaxTtsAudioBytes`), validación de `Content-Type`, cancelación y liberación de streams. No se presenta como streaming de extremo a extremo.
+- **Reutilización de voz:** misma configuración `ElevenLabsSettings` (`eleven_multilingual_v2`, `VoiceId`, `mp3_44100_128`, `stability: 0.5`, `similarity_boost: 0.75`, timeout `15 s` cubriendo recepción de headers y lectura completa del cuerpo).
+- **Transferencia bufferizada y acotada en V1:** límite máximo explícito `MaxTtsAudioBytes = 2_097_152` bytes (`2 MB`, verificado por `Content-Length` y conteo en lectura), validación de `Content-Type` `audio/*`, rechazo de cuerpo vacío, liberación de `HttpResponseMessage`/streams/`MemoryStream` ante error/cancelación. **Alcance de validación:** valida `Content-Type`, longitud e integridad de transferencia HTTP; no realiza decodificación completa de frames MP3. No se presenta como streaming de extremo a extremo.
 - **Respuesta exitosa (`200 OK`):** binario `Content-Type: audio/mpeg`, `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`.
 - **Reproducción repetida en V1:** el frontend puede retener efímeramente el `Blob`/Object URL en memoria únicamente mientras permanezca en el turno actual (revocado al cambiar de turno/conversación o salir) para evitar llamadas duplicadas a ElevenLabs al pulsar «Escuchar de nuevo», sin caching persistente.
 
 ---
 
-## 4. Taxonomía de errores y recuperación
+## 4. Contrato definitivo de errores (Backend 03.D.1 → Frontend 03.D.2)
 
-| Código técnico | HTTP / Origen | Mensaje al usuario | Reintentable | Recursos a liberar | Estado conversacional / Fallback |
-|---|---|---|---|---|---|
-| `MicPermissionDenied` | Cliente | «No tenemos permiso para usar el micrófono. Podés habilitarlo en tu navegador o escribir tu consulta.» | Sí (tras permiso) | `MediaStream` | Intacto → teclado. |
-| `MicUnavailable` | Cliente | «No encontramos un micrófono disponible en este dispositivo.» | Sí | `MediaStream` | Intacto → teclado. |
-| `BrowserUnsupported` | Cliente | «Tu navegador no admite grabación de voz en este entorno. Podés seguir por texto.» | No | Ninguno | Intacto → teclado. |
-| `EmptyAudio` / `RecordingTooShort` | `400` / Cliente | «No escuchamos nada en la grabación. Probá hablar de nuevo.» | Sí | `MediaRecorder` / `Blob` | Sin turno ni hilo creado. |
-| `AudioPayloadTooLarge` | `413` | «La grabación es demasiado grande. Probá con un mensaje más breve.» | Sí | `Blob` | Sin turno creado. |
-| `AudioDurationExceeded` | `400` | «La grabación superó el límite de duración. Probá con un mensaje más corto.» | Sí | `Blob` | Sin turno creado. |
-| `UnsupportedAudio` | `400` | «El formato de audio no es compatible con este dispositivo. Podés escribir tu consulta.» | No | `Blob` | Intacto → teclado. |
-| `EmptyTranscript` | `422` | «No pude entender lo que dijiste. Intentá de nuevo o escribilo.» | Sí | `Blob` | Sin turno creado. |
-| `TranscriptTooLong` | Cliente (`>500`) | «El mensaje supera los 500 caracteres. Revisalo y acortalo antes de enviar.» | Sí (editando) | Ninguno | Pasa a `TranscriptReview`. |
-| `SttTimeout` / `ProviderUnavailable` | `504` / `503` | «No pudimos transcribir tu audio en este momento. Reintentá o escribí tu consulta.» | Sí | `AbortController` | Sin turno creado. |
-| `TurnBusy` / `TurnConflict` | `409` | «Todavía estoy respondiendo tu consulta anterior.» | Sí (esperar) | Ninguno | Consulta estado real (`GET /turns`). |
-| `UncertainTurn` | Red en `POST /turns` | «No pudimos confirmar si tu mensaje llegó. Comprobando estado...» | Sí (mismo `ClientTurnId`) | Ninguno | Reconcilia con `GET /turns`. |
-| `SpeechTextTooLong` | `422` | «Esta respuesta es muy larga para leerla en voz alta. Podés leerla completa acá.» | No (leer texto) | Ninguno | **Turno y texto 100 % intactos**; sin truncamiento. |
-| `GlobalCoachVoiceDisabled` | `404` | «La función de voz no está habilitada en este entorno.» | No | Ninguno | Fallback a conversación escrita; cero llamadas a proveedores. |
-| `TtsUnavailable` / `TtsTimeout` | `503` / `504` | «No pude reproducir la respuesta por voz, pero podés leerla acá.» | Sí (solo TTS) | `AbortController` | **Turno y texto 100 % intactos**; jamás re-ejecuta `POST /turns`. |
-| `PlaybackBlocked` | Cliente (`NotAllowedError`) | «Tocá «Escuchar respuesta» para reproducir el audio.» | Sí (gesto usuario) | Ninguno | Turno intacto; botón manual. |
-| `RateLimited` | `429` | «Hiciste muchas consultas seguidas. Esperá unos instantes antes de volver a intentar.» | Sí (tras `Retry-After`) | Todos | Intacto. |
-| `Unauthenticated` | `401` | Redirección a `/login` tras limpiar sesión/borradores. | No | Todos | Limpieza completa. |
+Todas las respuestas de error HTTP del backend devuelven `application/problem+json` con forma `{ "title": "...", "status": <int>, "detail": "...", "code": "<CodigoTecnico>" }` (excepto `401` emitido por middleware JWT y `429` emitido por middleware de rate limiting).
+
+| Escenario | HTTP Status | Código técnico exacto (`code`) | Reintentable | Comportamiento esperado del futuro cliente (`03.D.2`/`03.D.3`) |
+|---|---|---|---|---|
+| Feature deshabilitada (`GlobalCoachVoice:Enabled=false`) | `404` | `GlobalCoachVoiceDisabled` | No | Ocultar/deshabilitar entrada de voz y volver a conversación escrita. |
+| Usuario no autenticado | `401` | *(JWT challenge)* | No | Limpiar sesión/borradores locales y redirigir a `/login`. |
+| Audio ausente o vacío (`< 1024 B`) | `400` | `EmptyAudio` | Sí | Mostrar aviso recuperable («No escuchamos nada...»), volver a `Idle`. |
+| Audio demasiado grande (`> 3 MB` o cuerpo `> 3 211 264 B`) | `413` | `AudioPayloadTooLarge` | Sí (más breve) | Mostrar aviso de tamaño excedido, descartar `Blob`, volver a `Idle`. |
+| MIME incompatible / firma inválida / truncado / múltiples archivos | `400` | `UnsupportedAudio` | No (cambiar a texto) | Informar formato incompatible y ofrecer teclado sin perder hilo. |
+| Duración excesiva (`clientDurationMs > 35s` o Whisper `> 35s`) | `400` | `AudioDurationExceeded` | Sí (más breve) | Informar límite de duración, volver a `Idle`. |
+| Duración ausente o inválida devuelta por proveedor STT | `503` | `SttProviderUnavailable` | Sí | Mostrar error temporal STT y permitir reintentar o escribir. |
+| Transcripción vacía / solo puntuación | `422` | `EmptyTranscript` | Sí | Informar que no se detectó habla clara; nunca enviar turno. |
+| Timeout STT (`> 12 s`) | `504` | `SttTimeout` | Sí | Mostrar error de tiempo agotado; ofrecer reintentar o escribir. |
+| Error del proveedor STT / red | `503` | `SttProviderUnavailable` | Sí | Mostrar servicio no disponible temporalmente; ofrecer teclado. |
+| Cancelación del cliente (STT o TTS) | `499` | `Canceled` | Sí | Descartar respuesta tardía (`epochRef`), volver a `Idle`/`Interrupted`. |
+| Turno inexistente o perteneciente a otro usuario / otra conversación | `404` | `TurnNotFound` | No | Conservar respuesta escrita si existe; no reintentar TTS. |
+| Turno no completado (`Procesando` o `Fallido`) | `409` | `TurnNotSpeakable` | Sí (tras completar) | Esperar finalización del turno antes de solicitar TTS. |
+| Respuesta persistida vacía / no normalizable | `422` | `EmptyCoachResponse` | No | Mostrar respuesta textual sin audio. |
+| Respuesta demasiado extensa para síntesis (`> 600` chars) | `422` | `SpeechTextTooLong` | No | **Fallback silencioso a lectura completa en texto** (sin truncamiento). |
+| Audio TTS generado excede `2 MB` | `502` | `TtsAudioTooLarge` | No | Conservar turno/texto completos sin audio. |
+| Timeout TTS (`> 15 s` incluyendo lectura de body) | `504` | `TtsTimeout` | Sí (solo TTS) | Conservar turno/texto intactos; botón opcional «Escuchar de nuevo». |
+| Error del proveedor TTS / payload inválido | `503` | `TtsProviderUnavailable` | Sí (solo TTS) | Conservar turno/texto intactos; nunca re-ejecutar `POST /turns`. |
+| Rate limiting (`20/5m` STT o `20/5m` TTS por usuario / `AiProviderProtection`) | `429` | `CoachRateLimited` *(o 429 middleware)* | Sí (esperar) | Mostrar aviso de pausa temporal respetando `Retry-After` si existe. |
+
+> **Errores exclusivamente de cliente (`03.D.2`):** `MicPermissionDenied`, `MicUnavailable`, `BrowserUnsupported`, `PlaybackBlocked` (`NotAllowedError` en Safari/iOS) y `TranscriptTooLong` (`> 500` chars → abre `TranscriptReview` sin truncar).
 
 ---
 

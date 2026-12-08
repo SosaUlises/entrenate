@@ -282,6 +282,9 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Persistence
 
             public Task<PurgeExpiredConversationsResult> PurgeExpiredConversationsAsync(DateTime cutoffUtc, int batchSize = 100, CancellationToken cancellationToken = default)
                 => Task.FromResult(new PurgeExpiredConversationsResult(0, cutoffUtc));
+
+            public Task<Application.Coach.GlobalCoach.Voice.GlobalCoachSpeakableTurnDto?> GetTurnForSpeechAsync(Guid conversationId, Guid turnId, string userId, CancellationToken cancellationToken = default)
+                => Task.FromResult<Application.Coach.GlobalCoach.Voice.GlobalCoachSpeakableTurnDto?>(null);
         }
     }
 }

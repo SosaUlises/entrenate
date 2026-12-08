@@ -1,6 +1,6 @@
 # Entrenate — Arquitectura de Global Voice V1 (Fase 03.D)
 
-**Estado:** Especificación arquitectónica aprobada y cerrada (Fase `03.D.0`). **Implementación autorizada a partir de `03.D.1` (Backend Voice Foundation).**  
+**Estado:** **Fase `03.D.0` cerrada (`dff62e7`)**. **Fase `03.D.1 — Backend Voice Foundation` cerrada (`GlobalCoachVoice:Enabled=false` por defecto; sin implementación frontend todavía).**
 **Principio rector:** Global Voice es una **modalidad de interacción** con Global Coach. No crea otro asistente, otro orquestador, otro historial ni otro motor deportivo.
 
 ---
@@ -89,7 +89,8 @@ sequenceDiagram
 
 - **Propuestas deportivas:** Global Voice puede solicitar generación de propuestas (`RoutinePlanning` / `SessionAdaptation`), pero **JAMÁS** confirmarlas por voz. Frases como *«Sí, activala»*, *«Dale»*, *«Confirmá»*, *«Empezá el entrenamiento»* o *«Guardala»* siguen bloqueadas por `verbal_confirmation_blocked` y requieren revisión visual + confirmación táctil explícita en Proposal Experience.
 - **Seguridad deportiva:** toda transcripción pasa por el mismo `GlobalCoachOrchestrator` y `GlobalCoachRoutineConstraintGuard` (rutinas y adaptaciones). Ante transcripciones > 500 caracteres, nunca se trunca silenciosamente (se pasa a `TranscriptReview` para no perder restricciones o negaciones).
-- **Privacidad del audio:** Entrenate no almacena grabaciones en PostgreSQL, `localStorage`, `sessionStorage` ni directorios de QA; en backend (`03.D.1`) se inspecciona explícitamente el comportamiento del procesamiento multipart en ASP.NET Core para evitar buffering no acotado en disco y garantizar ciclo de vida efímero. **Distinción contractual:** las políticas de retención de Groq y ElevenLabs son independientes de Entrenate y deben revisarse/divulgarse antes de habilitación pública (bloqueante de producción).
+- **Privacidad del audio (verificada en `03.D.1`):** Entrenate no almacena grabaciones en PostgreSQL, `localStorage`, `sessionStorage` ni directorios de QA. En ASP.NET Core, `GlobalCoachVoiceController` aplica `[RequestSizeLimit(3_211_264)]`, `[LiveAudioUploadLimit(3_211_264)]` y `[RequestFormLimits(MultipartBodyLengthLimit = 3_211_264, MemoryBufferThreshold = 3_211_264)]` (`3 MB` de audio + `64 KB` de overhead multipart), garantizando buffering exclusivamente en memoria sin derramar archivos temporales a disco y rechazando cargas excesivas antes de asignar memoria. No se registran audios ni transcripciones en logs ni en métricas (`GlobalCoachDiagnostics`). **Distinción contractual:** las políticas de retención de Groq y ElevenLabs son independientes de Entrenate y deben revisarse/divulgarse antes de habilitación pública (bloqueante de producción).
+- **Limitación honesta de validación de audio:** `AudioSignatureValidator` verifica la cabecera mágica de 12 bytes (contenedores `webm`, `ogg`, `mp4/m4a`, `wav`, `aac`, `mp3`) como guardia estructural rápida; no realiza decodificación completa de audio. Asimismo, aunque `clientDurationMs > ServerMaxDurationSeconds * 1000` se rechaza tempranamente, la duración autoritativa solo se valida con el campo `duration` devuelto por Groq Whisper `verbose_json` (por lo que un audio manipulado con `clientDurationMs` ausente o falso llega al proveedor antes de ser rechazado por duración).
 
 ---
 

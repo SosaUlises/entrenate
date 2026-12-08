@@ -1,3 +1,5 @@
+using Entrenate.Application.Coach.GlobalCoach.Voice;
+
 namespace Entrenate.Application.Coach.GlobalCoach.Persistence
 {
     public interface IGlobalCoachConversationStore
@@ -78,6 +80,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         Task<PurgeExpiredConversationsResult> PurgeExpiredConversationsAsync(
             DateTime cutoffUtc,
             int batchSize = 100,
+            CancellationToken cancellationToken = default);
+
+        Task<GlobalCoachSpeakableTurnDto?> GetTurnForSpeechAsync(
+            Guid conversationId,
+            Guid turnId,
+            string userId,
             CancellationToken cancellationToken = default);
     }
 }

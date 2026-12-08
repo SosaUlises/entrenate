@@ -701,6 +701,47 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.GlobalCoach
             Assert.Equal("Retomando hilo viejo", refreshed.Items[0].FirstUserMessage);
         }
 
+        [Fact]
+        public async Task GetTurnForSpeechAsync_EnforcesOwnershipConversationMatchAndCompletedState()
+        {
+            await using var ctx = CreateContext();
+            var store = new GlobalCoachConversationStore(ctx);
+            var owner = $"pg-voice-owner-{Guid.NewGuid():N}";
+            var otherUser = $"pg-voice-other-{Guid.NewGuid():N}";
+            var now = DateTime.UtcNow;
+
+            var conv1 = await store.CreateConversationAsync(owner, now);
+            var conv2 = await store.CreateConversationAsync(owner, now.AddSeconds(1));
+
+            var begin1 = await store.BeginTurnAsync(
+                conv1.ConversationId, owner, "voice-turn-1", "¿Cuánto descansamos?", now.AddSeconds(2), TimeSpan.FromSeconds(60));
+            Assert.Equal(BeginGlobalCoachTurnOutcome.Reserved, begin1.Outcome);
+
+            // While Procesando, returns turn with Estado == Procesando and null RespuestaCoach
+            var whileProcessing = await store.GetTurnForSpeechAsync(conv1.ConversationId, begin1.Turn!.TurnId, owner);
+            Assert.NotNull(whileProcessing);
+            Assert.Equal(EstadoTurnoConversacionalCoach.Procesando, whileProcessing!.Estado);
+            Assert.Null(whileProcessing.RespuestaCoach);
+
+            // Complete the turn
+            var completed = await store.CompleteTurnAsync(
+                conv1.ConversationId, owner, begin1.Turn.TurnId, begin1.AttemptId!.Value,
+                "Descansá 90 segundos entre series.", null, 1, false, now.AddSeconds(3));
+            Assert.Equal(CompleteGlobalCoachTurnOutcome.Completed, completed.Outcome);
+
+            // Owner + matching conversation -> returns completed text
+            var speakable = await store.GetTurnForSpeechAsync(conv1.ConversationId, begin1.Turn.TurnId, owner);
+            Assert.NotNull(speakable);
+            Assert.Equal(EstadoTurnoConversacionalCoach.Completado, speakable!.Estado);
+            Assert.Equal("Descansá 90 segundos entre series.", speakable.RespuestaCoach);
+
+            // Other user -> null
+            Assert.Null(await store.GetTurnForSpeechAsync(conv1.ConversationId, begin1.Turn.TurnId, otherUser));
+
+            // Wrong conversation -> null
+            Assert.Null(await store.GetTurnForSpeechAsync(conv2.ConversationId, begin1.Turn.TurnId, owner));
+        }
+
         private EntrenateDbContext CreateContext()
         {
             var options = new DbContextOptionsBuilder<EntrenateDbContext>()

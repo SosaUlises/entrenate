@@ -43,6 +43,27 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         private static readonly Counter<long> RetentionDeferredTotal =
             Meter.CreateCounter<long>("entrenate.global_coach.retention.deferred.total");
 
+        private static readonly Counter<long> VoiceSttRequestsTotal =
+            Meter.CreateCounter<long>("entrenate.global_coach.voice.stt.requests.total");
+
+        private static readonly Histogram<double> VoiceSttDurationMs =
+            Meter.CreateHistogram<double>("entrenate.global_coach.voice.stt.duration_ms", "ms");
+
+        private static readonly Histogram<long> VoiceSttAudioBytes =
+            Meter.CreateHistogram<long>("entrenate.global_coach.voice.stt.audio_bytes", "By");
+
+        private static readonly Counter<long> VoiceTtsRequestsTotal =
+            Meter.CreateCounter<long>("entrenate.global_coach.voice.tts.requests.total");
+
+        private static readonly Histogram<double> VoiceTtsTtfbMs =
+            Meter.CreateHistogram<double>("entrenate.global_coach.voice.tts.ttfb_ms", "ms");
+
+        private static readonly Histogram<double> VoiceTtsDurationMs =
+            Meter.CreateHistogram<double>("entrenate.global_coach.voice.tts.duration_ms", "ms");
+
+        private static readonly Histogram<long> VoiceTtsAudioBytes =
+            Meter.CreateHistogram<long>("entrenate.global_coach.voice.tts.audio_bytes", "By");
+
         public static void RecordTurnCompleted(string intent, bool usedDeterministicRoute, double elapsedMs)
         {
             var route = usedDeterministicRoute ? "deterministic" : "llm";
@@ -76,5 +97,27 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         public static void RecordRetentionPurged(int count) => RetentionPurgedTotal.Add(count);
 
         public static void RecordRetentionDeferred(int count) => RetentionDeferredTotal.Add(count);
+
+        public static void RecordVoiceStt(string outcome, double elapsedMs, long audioBytes)
+        {
+            VoiceSttRequestsTotal.Add(1, new TagList { { "outcome", outcome } });
+            VoiceSttDurationMs.Record(elapsedMs, new TagList { { "outcome", outcome } });
+            if (audioBytes > 0)
+                VoiceSttAudioBytes.Record(audioBytes, new TagList { { "outcome", outcome } });
+        }
+
+        public static void RecordVoiceTts(
+            string outcome,
+            double totalElapsedMs,
+            double ttfbMs = 0,
+            long audioBytes = 0)
+        {
+            VoiceTtsRequestsTotal.Add(1, new TagList { { "outcome", outcome } });
+            VoiceTtsDurationMs.Record(totalElapsedMs, new TagList { { "outcome", outcome } });
+            if (ttfbMs > 0)
+                VoiceTtsTtfbMs.Record(ttfbMs, new TagList { { "outcome", outcome } });
+            if (audioBytes > 0)
+                VoiceTtsAudioBytes.Record(audioBytes, new TagList { { "outcome", outcome } });
+        }
     }
 }

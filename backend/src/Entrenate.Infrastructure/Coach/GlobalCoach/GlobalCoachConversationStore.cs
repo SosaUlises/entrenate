@@ -1,4 +1,5 @@
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
+using Entrenate.Application.Coach.GlobalCoach.Voice;
 using Entrenate.Application.Common.Exceptions;
 using Entrenate.Domain.Entidades;
 using Entrenate.Domain.Enums;
@@ -903,6 +904,27 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
 
             constraintName = null;
             return false;
+        }
+
+        public async Task<GlobalCoachSpeakableTurnDto?> GetTurnForSpeechAsync(
+            Guid conversationId,
+            Guid turnId,
+            string userId,
+            CancellationToken cancellationToken = default)
+        {
+            return await _context.TurnosConversacionalesCoach
+                .AsNoTracking()
+                .Where(x =>
+                    x.Id == turnId &&
+                    x.ConversacionId == conversationId &&
+                    x.UsuarioId == userId &&
+                    x.Conversacion.UsuarioId == userId)
+                .Select(x => new GlobalCoachSpeakableTurnDto(
+                    x.ConversacionId,
+                    x.Id,
+                    x.Estado,
+                    x.RespuestaCoach))
+                .FirstOrDefaultAsync(cancellationToken);
         }
 
         private static GlobalCoachConversationSummaryDto MapSummary(ConversacionCoach c)

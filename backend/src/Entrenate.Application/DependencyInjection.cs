@@ -3,6 +3,7 @@ using Entrenate.Application.Coach.GlobalCoach.Context;
 using Entrenate.Application.Coach.GlobalCoach.Orchestration;
 using Entrenate.Application.Coach.GlobalCoach.Persistence;
 using Entrenate.Application.Coach.GlobalCoach.Proposals;
+using Entrenate.Application.Coach.GlobalCoach.Voice;
 using Entrenate.Application.Coach.LiveCoach.Actions;
 using Entrenate.Application.Coach.LiveCoach.Context;
 using Entrenate.Application.Coach.LiveCoach.Prompt;
@@ -44,6 +45,7 @@ namespace Entrenate.Application
             services.AddScoped<IGlobalCoachCapabilityDispatcher, GlobalCoachCapabilityDispatcher>();
             services.AddScoped<IGlobalCoachResponseComposer, GlobalCoachResponseComposer>();
             services.AddScoped<IGlobalCoachOrchestrator, GlobalCoachOrchestrator>();
+            services.AddScoped<IGlobalCoachVoiceService, GlobalCoachVoiceService>();
 
             // Live Coach
             services.AddScoped<ILiveCoachContextBuilder, LiveCoachContextBuilder>();
