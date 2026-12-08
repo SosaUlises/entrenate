@@ -30,6 +30,7 @@ import {
   getConversationDisplayTitle,
   groupConversationsByLocalRecency,
 } from "../../utils/global-coach-history";
+import { clearComposerDraft } from "../../utils/global-coach-composer-draft";
 import {
   isAllowedHistoryReturnRoute,
   isValidUuid,
@@ -201,6 +202,7 @@ export function GlobalCoachHistoryView({
       }
 
       if (result.status === "ready" || result.status === "not-found") {
+        clearComposerDraft(target.conversationId);
         setItems((prev) =>
           prev.filter((c) => c.conversationId !== target.conversationId),
         );
@@ -229,6 +231,7 @@ export function GlobalCoachHistoryView({
         return;
       }
       if (verify.status === "not-found") {
+        clearComposerDraft(target.conversationId);
         setItems((prev) =>
           prev.filter((c) => c.conversationId !== target.conversationId),
         );

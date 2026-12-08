@@ -532,14 +532,21 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Proposals
             public Task<GlobalCoachProposalRecord?> GetLatestForConversationAsync(string userId, Guid conversationId, CancellationToken cancellationToken = default)
                 => Task.FromResult(_items.Where(x => x.UserId == userId && x.ConversationId == conversationId).OrderByDescending(x => x.CreatedAtUtc).FirstOrDefault());
 
-            public Task<ReserveProposalConfirmationResult> BeginConfirmationAsync(string userId, Guid conversationId, Guid proposalId, DateTime nowUtc, DateTime leaseExpiryUtc, CancellationToken cancellationToken = default)
+            public Task<ReserveProposalConfirmationResult> BeginConfirmationAsync(string userId, Guid conversationId, Guid proposalId, DateTime nowUtc, DateTime leaseExpiryUtc, bool allowTakeoverFromReconciliation = false, CancellationToken cancellationToken = default)
             {
                 var idx = _items.FindIndex(x => x.UserId == userId && x.ConversationId == conversationId && x.ProposalId == proposalId);
                 if (idx < 0) return Task.FromResult(new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NotFound, null, null));
                 var p = _items[idx];
                 if (p.Status == EstadoPropuestaConversacionCoach.Ejecutada) return Task.FromResult(new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.AlreadyExecuted, p, null));
-                if (p.Status == EstadoPropuestaConversacionCoach.ResultadoIncierto) return Task.FromResult(new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NeedsReconciliation, p, null));
-                if (p.Status != EstadoPropuestaConversacionCoach.PendienteConfirmacion) return Task.FromResult(new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NotConfirmableState, p, null));
+                if (p.Status == EstadoPropuestaConversacionCoach.ResultadoIncierto)
+                {
+                    if (!allowTakeoverFromReconciliation)
+                        return Task.FromResult(new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NeedsReconciliation, p, null));
+                }
+                else if (p.Status != EstadoPropuestaConversacionCoach.PendienteConfirmacion)
+                {
+                    return Task.FromResult(new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NotConfirmableState, p, null));
+                }
                 if (!p.IsFeasible) return Task.FromResult(new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NotFeasible, p, null));
                 if (p.ExpiresAtUtc <= nowUtc)
                 {

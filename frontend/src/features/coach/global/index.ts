@@ -5,4 +5,5 @@ export * from "./utils/global-coach-structured";
 export * from "./utils/global-coach-history";
 export * from "./utils/global-coach-errors";
 export * from "./utils/global-coach-handoff-draft";
+export * from "./utils/global-coach-composer-draft";
 export * from "./services/global-coach.service";

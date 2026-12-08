@@ -17,6 +17,13 @@ import { useTrainingProfileGate } from "@/features/training-profile/gate/trainin
 import { env } from "@/lib/env";
 import { useGlobalCoachStarter } from "../../hooks/use-global-coach-conversation";
 import { GLOBAL_COACH_MAX_MESSAGE_CHARS } from "../../types/global-coach.types";
+import {
+  clearComposerDraft,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../../utils/global-coach-composer-draft";
+
+const NEW_CONVERSATION_DRAFT_KEY = "new";
 
 /**
  * Deferred-creation new Global Coach conversation view (/coach/new).
@@ -29,7 +36,9 @@ export function GlobalCoachNewConversationView() {
   const { invalidateSession } = useTrainingProfileGate();
 
   const isEnabled = env.globalCoachEnabled;
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(() =>
+    readComposerDraft(NEW_CONVERSATION_DRAFT_KEY, user.userId),
+  );
   const { isStarting, startError, startWithMessage, clearStartError } =
     useGlobalCoachStarter({ userScope: user.userId });
 
@@ -47,6 +56,7 @@ export function GlobalCoachNewConversationView() {
     }
     if (result.status === "ready") {
       setDraft("");
+      clearComposerDraft(NEW_CONVERSATION_DRAFT_KEY);
       router.replace(`/coach/c/${result.conversationId}`);
     }
   }, [draft, invalidateSession, isStarting, router, startWithMessage]);
@@ -102,6 +112,7 @@ export function GlobalCoachNewConversationView() {
           onChange={(val) => {
             if (startError) clearStartError();
             setDraft(val);
+            writeComposerDraft(NEW_CONVERSATION_DRAFT_KEY, val, user.userId);
           }}
           onSubmit={() => void handleSubmit()}
           placeholder="Decime qué necesitás..."

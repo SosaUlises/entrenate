@@ -281,6 +281,58 @@ namespace Entrenate.Infrastructure.UnitTests.Coach.GlobalCoach
             Assert.Null(await convStore.GetConversationAsync(conv2, "user-iso"));
         }
 
+        [Fact]
+        public async Task ResultadoIncierto_ExplicitReconciliationTakeover_AllowsSingleAtomicRetryAndRejectsConcurrentSecond()
+        {
+            var now = new DateTime(2026, 12, 7, 19, 0, 0, DateTimeKind.Utc);
+            var (convId, turnId) = await SeedConversationAndTurnAsync("user-uncertain", "t-unc-1", now);
+
+            await using var ctx = CreateContext();
+            var propStore = new GlobalCoachProposalStore(ctx);
+
+            var prop = await propStore.CreatePendingProposalAsync(
+                "user-uncertain", convId, turnId, TipoPropuestaConversacionCoach.PlanificacionRutina,
+                Guid.NewGuid().ToString(), new string('e', 64), 1, "{}", "{}", true, now, now.AddMinutes(30));
+
+            // Simulate failed confirmation leaving proposal in ResultadoIncierto
+            var initial = await propStore.BeginConfirmationAsync("user-uncertain", convId, prop.ProposalId, now.AddSeconds(10), now.AddSeconds(70));
+            Assert.Equal(ReserveProposalConfirmationOutcome.Reserved, initial.Outcome);
+            await propStore.MarkUncertainAsync("user-uncertain", convId, prop.ProposalId, initial.AttemptId!.Value, "Crash", "Uncertain", now.AddSeconds(15));
+
+            // 1. Default BeginConfirmationAsync MUST return NeedsReconciliation first (so service checks FindReconciledResourceAsync!)
+            var firstCheck = await propStore.BeginConfirmationAsync("user-uncertain", convId, prop.ProposalId, now.AddMinutes(1), now.AddMinutes(2));
+            Assert.Equal(ReserveProposalConfirmationOutcome.NeedsReconciliation, firstCheck.Outcome);
+
+            // 2. Explicit takeover after confirming FindReconciledResourceAsync == null MUST reserve atomically
+            var takeover = await propStore.BeginConfirmationAsync(
+                "user-uncertain", convId, prop.ProposalId, now.AddMinutes(1), now.AddMinutes(2), allowTakeoverFromReconciliation: true);
+            Assert.Equal(ReserveProposalConfirmationOutcome.Reserved, takeover.Outcome);
+            Assert.NotNull(takeover.AttemptId);
+            Assert.NotEqual(initial.AttemptId, takeover.AttemptId);
+
+            // 3. Concurrent second caller while lease is active MUST get AlreadyConfirming (never double execute!)
+            var concurrent = await propStore.BeginConfirmationAsync(
+                "user-uncertain", convId, prop.ProposalId, now.AddMinutes(1).AddSeconds(5), now.AddMinutes(2), allowTakeoverFromReconciliation: true);
+            Assert.Equal(ReserveProposalConfirmationOutcome.AlreadyConfirming, concurrent.Outcome);
+
+            // 4. Obsolete attempt (initial.AttemptId) MUST NOT overwrite state to Executed, Uncertain, or Stale!
+            var staleExec = await propStore.MarkExecutedAsync(
+                "user-uncertain", convId, prop.ProposalId, initial.AttemptId!.Value, Guid.NewGuid(), "{}", now.AddMinutes(1).AddSeconds(10));
+            Assert.Null(staleExec);
+            var staleFail = await propStore.MarkUncertainAsync(
+                "user-uncertain", convId, prop.ProposalId, initial.AttemptId!.Value, "LateFail", "Stale", now.AddMinutes(1).AddSeconds(11));
+            Assert.Null(staleFail);
+            var staleStale = await propStore.MarkStaleAsync(
+                "user-uncertain", convId, prop.ProposalId, initial.AttemptId!.Value, "Stale", now.AddMinutes(1).AddSeconds(12));
+            Assert.Null(staleStale);
+
+            // 5. Authorized takeover attempt succeeds cleanly
+            var authorizedExec = await propStore.MarkExecutedAsync(
+                "user-uncertain", convId, prop.ProposalId, takeover.AttemptId!.Value, Guid.NewGuid(), "{}", now.AddMinutes(1).AddSeconds(15));
+            Assert.NotNull(authorizedExec);
+            Assert.Equal(EstadoPropuestaConversacionCoach.Ejecutada, authorizedExec!.Status);
+        }
+
         private async Task<(Guid ConvId, Guid TurnId)> SeedConversationAndTurnAsync(string userId, string clientTurnId, DateTime now)
         {
             await using var ctx = CreateContext();

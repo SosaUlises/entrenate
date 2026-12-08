@@ -35,6 +35,7 @@ import {
 import { logoutAction } from "@/features/auth/actions/logout.action";
 import { AuthenticatedUserProvider } from "@/features/auth/context/authenticated-user-context";
 import type { CurrentUser } from "@/features/auth/types/auth.types";
+import { clearAllComposerDrafts } from "@/features/coach/global/utils/global-coach-composer-draft";
 import { clearAllInitialTurnHandoffs } from "@/features/coach/global/utils/global-coach-handoff-draft";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
 import { cn } from "@/lib/class-names";
@@ -176,6 +177,7 @@ export function AppShell({ bottomSlot, children }: AppShellProps) {
 
     try {
       clearAllInitialTurnHandoffs();
+      clearAllComposerDrafts();
       await logoutAction();
       invalidateSession();
       router.replace("/login");

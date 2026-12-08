@@ -238,5 +238,18 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Orchestration
 
             Assert.Equal(expectedOutcome, result.Outcome);
         }
+
+        [Theory]
+        [InlineData("Tengo dolor lumbar y solo tengo 30 minutos para entrenar", true)]
+        [InlineData("Me duele la rodilla, adaptame el entrenamiento de hoy", true)]
+        [InlineData("Tengo tendinitis en el hombro, hacela más liviana", true)]
+        [InlineData("Hoy estoy cansado y tengo 30 minutos", false)]
+        [InlineData("Adaptame el día de empuje a 40 minutos", false)]
+        public void ContainsSafetyOrInjuryConstraint_ProtectsAdaptiveTrainingFromPainAndInjuryRequests(
+            string message,
+            bool expectedBlocked)
+        {
+            Assert.Equal(expectedBlocked, GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(message));
+        }
     }
 }

@@ -63,6 +63,12 @@ const {
   normalizeConversationPage,
   normalizeConversationSummary,
 } = await import("../utils/global-coach-validation.ts");
+const {
+  clearAllComposerDrafts,
+  clearComposerDraft,
+  readComposerDraft,
+  writeComposerDraft,
+} = await import("../utils/global-coach-composer-draft.ts");
 
 test("normalizeConversationSummary preserves firstUserMessage and degrades missing/empty to null", () => {
   const withTitle = normalizeConversationSummary({
@@ -249,4 +255,29 @@ test("GlobalCoachHistoryView verifies uncertain delete outcome authoritatively b
   assert.match(viewSource, /getGlobalCoachTurnsAction\(target\.conversationId,\s*\{\s*pageSize:\s*1/s);
   assert.match(viewSource, /verify\.status === "not-found"/);
   assert.match(viewSource, /verify\.status === "ready"/);
+});
+
+test("composer drafts are isolated per user and conversation, survive navigation, and clear cleanly", () => {
+  clearAllComposerDrafts();
+
+  writeComposerDraft("conv-a", "Borrador privado de A", "user-1");
+  writeComposerDraft("new", "Borrador de nueva conversación", "user-1");
+
+  // Isolated across conversations
+  assert.equal(readComposerDraft("conv-a", "user-1"), "Borrador privado de A");
+  assert.equal(readComposerDraft("conv-b", "user-1"), "");
+  assert.equal(readComposerDraft("new", "user-1"), "Borrador de nueva conversación");
+
+  // Isolated across users (user-2 NEVER sees user-1 drafts)
+  assert.equal(readComposerDraft("conv-a", "user-2"), "");
+  assert.equal(readComposerDraft("new", "user-2"), "");
+
+  // Clear single conversation draft without affecting others
+  clearComposerDraft("conv-a");
+  assert.equal(readComposerDraft("conv-a", "user-1"), "");
+  assert.equal(readComposerDraft("new", "user-1"), "Borrador de nueva conversación");
+
+  // Clear all on logout
+  clearAllComposerDrafts();
+  assert.equal(readComposerDraft("new", "user-1"), "");
 });

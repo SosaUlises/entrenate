@@ -36,6 +36,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
             Guid proposalId,
             DateTime nowUtc,
             DateTime leaseExpiryUtc,
+            bool allowTakeoverFromReconciliation = false,
             CancellationToken cancellationToken = default);
 
         Task<GlobalCoachProposalRecord?> MarkExecutedAsync(

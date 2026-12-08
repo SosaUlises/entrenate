@@ -285,8 +285,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                text.Contains("deja mi rutina como esta") ||
                text.Contains("no quiero modificar mi rutina");
 
-        private static bool ContainsSafetyOrInjuryConstraint(string text)
-            => SafetyKeywords.Any(k => text.Contains(k, StringComparison.Ordinal));
+        public static bool ContainsSafetyOrInjuryConstraint(string userMessage)
+        {
+            var text = GlobalCoachEntityResolver.NormalizeText(userMessage);
+            return !string.IsNullOrWhiteSpace(text) &&
+                SafetyKeywords.Any(k => text.Contains(k, StringComparison.Ordinal));
+        }
 
         private static string? DetectEnvironmentOrEquipmentMismatch(
             string text,

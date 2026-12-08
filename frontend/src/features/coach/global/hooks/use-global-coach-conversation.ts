@@ -20,6 +20,12 @@ import {
   stageInitialTurnHandoff,
 } from "../utils/global-coach-handoff-draft";
 import {
+  clearAllComposerDrafts,
+  clearComposerDraft,
+  readComposerDraft,
+  writeComposerDraft,
+} from "../utils/global-coach-composer-draft";
+import {
   createClientTurnId,
   mergeGlobalCoachTurns,
 } from "../utils/global-coach-validation";
@@ -93,7 +99,9 @@ export function useGlobalCoachConversation(
   );
   const [pendingTurn, setPendingTurn] = useState<PendingGlobalCoachTurn | null>(null);
   const [failedTurn, setFailedTurn] = useState<FailedGlobalCoachTurn | null>(null);
-  const [draft, setDraftState] = useState("");
+  const [draft, setDraftState] = useState(() =>
+    conversationId ? readComposerDraft(conversationId, userScope) : "",
+  );
   const [hasMore, setHasMore] = useState(false);
   const [nextBeforeSequence, setNextBeforeSequence] = useState<number | null>(null);
   const [isLoading, setIsLoading] = useState(false);
@@ -110,6 +118,9 @@ export function useGlobalCoachConversation(
     setTurns([]);
     setPendingTurn(null);
     setFailedTurn(null);
+    setDraftState(
+      conversationId ? readComposerDraft(conversationId, userScope) : "",
+    );
     setHasMore(false);
     setNextBeforeSequence(null);
     setIsLoading(Boolean(conversationId && autoLoad));
@@ -124,12 +135,17 @@ export function useGlobalCoachConversation(
   // and prevent duplicate submissions. Note: discarding a stale client response does
   // NOT cancel an already-sent turn in the backend (idempotent via clientTurnId).
   const activeConversationIdRef = useRef<string | null>(conversationId);
+  const draftRef = useRef(draft);
   const requestEpochRef = useRef(0);
   const sendingRef = useRef(false);
   const loadingOlderRef = useRef(false);
   const deletingRef = useRef(false);
   const dispatchedHandoffKeysRef = useRef<Set<string>>(new Set());
   const onUnauthenticatedRef = useRef(onUnauthenticated);
+
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
 
   useEffect(() => {
     onUnauthenticatedRef.current = onUnauthenticated;
@@ -142,10 +158,17 @@ export function useGlobalCoachConversation(
     [],
   );
 
-  const setDraft = useCallback((value: string) => {
-    setDraftState(value);
-    setError(null);
-  }, []);
+  const setDraft = useCallback(
+    (value: string) => {
+      draftRef.current = value;
+      setDraftState(value);
+      if (conversationId) {
+        writeComposerDraft(conversationId, value, userScope);
+      }
+      setError(null);
+    },
+    [conversationId, userScope],
+  );
 
   const clearError = useCallback(() => {
     setError(null);
@@ -198,8 +221,10 @@ export function useGlobalCoachConversation(
           clearInitialTurnHandoff(targetConversationId);
           setTurns((prev) => mergeGlobalCoachTurns(prev, [result.data]));
           setPendingTurn(null);
-          if (clearDraftOnSuccess) {
+          if (clearDraftOnSuccess && draftRef.current === message) {
+            draftRef.current = "";
             setDraftState("");
+            clearComposerDraft(targetConversationId);
           }
           return true;
         }
@@ -208,12 +233,14 @@ export function useGlobalCoachConversation(
 
         if (result.status === "unauthenticated") {
           clearAllInitialTurnHandoffs();
+          clearAllComposerDrafts();
           onUnauthenticatedRef.current?.();
           return false;
         }
 
         if (result.status === "not-found") {
           clearInitialTurnHandoff(targetConversationId);
+          clearComposerDraft(targetConversationId);
           setIsNotFound(true);
           setError({
             kind: "not_found",

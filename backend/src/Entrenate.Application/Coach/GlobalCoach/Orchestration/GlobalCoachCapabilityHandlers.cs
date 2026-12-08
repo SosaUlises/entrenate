@@ -86,8 +86,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 GlobalCoachIntent.RoutinePlanning => await HandleRoutinePlanningAsync(conversationId, turnId, userMessage, snapshot, currentState, cancellationToken),
                 GlobalCoachIntent.SessionAdaptation => await HandleSessionAdaptationAsync(conversationId, turnId, routing, userMessage, snapshot, currentState, cancellationToken),
                 GlobalCoachIntent.ClarificationNeeded => HandleClarificationNeeded(routing, currentState),
-                GlobalCoachIntent.OutOfScope => HandleOutOfScope(),
-                _ => HandleGeneralGuidance(modelContext)
+                GlobalCoachIntent.OutOfScope => HandleOutOfScope(userMessage),
+                _ => HandleGeneralGuidance(modelContext, userMessage)
             };
 
             if (routing.HasMultipleIntents && result.Clarification is null)
@@ -949,6 +949,24 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         ReferencedSessionId: snapshot.ActiveSession?.SessionId));
             }
 
+            // Minimal conservative safety guard: Adaptive Training cannot evaluate pain, injuries
+            // or medical restrictions (clinical adaptation belongs to future V3.1 Discomfort & Restrictions).
+            // Preserves safety block across immediate multi-turn follow-ups (e.g. "Tengo una lesión en el hombro" -> "Adaptame el entrenamiento de hoy").
+            if (GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage) ||
+                string.Equals(currentState?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.SafetyConservativeCode, StringComparison.Ordinal))
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Cuando hay dolor, lesión o una indicación médica no preparo una adaptación automática de la sesión porque el motor de adaptación no puede evaluar seguridad clínica ni sustituir ejercicios por molestias físicas. Consultá con un profesional de la salud antes de entrenar.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        PendingClarificationCode: GlobalCoachRoutineConstraintGuard.SafetyConservativeCode));
+            }
+
             // Merge newly extracted parameters with prior pending adaptive constraints (for multi-turn refinement)
             var extracted = GlobalCoachProposalParameterExtractor.ExtractAdaptiveParameters(userMessage);
             var isRefining = string.Equals(currentState?.ActiveIntent, nameof(GlobalCoachIntent.SessionAdaptation), StringComparison.Ordinal);
@@ -1195,8 +1213,12 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     : currentState with { ActiveIntent = nameof(GlobalCoachIntent.ClarificationNeeded) });
         }
 
-        private static GlobalCoachCapabilityExecutionResult HandleOutOfScope()
+        private static GlobalCoachCapabilityExecutionResult HandleOutOfScope(string userMessage)
         {
+            var pendingSafety = GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage)
+                ? GlobalCoachRoutineConstraintGuard.SafetyConservativeCode
+                : null;
+
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: "Eso queda fuera de lo que puedo cubrir acá. Puedo ayudarte con dudas de entrenamiento de fuerza e hipertrofia, tu rutina activa, tu progreso por ejercicio y el análisis de tus sesiones completadas. Si se trata de dolor, lesión o un tema médico, consultá con un profesional de salud.",
                 SkipLlmComposer: true,
@@ -1204,11 +1226,19 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 StructuredContent: null,
                 Clarification: null,
                 Handoff: null,
-                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.OutOfScope)));
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.OutOfScope),
+                    PendingClarificationCode: pendingSafety));
         }
 
-        private static GlobalCoachCapabilityExecutionResult HandleGeneralGuidance(GlobalCoachModelContext modelContext)
+        private static GlobalCoachCapabilityExecutionResult HandleGeneralGuidance(
+            GlobalCoachModelContext modelContext,
+            string userMessage)
         {
+            var pendingSafety = GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage)
+                ? GlobalCoachRoutineConstraintGuard.SafetyConservativeCode
+                : null;
+
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: "Puedo orientarte con conceptos de entrenamiento de fuerza e hipertrofia o ayudarte a revisar tu rutina, historial y progreso registrado en Entrenate.",
                 SkipLlmComposer: false,
@@ -1221,7 +1251,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 StructuredContent: null,
                 Clarification: null,
                 Handoff: null,
-                UpdatedState: new GlobalCoachStructuredState(ActiveIntent: nameof(GlobalCoachIntent.GeneralGuidance)));
+                UpdatedState: new GlobalCoachStructuredState(
+                    ActiveIntent: nameof(GlobalCoachIntent.GeneralGuidance),
+                    PendingClarificationCode: pendingSafety));
         }
 
         private static string FormatGoal(ObjetivoEntrenamiento goal) => goal switch

@@ -274,7 +274,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
                 proposalId,
                 nowUtc,
                 leaseExpiryUtc,
-                cancellationToken);
+                allowTakeoverFromReconciliation: false,
+                cancellationToken: cancellationToken);
 
             // Handle reconciliation FIRST before allowing any new execution of an uncertain or lease-expired proposal
             if (reservation.Outcome == ReserveProposalConfirmationOutcome.NeedsReconciliation &&
@@ -324,7 +325,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Proposals
                     proposalId,
                     nowUtc,
                     leaseExpiryUtc,
-                    cancellationToken);
+                    allowTakeoverFromReconciliation: true,
+                    cancellationToken: cancellationToken);
             }
 
             switch (reservation.Outcome)

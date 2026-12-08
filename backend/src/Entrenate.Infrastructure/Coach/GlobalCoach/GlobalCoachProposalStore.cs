@@ -124,6 +124,7 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
             Guid proposalId,
             DateTime nowUtc,
             DateTime leaseExpiryUtc,
+            bool allowTakeoverFromReconciliation = false,
             CancellationToken cancellationToken = default)
         {
             await using var tx = await _context.Database.BeginTransactionAsync(cancellationToken);
@@ -150,18 +151,15 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                     null);
             }
 
-            if (entity.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto)
-            {
-                await tx.RollbackAsync(cancellationToken);
-                return new ReserveProposalConfirmationResult(
-                    ReserveProposalConfirmationOutcome.NeedsReconciliation,
-                    Map(entity),
-                    null);
-            }
+            var isUncertain = entity.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto;
+            var isExpiredConfirmingLease =
+                entity.Estado == EstadoPropuestaConversacionCoach.Confirmando &&
+                entity.ConfirmandoExpiraUtc.HasValue &&
+                entity.ConfirmandoExpiraUtc.Value <= nowUtc;
 
-            if (entity.Estado == EstadoPropuestaConversacionCoach.Confirmando)
+            if (isUncertain || isExpiredConfirmingLease)
             {
-                if (entity.ConfirmandoExpiraUtc.HasValue && entity.ConfirmandoExpiraUtc.Value <= nowUtc)
+                if (!allowTakeoverFromReconciliation)
                 {
                     await tx.RollbackAsync(cancellationToken);
                     return new ReserveProposalConfirmationResult(
@@ -170,6 +168,71 @@ namespace Entrenate.Infrastructure.Coach.GlobalCoach
                         null);
                 }
 
+                if (!entity.EsFactible)
+                {
+                    await tx.RollbackAsync(cancellationToken);
+                    return new ReserveProposalConfirmationResult(
+                        ReserveProposalConfirmationOutcome.NotFeasible,
+                        Map(entity),
+                        null);
+                }
+
+                if (entity.ExpiraEnUtc <= nowUtc)
+                {
+                    entity.MarcarExpirada(nowUtc);
+                    await _context.SaveChangesAsync(cancellationToken);
+                    await tx.CommitAsync(cancellationToken);
+                    return new ReserveProposalConfirmationResult(
+                        ReserveProposalConfirmationOutcome.Expired,
+                        Map(entity),
+                        null);
+                }
+
+                var takeoverAttemptId = Guid.NewGuid();
+                var takeoverUpdated = await _context.PropuestasConversacionCoach
+                    .Where(p => p.Id == proposalId &&
+                                p.ConversacionId == conversationId &&
+                                p.UsuarioId == userId &&
+                                p.ExpiraEnUtc > nowUtc &&
+                                (p.Estado == EstadoPropuestaConversacionCoach.ResultadoIncierto ||
+                                 (p.Estado == EstadoPropuestaConversacionCoach.Confirmando &&
+                                  p.ConfirmandoExpiraUtc != null &&
+                                  p.ConfirmandoExpiraUtc <= nowUtc)))
+                    .ExecuteUpdateAsync(
+                        setters => setters
+                            .SetProperty(p => p.Estado, EstadoPropuestaConversacionCoach.Confirmando)
+                            .SetProperty(p => p.ConfirmacionAttemptId, takeoverAttemptId)
+                            .SetProperty(p => p.ConfirmandoExpiraUtc, leaseExpiryUtc)
+                            .SetProperty(p => p.UltimoCodigoError, (string?)null)
+                            .SetProperty(p => p.UltimoMensajeErrorSeguro, (string?)null)
+                            .SetProperty(p => p.ActualizadoEnUtc, nowUtc),
+                        cancellationToken);
+
+                if (takeoverUpdated == 0)
+                {
+                    await tx.RollbackAsync(cancellationToken);
+                    var freshTakeover = await GetByIdAsync(userId, conversationId, proposalId, cancellationToken);
+                    if (freshTakeover is null)
+                        return new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NotFound, null, null);
+                    if (freshTakeover.Status == EstadoPropuestaConversacionCoach.Ejecutada)
+                        return new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.AlreadyExecuted, freshTakeover, null);
+                    if (freshTakeover.Status == EstadoPropuestaConversacionCoach.Confirmando)
+                        return new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.AlreadyConfirming, freshTakeover, null);
+                    return new ReserveProposalConfirmationResult(ReserveProposalConfirmationOutcome.NotConfirmableState, freshTakeover, null);
+                }
+
+                await tx.CommitAsync(cancellationToken);
+                _context.ChangeTracker.Clear();
+
+                var takenOver = await GetByIdAsync(userId, conversationId, proposalId, cancellationToken);
+                return new ReserveProposalConfirmationResult(
+                    ReserveProposalConfirmationOutcome.Reserved,
+                    takenOver,
+                    takeoverAttemptId);
+            }
+
+            if (entity.Estado == EstadoPropuestaConversacionCoach.Confirmando)
+            {
                 await tx.RollbackAsync(cancellationToken);
                 return new ReserveProposalConfirmationResult(
                     ReserveProposalConfirmationOutcome.AlreadyConfirming,
