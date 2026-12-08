@@ -55,20 +55,25 @@ wait_for_health() {
   fail "GET /health did not return 200 Healthy within ${attempts}s (last status: ${code:-none})."
 }
 
-# Note: Expected migration (14), table (26), and catalog counts (37 exercises,
-# 24 equipment, 45 links, 28 secondary muscles) reflect the current schema and
-# DatabaseSeeder catalog and must be updated when migrations or seed data evolve.
+# Migration IDs come from the checked-in EF migration metadata.
+# Catalog counts reflect the DatabaseSeeder catalog and must be updated
+# intentionally when seed data evolves.
 assert_catalog_and_migrations() {
   local phase="$1"
-  local migrations ejercicios equipamientos ej_eq sec_musc
+  local migrations expected_migration_ids actual_migration_ids ejercicios equipamientos ej_eq sec_musc
 
-  migrations="$(psql_scalar 'SELECT COUNT(*) FROM "__EFMigrationsHistory";')"
+  expected_migration_ids="$(find backend/src/Entrenate.Infrastructure/Persistence/Migrations -maxdepth 1 -name '*.Designer.cs' -printf '%f\n' | sed -nE 's/^([0-9]{14}_[[:alnum:]_]+)\.Designer\.cs$/\1/p' | LC_ALL=C sort -u)"
+  [[ -n "${expected_migration_ids}" ]] || fail "[${phase}] No migration metadata found."
+  actual_migration_ids="$(psql_query 'SELECT "MigrationId" FROM "__EFMigrationsHistory";' | LC_ALL=C sort -u)"
+  if ! diff -u <(printf '%s\n' "${expected_migration_ids}") <(printf '%s\n' "${actual_migration_ids}"); then
+    fail "[${phase}] Applied migration IDs do not match the project."
+  fi
+  migrations="$(printf '%s\n' "${actual_migration_ids}" | wc -l | tr -d '[:space:]')"
   ejercicios="$(psql_scalar 'SELECT COUNT(*) FROM "Ejercicios";')"
   equipamientos="$(psql_scalar 'SELECT COUNT(*) FROM "Equipamientos";')"
   ej_eq="$(psql_scalar 'SELECT COUNT(*) FROM "EjercicioEquipamientos";')"
   sec_musc="$(psql_scalar 'SELECT COUNT(*) FROM "EjercicioGruposMuscularesSecundarios";')"
 
-  [[ "${migrations}" == "14" ]] || fail "[${phase}] Expected 14 applied migrations, found ${migrations}."
   [[ "${ejercicios}" == "37" ]] || fail "[${phase}] Expected 37 seeded exercises, found ${ejercicios}."
   [[ "${equipamientos}" == "24" ]] || fail "[${phase}] Expected 24 seeded equipment items, found ${equipamientos}."
   [[ "${ej_eq}" == "45" ]] || fail "[${phase}] Expected 45 exercise-equipment links, found ${ej_eq}."
