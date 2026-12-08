@@ -24,6 +24,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useAuthenticatedUser } from "@/features/auth/context/authenticated-user-context";
 import { useGlobalCoachStarter } from "@/features/coach/global/hooks/use-global-coach-conversation";
 import { GLOBAL_COACH_MAX_MESSAGE_CHARS } from "@/features/coach/global/types/global-coach.types";
+import { GlobalVoiceComposerLink } from "@/features/coach/global/voice/components/global-voice-composer-link";
 import type { RoutineSummary } from "@/features/routines/types/routine.types";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
 import {
@@ -193,6 +194,14 @@ export function HomeContent() {
         onSubmit={handleComposerSubmit}
         placeholder="Decime qué necesitás..."
         sendLabel="Enviar al Coach"
+        trailingSlot={
+          env.globalCoachVoiceEnabled ? (
+            <GlobalVoiceComposerLink
+              disabled={composerDisabled || isStarting}
+              href="/coach/voice"
+            />
+          ) : undefined
+        }
         value={draft}
       />
     );

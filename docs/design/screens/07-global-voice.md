@@ -1,6 +1,8 @@
 # Screen 07 — Global Coach · Global Voice V1 (Especificación de diseño e integración)
 
-**Estado:** Especificación aprobada (`03.D.0`). **Motor frontend `03.D.2` implementado (`useGlobalCoachVoice`, `useGlobalVoiceCapture`, `useGlobalVoicePlayback`, `globalVoiceReducer`, Route Handlers); pantalla inmersiva y accesos visuales planificados en `03.D.3`.**
+**Estado:** **Cerrada y aprobada visual y funcionalmente (`03.D.3`; `NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED=false` y `GlobalCoachVoice:Enabled=false` por defecto en configuración versionada).**
+- Rutas implementadas: `/coach/voice` y `/coach/c/[conversationId]/voice` (inmersivas sin Bottom Nav bajo sección `coach`, protegidas por `TrainingProfileGate`).
+- Componentes implementados: `GlobalVoiceView`, `GlobalVoiceComposerLink` (integrado en `ConversationComposer.trailingSlot` en Home, conversación existente y nueva conversación cuando el input está vacío y el flag de voz está activo) y mapeador puro `getGlobalVoiceVisualPresentation` (`global-coach-voice-ui.ts`).
 **Identidad:** Acero Térmico / Inteligencia en movimiento (`DESIGN.md`, `docs/design-system.md`).
 
 ---
@@ -27,7 +29,10 @@
 
 - **Header discreto:** botón volver/cerrar (`44×44 px`, libera recursos multimedia y regresa a la conversación o a `/home`), etiqueta contextual «Coach» y acción rápida a teclado («Escribir») que navega a `/coach/c/[conversationId]` (o `/coach/new` si aún no hay hilo).
 - **Centro protagonista:** `CoachEyes` (escala hero/medium) directamente sobre Obsidiana + `AudioWaveform` debajo (alimentada exclusivamente por energía real del micrófono durante `Recording` o salida real durante `Speaking`; oculta o en reposo sin energía falsa en el resto de los estados).
-- **Área de contenido conversacional:** muestra de forma progresiva la transcripción del usuario, la respuesta textual del Coach, chips de aclaración (interactivos si están pendientes, históricos si ya se resolvieron) y tarjetas estructuradas / CTA hacia Proposal Experience («Revisar rutina →» / «Revisar adaptación →»).
+- **Área de contenido conversacional:**
+  - **Respuestas breves** (`<= 220` caracteres, párrafo único, sin bloque estructurado/aclaración/propuesta): composición centrada verticalmente (`my-auto`), `CoachEyes` a `108 px` (`100 px` en alturas compactas), omisión del encabezado redundante «Listo para seguir», frase del usuario discreta, respuesta del Coach protagónica y botón «Escuchar de nuevo» junto a la respuesta cuando `canReplayAudio`.
+  - **Respuestas extensas o estructuradas:** alineación superior con scroll interno fluido (`h-[100dvh] overflow-hidden` en el shell + `min-h-0 flex-1 overflow-y-auto` en `<main>`) para mantener el dock inferior fijo sin recortes sobre métricas, aclaraciones o CTA de Proposal Experience («Revisar rutina →» / «Revisar adaptación →»).
+  - **Aclaraciones pendientes:** la etiqueta del dock inferior cambia a «Tocá para responder».
 - **Zona de controles inferiores:**
   - `VoiceMicButton` (`size="immersive"`, `76 px`) centrado como acción principal:
     - En `Idle` / `ResponseReady`: inicia grabación explícita (nunca auto-graba al entrar).

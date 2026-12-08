@@ -133,25 +133,27 @@ export function ConversationComposer({
           value={value}
         />
 
-        {trailingSlot}
-
-        <button
-          aria-label={isSending ? "Enviando consulta" : sendLabel}
-          className={cn(
-            "flex size-11 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-[var(--motion-standard)] ease-[var(--ease-precise)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100",
-            canSubmit
-              ? "bg-primary text-primary-foreground hover:bg-[color-mix(in_srgb,var(--primary)_92%,var(--background))] active:bg-primary-pressed"
-              : "cursor-not-allowed bg-surface-active text-text-muted",
-          )}
-          disabled={!canSubmit}
-          type="submit"
-        >
-          {isSending ? (
-            <Spinner className="size-4 text-text-muted" label="Enviando consulta" />
-          ) : (
-            <ArrowUp aria-hidden="true" size={18} strokeWidth={2.25} />
-          )}
-        </button>
+        {trailingSlot && trimmed.length === 0 && !isSending ? (
+          trailingSlot
+        ) : (
+          <button
+            aria-label={isSending ? "Enviando consulta" : sendLabel}
+            className={cn(
+              "flex size-11 shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-[var(--motion-standard)] ease-[var(--ease-precise)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100",
+              canSubmit
+                ? "bg-primary text-primary-foreground hover:bg-[color-mix(in_srgb,var(--primary)_92%,var(--background))] active:bg-primary-pressed"
+                : "cursor-not-allowed bg-surface-active text-text-muted",
+            )}
+            disabled={!canSubmit}
+            type="submit"
+          >
+            {isSending ? (
+              <Spinner className="size-4 text-text-muted" label="Enviando consulta" />
+            ) : (
+              <ArrowUp aria-hidden="true" size={18} strokeWidth={2.25} />
+            )}
+          </button>
+        )}
       </div>
 
       {showFooterRow ? (

@@ -1,6 +1,6 @@
 # Entrenate — Arquitectura de Global Voice V1 (Fase 03.D)
 
-**Estado:** **Fase `03.D.0` (`dff62e7`), Fase `03.D.1` (`2add567`) y Fase `03.D.2 — Frontend Voice Engine` cerradas** (`NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED=false` y `GlobalCoachVoice:Enabled=false` por defecto; sin pantalla visual definitiva todavía).
+**Estado:** **Fases `03.D.0` (`dff62e7`), `03.D.1` (`2add567`), `03.D.2` (`826451e`) y `03.D.3` cerradas y aprobadas visual y funcionalmente (`NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED=false` y `GlobalCoachVoice:Enabled=false` por defecto en configuración versionada). Siguiente hito: `03.D.4` (no iniciada).**
 **Principio rector:** Global Voice es una **modalidad de interacción** con Global Coach. No crea otro asistente, otro orquestador, otro historial ni otro motor deportivo.
 
 ---
@@ -110,3 +110,17 @@ sequenceDiagram
 | **03.D.2 — Frontend Voice Engine & Route Handlers** | Route Handlers Next.js (`/api/coach/global/voice/transcriptions` y `/speech`), servicio tipado, hook de captura/permisos/cancelación/limpieza (`useGlobalVoiceRecorder`), máquina de estados (incluyendo `TranscriptReview`, `RecoveringTurn`, `Interrupted`), reproducción segura + `PlaybackBlocked`, flag `NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED` (dependiente de `NEXT_PUBLIC_GLOBAL_COACH_ENABLED`). | `03.D.1` | `app/api/coach/global/voice/*`, `features/coach/global/voice/*` | Pruebas unitarias de máquina de estados, `clientTurnId`, cancelación, limpieza de recursos y flags `true`/`false`. |
 | **03.D.3 — Global Voice UI & Entry Points** | Rutas `/coach/voice` y `/coach/c/[conversationId]/voice`, adaptación `ConversationComposer.trailingSlot` (micrófono vacío vs. enviar con texto), pantalla inmersiva (`CoachEyes`, `AudioWaveform`, `VoiceMicButton`), envío directo + revisión opcional (y revisión obligatoria al alcanzar límite automático `30 s`), aclaraciones, tarjetas estructuradas y handoff a Proposal Experience. | `03.D.2` | `app/(app)/coach/voice/page.tsx`, `app/(app)/coach/c/[conversationId]/voice/page.tsx`, `features/coach/global/voice/components/*` | Creación diferida sin hilos vacíos, preservación `ConversationId` y `ClientTurnId`, 0 confirmaciones por voz, responsive 6 viewports. |
 | **03.D.4 — Voice Integration QA & Device Validation** | E2E completo (Home → voz → hilo nuevo, hilo existente, revisión opcional, aclaraciones, propuestas → revisión escrita, fallo TTS / `SpeechTextTooLong`, reinicio API, seguridad deportiva), matriz de latencias (STT/turno/TTS/TTFB), smoke test controlado con proveedores reales, costos/límites, accesibilidad y validación en hardware físico iOS Safari / Android Chrome. | `03.D.3` | `docs/qa/03d4-global-voice-integration-qa.md` + suites de regresión | Suites backend/frontend 100 % en verde, ambos flags (`true`/`false`), 0 fugas de `MediaStream`, informe de QA y bloqueantes de producción actualizados. |
+
+---
+
+## 7. Backlog obligatorio registrado para `03.E` (Calidad conversacional y personalidad)
+
+Observaciones recopiladas durante el uso real en `03.D.3` (no se modifica el límite de `600` caracteres de TTS ni se truncan respuestas para ocultar el problema):
+
+1. Respuestas excesivamente extensas (frecuentemente por encima del límite de `600` caracteres de TTS).
+2. Tono institucional y poco natural.
+3. Redundancia entre el texto de la respuesta y las tarjetas estructuradas.
+4. Uso innecesario de términos técnicos internos.
+5. Comprensión de referencias conversacionales (incluido el seguimiento contextual «¿Y la última vez?»).
+6. Resolución más amplia de expresiones coloquiales de ejercicios y variantes.
+7. Profundidad progresiva de las explicaciones (conciso por defecto, detalle a demanda).

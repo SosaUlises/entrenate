@@ -17,6 +17,7 @@ import { useTrainingProfileGate } from "@/features/training-profile/gate/trainin
 import { env } from "@/lib/env";
 import { useGlobalCoachStarter } from "../../hooks/use-global-coach-conversation";
 import { GLOBAL_COACH_MAX_MESSAGE_CHARS } from "../../types/global-coach.types";
+import { GlobalVoiceComposerLink } from "../../voice/components/global-voice-composer-link";
 import {
   clearComposerDraft,
   readComposerDraft,
@@ -117,6 +118,11 @@ export function GlobalCoachNewConversationView() {
           onSubmit={() => void handleSubmit()}
           placeholder="Decime qué necesitás..."
           sendLabel="Enviar mensaje"
+          trailingSlot={
+            env.globalCoachVoiceEnabled ? (
+              <GlobalVoiceComposerLink disabled={isStarting} href="/coach/voice" />
+            ) : undefined
+          }
           value={draft}
         />
       }

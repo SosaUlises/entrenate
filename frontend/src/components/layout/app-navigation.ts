@@ -52,7 +52,9 @@ export function isGlobalCoachConversationPath(pathname: string): boolean {
   const normalized = normalizePathname(pathname);
   return (
     /^\/coach\/c\/[^/]+$/.test(normalized) ||
+    /^\/coach\/c\/[^/]+\/voice$/.test(normalized) ||
     /^\/coach\/c\/[^/]+\/proposals\/[^/]+$/.test(normalized) ||
+    normalized === "/coach/voice" ||
     normalized === "/coach/history" ||
     normalized === "/coach/new"
   );

@@ -33,6 +33,7 @@ import {
 import { getClarificationDisplayAnswer } from "../utils/global-coach-structured";
 import { isValidUuid } from "../utils/global-coach-validation";
 import { GlobalCoachStructuredContent } from "./structured/global-coach-structured-content";
+import { GlobalVoiceComposerLink } from "../voice/components/global-voice-composer-link";
 
 export type GlobalCoachConversationViewProps = {
   conversationId: string;
@@ -153,6 +154,14 @@ export function GlobalCoachConversationView({
             onSubmit={() => void sendMessage()}
             placeholder="Decime qué necesitás..."
             sendLabel="Enviar mensaje"
+            trailingSlot={
+              env.globalCoachVoiceEnabled && hasValidId ? (
+                <GlobalVoiceComposerLink
+                  disabled={isSending || (isLoading && turns.length === 0 && !pendingTurn)}
+                  href={`/coach/c/${conversationId}/voice`}
+                />
+              ) : undefined
+            }
             value={draft}
           />
         )
