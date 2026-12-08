@@ -121,3 +121,23 @@ El dataset definitivo (`18` escenarios `E1-01`–`E1-18`) y el mismo runner (`Co
 | Suite completa `Entrenate.Infrastructure.UnitTests` (PostgreSQL 19 real) | `76 / 76` | **76 / 76** (`0` regresiones) |
 | Migraciones EF Core pendientes (`has-pending-model-changes`) | `0` | **0** (`exit code 0`) |
 | QA HTTP aislado `03.E.2` (Release `Entrenate.Api.exe` + PostgreSQL 19 desechable + guarda `0` llamadas externas) | N/A | **4 / 4 flujos** (`exit code 0`): guarda de incompatibilidad de equipamiento (`Casa` `0` equipo + rutina de barra → HTTP `200`, `proposal: null`), adaptación sin cambios, advertencias de Routine Proposal en `turn.answer`, y seguridad persistente (`0` mutaciones). |
+
+---
+
+## 8. Resultados determinísticos `03.E.3 — Coach Personality & Response Design` (sin llamadas pagas)
+
+- **Dataset versionado:** `backend/tests/Entrenate.Application.UnitTests/Coach/GlobalCoach/Evaluation/global-coach-03e3-personality-dataset.json` (**18 escenarios** `E3-01`–`E3-18`, evaluados con el normalizador TTS real `GlobalCoachSpeechTextNormalizer.Normalize(..., 600)`).
+- **Harness:** `GlobalCoachPersonalityEvaluationTests.cs` (`18` casos dataset + `4` regresiones de personalidad/tarjetas/no-truncamiento).
+
+### Comparativa Antes (`e663ac5`) vs. Después (`03.E.3`, 0 llamadas pagas)
+
+| Métrica / Suite | Baseline (`e663ac5`) | Post-implementación (`03.E.3`) |
+|---|---|---|
+| Dataset de comunicación y TTS `E3-01`–`E3-18` | **14 / 18** (`4` fallos reales: `E3-01` rutina 4D `509` chars listando todos los ejercicios, `E3-02` historial 5 sesiones `392` chars listando todas las fechas, `E3-03` jerga `"ventana acotada de hasta"`, `E3-11` símbolo `"→"` no apto para TTS) | **18 / 18** (`100 %`, `0` fallos; `18/18` `<= 600` chars normalizados TTS) |
+| Longitud normalizada TTS `ActiveRoutineQuery` (4 días × 4 ejercicios) | `509` chars | **`99` chars** (`-80,6 %`, tarjeta conserva 4 días y todos los ejercicios) |
+| Longitud normalizada TTS `TrainingHistoryQuery` (5 sesiones) | `392` chars | **`156` chars** (`-60,2 %`, tarjeta conserva las 5 sesiones) |
+| Regresiones `03.E.1` (`18/18`) + `03.E.2` (`18/18`) + Grounding (`25/25`) | `61 / 61` | **61 / 61** (`0` regresiones) |
+| Suite completa `Entrenate.Application.UnitTests` (Release) | `1113 / 1113` | **1135 / 1135** (`0` regresiones) |
+| Suite completa `Entrenate.Infrastructure.UnitTests` (PostgreSQL 19 real) | `76 / 76` | **76 / 76** (`0` regresiones) |
+| QA HTTP aislado (Release `Entrenate.Api.exe` + PostgreSQL 19 desechable) | `4 / 4` | **4 / 4 flujos** (`exit code 0`, `0` llamadas externas/pagas) |
+| Validación funcional manual del responsable del producto (separada de pruebas automatizadas) | N/A | **APROBADO** en rutina, progreso/continuidad, educación/profundidad, adaptación temporal, experiencia hablada y seguridad en hilo separado. |

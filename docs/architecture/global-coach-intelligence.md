@@ -191,3 +191,13 @@ Documentación arquitectónica completa en [`docs/architecture/global-coach-grou
 - **Advertencias obligatorias y coherencia texto-tarjeta:** `RoutinePlanning` y `SessionAdaptation` incluyen advertencias/diagnósticos, brecha de duración solicitada vs. estimada y redacción clara de adaptación sin cambios en `turn.answer`; `TrainingHistoryQuery` distingue `"sin series registradas"`; `ProgressQuery` distingue explícitamente `RIR null` de `RIR 0`. Las advertencias son audibles por voz cuando `turn.answer` es sintetizable dentro de `MaxSpokenChars = 600` (optimización de longitud y redundancia reservada a `03.E.3`).
 - **Guarda acotada de incompatibilidad de equipamiento:** `HandleSessionAdaptationAsync` protege únicamente ante `ArgumentException` de sesión adaptada vacía (sin capturar excepciones no relacionadas), devolviendo explicación fundamentada sin HTTP 500 (deuda prioritaria registrada en `SessionAdaptationProposalEngine` para gestionar `workingExercises.Count == 0`).
 - **Observabilidad:** `GlobalCoachDiagnostics.RecordGroundingValidation` emite métricas de baja cardinalidad sin PII ni prompts.
+
+---
+
+## 11. Estado de implementación `03.E.3 — Coach Personality & Response Design` (CERRADA Y APROBADA FUNCIONALMENTE)
+
+Especificación y detalle en [`docs/design/coach-personality.md`](../design/coach-personality.md). Validación funcional manual del responsable del producto **APROBADA** (consulta de rutina, progreso y continuidad, educación y profundidad, adaptación temporal, experiencia hablada y seguridad en hilo separado; registrada separadamente de las pruebas automatizadas). Implementado en backend (`Entrenate.Application/Coach/GlobalCoach/`), sin migraciones EF Core, sin cambios de motores deportivos, sin modificar frontend/Voice Engine/TTS (`MaxSpokenChars = 600`) ni llamadas pagas:
+
+- **`GlobalCoachPersonality` + `GlobalCoachResponseComposer`:** instrucciones adaptadas a modalidad (`GlobalCoachResponseMode`) y nivel de experiencia (`UserExperienceLevel`), eliminando la restricción fija de `"2 o 3 párrafos breves"` y reforzando profundidad progresiva, directividad y adecuación para voz.
+- **Reducción de redundancia texto-tarjeta en mensajes determinísticos:** `HandleActiveRoutineAsync` (`509` → `~99` chars en rutina 4D) y `HandleTrainingHistoryAsync` (`392` → `~156` chars en 5 sesiones) sintetizan `turn.answer` manteniendo `structuredContent.Highlights` intacto; `HandleRoutinePlanningAsync`, `HandleSessionAdaptationAsync`, `HandleOutOfScope` y `HandleGeneralGuidance` unifican voseo natural y puntuación apta para TTS preservando todas las advertencias obligatorias.
+- **`GroqGlobalCoachModelProvider` (`ReplyMaxOutputTokens = 900`, retry `2048`):** auditado y preservado intacto hasta validación real en `03.E.4`.

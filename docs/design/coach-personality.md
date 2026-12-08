@@ -1,6 +1,6 @@
 # Entrenate — Especificación de Personalidad, Profundidad Progresiva y Diseño de Respuestas del Coach (Fase 03.E.0)
 
-**Estado:** **APROBADA COMO ESPECIFICACIÓN (`03.E.0`) — Implementación reservada para `03.E.3 — Coach Personality & Response Design`.**  
+**Estado:** **CERRADA Y APROBADA FUNCIONALMENTE EN `03.E.3 — Coach Personality & Response Design`.**
 **Fuentes de verdad:** `PRODUCT.md`, `DESIGN.md`, `docs/coach.md`, `docs/architecture/global-coach-intelligence.md`, `docs/architecture/global-coach-voice.md`.
 
 ---
@@ -57,4 +57,17 @@ Regla de oro para voz y accesibilidad: **el mensaje textual debe entenderse sin 
 | **`exercise_progress`** | Conteos (analizados/comparables), badge de evidencia y explicación estática, acordeón «Cómo seguir». | Conclusión principal (tendencia o falta de comparables), carga de referencia, RIR vs. objetivo (diferenciando esfuerzo de rendimiento) y siguiente paso en 2–3 oraciones. | Comparabilidad, carga/RIR, esfuerzo ≠ pérdida de rendimiento y próximo paso. | Evitar respuestas LLM de 3 párrafos (~800 chars) que repiten `subtitle` + `highlights`. |
 | **`post_session_summary`** | Nombre del día, duración, ejercicios completados/total, series, enlace `/history/{id}`. | Análisis cualitativo de lo preguntado (qué salió bien, esfuerzo/RIR 0 ≠ bajo rendimiento, mejor serie, foco próxima sesión). | Conclusión cualitativa + aclaración esfuerzo ≠ bajo rendimiento. | En consulta general, evitar repetir literalmente `ejercicios` y `series` si no aporta contexto. |
 | **`routine_proposal`** | Estado en vivo, métricas (días, ejercicios, series totales, promedio/sesión), advertencias del planificador, CTA «Revisar rutina». | Qué se preparó (basado en perfil, días), si es viable, **mención breve si hay observaciones del planificador**, y que no se aplicó ningún cambio hasta confirmar. | Factibilidad, existencia de observaciones, **sin cambios aplicados aún**, confirmación explícita requerida. | **Brecha actual:** las advertencias del planificador solo aparecen en la tarjeta y son invisibles en voz. |
-| **`session_adaptation_proposal`** | Estado en vivo, «Entrenamiento sin cambios» o delta duración/ejercicios/cambios, advertencias `Diagnostics`, CTA «Revisar adaptación». | Día adaptado, cambio principal (tiempo/esfuerzo o sin cambios), **advertencias críticas de `Diagnostics`**, rutina base intacta, sesión no iniciada y confirmación explícita. | Día, ajuste principal, advertencias críticas, rutina base intacta y confirmación explícita. | **Brecha actual:** `proposal.Diagnostics` solo se muestran en la tarjeta y faltan en `turn.answer`; a la vez se repiten frases largas de duración estimada. |
+| **`session_adaptation_proposal`** | Estado en vivo, «Entrenamiento sin cambios» o delta duración/ejercicios/cambios, advertencias `Diagnostics`, CTA «Revisar adaptación». | Día adaptado, cambio principal (tiempo/esfuerzo o sin cambios), **advertencias críticas de `Diagnostics`**, rutina base intacta, sesión no iniciada y confirmación explícita. | Día, ajuste principal, advertencias críticas, rutina base intacta y confirmación explícita. | **Resuelto en `03.E.2`/`03.E.3`:** `Diagnostics`, brecha de tiempo y sin cambios en `turn.answer`; reemplazado `→` por lenguaje natural apto para TTS. |
+
+---
+
+## 5. Estado de implementación `03.E.3`
+
+- **`GlobalCoachPersonality.BuildReplySystemInstructions(responseMode, experienceLevel)`:** eliminada la regla rígida `"2 o 3 párrafos breves"`; incorporada adaptación por nivel de experiencia (`Principiante` / `Intermedio` / `Avanzado`), modalidad (`GroundedComposition` / `EducationalGeneralGuidance`), profundidad progresiva y prohibición explícita de fórmulas institucionales o motivación artificial.
+- **Mensajes determinísticos refinados (`GlobalCoachCapabilityHandlers`):**
+  - `ActiveRoutineQuery`: síntesis natural (`~99` chars en rutina 4D frente a `509` chars anteriores) preservando los 4 días y todos los ejercicios en `structuredContent.Highlights`.
+  - `TrainingHistoryQuery`: síntesis natural (`~156` chars en historial de 5 sesiones frente a `392` chars anteriores, sin `"ventana acotada de hasta..."`) preservando las 5 filas y `"sin series registradas"` en `structuredContent.Highlights`.
+  - `RoutinePlanning`, `SessionAdaptation`, `OutOfScope` y `GeneralGuidance`: redacción directa en voseo rioplatense natural, sin flechas simbólicas (`→` → `"a"`) y preservando intactas todas las advertencias obligatorias y la claridad de no-ejecución.
+- **Output tokens y reintentos (`GroqGlobalCoachModelProvider`):** auditado `ReplyMaxOutputTokens = 900` con reintento único hasta `2048` ante `ShouldRetryForOutputLimit`; conservado sin cambios en `03.E.3` por ausencia de llamadas reales al proveedor (optimización trasladada a `03.E.4`).
+- **Aprobación funcional del responsable del producto (validación manual, separada de pruebas automatizadas):** APROBADO en consulta de rutina, progreso y continuidad, educación y profundidad, adaptación temporal, experiencia hablada y seguridad en hilo separado.
+- **Pendiente para `03.E.4`:** evaluación generativa controlada con Groq y ElevenLabs reales sobre escenarios independientes.

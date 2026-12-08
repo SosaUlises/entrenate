@@ -124,3 +124,5 @@ Observaciones recopiladas durante el uso real en `03.D.3` (no se modifica el lí
 5. Comprensión de referencias conversacionales (incluido el seguimiento contextual «¿Y la última vez?»).
 6. Resolución más amplia de expresiones coloquiales de ejercicios y variantes.
 7. Profundidad progresiva de las explicaciones (conciso por defecto, detalle a demanda).
+
+> **Actualización `03.E.3`:** Se refinaron las respuestas determinísticas de `ActiveRoutineQuery`, `TrainingHistoryQuery`, `RoutinePlanning`, `SessionAdaptation`, `OutOfScope` y `GeneralGuidance` y las instrucciones de `GlobalCoachPersonality` manteniendo un único `turn.answer`, `MaxSpokenChars = 600` y sin truncamiento. El dataset `global-coach-03e3-personality-dataset.json` verifica la longitud tras `GlobalCoachSpeechTextNormalizer.Normalize` (`18/18` sintetizables dentro de `<= 600` chars); la reproducción real con ElevenLabs y Groq queda reservada a `03.E.4`.

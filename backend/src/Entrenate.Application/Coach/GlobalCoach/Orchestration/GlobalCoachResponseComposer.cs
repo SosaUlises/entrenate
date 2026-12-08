@@ -71,7 +71,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
             var reply = await _modelProvider.GenerateReplyAsync(
                 new GlobalCoachReplyRequest(
-                    SystemInstructions: GlobalCoachPersonality.BuildReplySystemInstructions(),
+                    SystemInstructions: GlobalCoachPersonality.BuildReplySystemInstructions(
+                        capabilityResult.GroundingContract?.ResponseMode,
+                        capabilityResult.GroundingContract?.UserExperienceLevel),
                     GroundedFactsJson: JsonSerializer.Serialize(capabilityResult.GroundedFacts, JsonOptions),
                     RecentTurns: recentTurns,
                     UserMessage: userMessage),

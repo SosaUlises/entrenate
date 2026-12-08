@@ -1,3 +1,5 @@
+using Entrenate.Domain.Enums;
+
 namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 {
     public enum GlobalCoachFactSource
@@ -78,7 +80,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         decimal? LatestExposureLoadKg = null,
         IReadOnlyList<int>? LatestExposureReps = null,
         IReadOnlyList<int>? LatestExposureRirValues = null,
-        IReadOnlyList<string>? AuthorizedDates = null);
+        IReadOnlyList<string>? AuthorizedDates = null,
+        NivelExperiencia? UserExperienceLevel = null);
 
     public sealed record GlobalCoachGroundingValidationResult(
         bool IsValid,

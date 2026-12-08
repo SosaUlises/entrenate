@@ -88,7 +88,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 GlobalCoachIntent.SessionAdaptation => await HandleSessionAdaptationAsync(conversationId, turnId, routing, userMessage, snapshot, currentState, cancellationToken),
                 GlobalCoachIntent.ClarificationNeeded => HandleClarificationNeeded(routing, currentState),
                 GlobalCoachIntent.OutOfScope => HandleOutOfScope(userMessage),
-                _ => HandleGeneralGuidance(modelContext, userMessage, currentState)
+                _ => HandleGeneralGuidance(modelContext, userMessage, currentState, snapshot.Profile?.ExperienceLevel)
             };
 
             if (result.UpdatedState is not null)
@@ -274,8 +274,22 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     $"Día {d.Order}: {d.Name} ({d.ExerciseCount} {(d.ExerciseCount == 1 ? "ejercicio" : "ejercicios")})"))
                 .ToArray();
 
+            var dayNames = snapshot.ActiveRoutine.Days
+                .OrderBy(d => d.Order)
+                .Select(d => d.Name)
+                .Where(n => !string.IsNullOrWhiteSpace(n))
+                .ToArray();
+
+            var daysSummary = dayNames.Length switch
+            {
+                0 => string.Empty,
+                1 => $": {dayNames[0]}",
+                <= 4 => $": {string.Join(", ", dayNames[..^1])} y {dayNames[^1]}",
+                _ => string.Empty
+            };
+
             var answer = $"Tu rutina activa es «{snapshot.ActiveRoutine.Name}» y tiene {snapshot.ActiveRoutine.TotalDays} " +
-                $"{(snapshot.ActiveRoutine.TotalDays == 1 ? "día" : "días")}. {string.Join(" · ", dayHighlights)}.";
+                $"{(snapshot.ActiveRoutine.TotalDays == 1 ? "día" : "días")}{daysSummary}.";
 
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: answer,
@@ -366,8 +380,18 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 })
                 .ToArray();
 
-            var answer = $"Revisé tus últimas {history.Sessions.Count} sesiones completadas (ventana acotada de hasta {history.AppliedLimit} sesiones recientes): " +
-                $"{string.Join("; ", highlights)}. Si necesitás consultar sesiones anteriores a esta ventana, podés ver el historial completo.";
+            var latestSession = history.Sessions[0];
+            var latestLabel = string.IsNullOrWhiteSpace(latestSession.RoutineDayName) ? "Entrenamiento" : latestSession.RoutineDayName;
+            var latestDate = (latestSession.CompletedAtUtc ?? latestSession.StartedAtUtc).ToString("dd/MM/yyyy");
+            var latestSetsText = latestSession.CompletedSets == 0
+                ? "sin series registradas"
+                : latestSession.CompletedSets == 1
+                    ? "1 serie"
+                    : $"{latestSession.CompletedSets} series";
+
+            var answer = history.Sessions.Count == 1
+                ? $"Tenés 1 entrenamiento completado reciente: {latestLabel} el {latestDate} ({latestSetsText})."
+                : $"Tenés {history.Sessions.Count} entrenamientos completados recientes (muestro hasta los últimos {history.AppliedLimit}). El último fue {latestLabel} el {latestDate} ({latestSetsText}).";
 
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: answer,
@@ -478,6 +502,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 progress,
                 exposures,
                 grounding,
+                snapshot.Profile?.ExperienceLevel,
                 cancellationToken);
 
             return new GlobalCoachCapabilityExecutionResult(
@@ -898,8 +923,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 : string.Empty;
 
             var answer = summary.IsFeasible
-                ? $"Preparé una propuesta de rutina basada en tu perfil ({proposal.Days.Count} días por semana) para que la revises.{warningSuffix} Todavía no se creó ni modificó ninguna rutina; podés ver el detalle completo y confirmarla o cancelarla explícitamente."
-                : $"Generé una propuesta basada en tu perfil, pero con la configuración actual no es viable y no puede confirmarse. Revisá tu perfil o equipamiento disponible antes de intentarlo de nuevo.";
+                ? $"Preparé una propuesta de rutina de {proposal.Days.Count} días por semana basada en tu perfil.{warningSuffix} Todavía no se creó ni modificó ninguna rutina: revisá el detalle para confirmarla o cancelarla."
+                : $"Con tu configuración actual la rutina no es viable y no puede confirmarse. Revisá tu perfil o equipamiento disponible antes de volver a intentarlo.";
 
             var structured = new GlobalCoachStructuredContentDto(
                 SchemaVersion: 1,
@@ -1336,13 +1361,13 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 var diagDetail = diagnosticMessages.Length > 0
                     ? $" Aviso: {string.Join(" ", diagnosticMessages)}"
                     : string.Empty;
-                answer = $"Evalué la adaptación para «{resolvedDay.Name}», pero con estas restricciones no resultó viable y no puede confirmarse.{diagDetail} Podés ajustar el tiempo o el equipamiento para generar otra propuesta.";
+                answer = $"Evalué «{resolvedDay.Name}», pero con estas restricciones la adaptación no resultó viable y no puede confirmarse.{diagDetail} Probá ajustar el tiempo o el equipamiento.";
             }
             else
             {
                 var core = proposal.Changes.Count == 0
                     ? $"Evalué «{resolvedDay.Name}»{effortNote} y no hizo falta modificar ejercicios ni series: el entrenamiento queda sin cambios (~{adaptMin} min estimados)."
-                    : $"Preparé una propuesta de adaptación para «{resolvedDay.Name}»{effortNote} (~{origMin} min estimados originales → ~{adaptMin} min estimados adaptados, con {proposal.Changes.Count} {(proposal.Changes.Count == 1 ? "ajuste" : "ajustes")}).";
+                    : $"Preparé una adaptación para «{resolvedDay.Name}»{effortNote} (de ~{origMin} a ~{adaptMin} min estimados, con {proposal.Changes.Count} {(proposal.Changes.Count == 1 ? "ajuste" : "ajustes")}).";
 
                 var durationGapNote = mergedMinutes.HasValue && adaptMin > mergedMinutes.Value
                     ? $" Aviso: la duración estimada (~{adaptMin} min) supera los {mergedMinutes.Value} min solicitados."
@@ -1352,7 +1377,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ? $" Avisos importantes: {string.Join(" ", diagnosticMessages)}"
                     : string.Empty;
 
-                answer = $"{core}{durationGapNote}{diagNote} La duración es estimada y tu rutina original no se modifica. Todavía no inicié la sesión; podés revisarla y confirmarla o cancelarla explícitamente.";
+                answer = $"{core}{durationGapNote}{diagNote} Tu rutina original no se modifica y todavía no inicié la sesión; revisala para confirmarla o cancelarla.";
             }
 
             var structured = new GlobalCoachStructuredContentDto(
@@ -1558,7 +1583,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 : null;
 
             return new GlobalCoachCapabilityExecutionResult(
-                DeterministicFallbackAnswer: "Eso queda fuera de lo que puedo cubrir acá. Puedo ayudarte con dudas de entrenamiento de fuerza e hipertrofia, tu rutina activa, tu progreso por ejercicio y el análisis de tus sesiones completadas. Si se trata de dolor, lesión o un tema médico, consultá con un profesional de salud.",
+                DeterministicFallbackAnswer: "Eso queda fuera de lo que puedo cubrir acá. Puedo ayudarte con entrenamiento de fuerza e hipertrofia, tu rutina, tu progreso o tus sesiones. Si hay dolor, lesión o un tema médico, consultá con un profesional de salud.",
                 SkipLlmComposer: true,
                 GroundedFacts: null,
                 StructuredContent: null,
@@ -1573,7 +1598,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         private static GlobalCoachCapabilityExecutionResult HandleGeneralGuidance(
             GlobalCoachModelContext modelContext,
             string userMessage,
-            GlobalCoachStructuredState? currentState)
+            GlobalCoachStructuredState? currentState,
+            NivelExperiencia? experienceLevel)
         {
             var hasSafety = GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage);
             var pendingSafety = hasSafety
@@ -1581,7 +1607,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 : null;
 
             return new GlobalCoachCapabilityExecutionResult(
-                DeterministicFallbackAnswer: "Puedo orientarte con conceptos de entrenamiento de fuerza e hipertrofia o ayudarte a revisar tu rutina, historial y progreso registrado en Entrenate.",
+                DeterministicFallbackAnswer: "Puedo ayudarte con conceptos de entrenamiento de fuerza e hipertrofia, o revisar tu rutina, historial y progreso.",
                 SkipLlmComposer: false,
                 GroundedFacts: new
                 {
@@ -1607,7 +1633,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     Facts: [],
                     AllowedClaims: ["general_strength_education"],
                     ForbiddenClaims: ["fabricated_user_record", "confirmed_execution", "clinical_diagnosis"],
-                    Warnings: []));
+                    Warnings: [],
+                    UserExperienceLevel: experienceLevel));
         }
 
         private async Task<GlobalCoachGroundingContract> BuildProgressGroundingContractAsync(
@@ -1615,6 +1642,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             Entrenate.Application.Coach.Progress.DTOs.CoachProgressDto progress,
             GlobalCoachExerciseExposuresContext? exposures,
             GlobalCoachProgressGroundingBundle grounding,
+            NivelExperiencia? experienceLevel,
             CancellationToken cancellationToken)
         {
             var authorizedLoads = new HashSet<decimal>();
@@ -1722,7 +1750,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 LatestExposureLoadKg: latestExposureLoadKg,
                 LatestExposureReps: latestExposureReps.Count > 0 ? latestExposureReps.ToArray() : null,
                 LatestExposureRirValues: latestExposureRirs.Count > 0 ? latestExposureRirs.ToArray() : null,
-                AuthorizedDates: authorizedDates.ToArray());
+                AuthorizedDates: authorizedDates.ToArray(),
+                UserExperienceLevel: experienceLevel);
         }
 
         private static bool IsEmptyAdaptedSessionException(ArgumentException ex)
