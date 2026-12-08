@@ -281,11 +281,30 @@ jobs:
             exit 1
           fi
 
-          APPLIED_COUNT="$(docker exec "${PG_CONTAINER}" psql -U "${PG_USER}" -d "${PG_DB}" -tAc 'SELECT COUNT(*) FROM "__EFMigrationsHistory";' | tr -d '[:space:]')"
-          TABLE_COUNT="$(docker exec "${PG_CONTAINER}" psql -U "${PG_USER}" -d "${PG_DB}" -tAc "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';" | tr -d '[:space:]')"
+          # Compare exact migration IDs, not a hardcoded count.
+          EXPECTED_MIGRATIONS="$(printf '%s\n' "${MIGRATIONS_LIST}" | sed -nE 's/^([0-9]{14}_[[:alnum:]_]+)$/\1/p' | LC_ALL=C sort -u)"
+          APPLIED_MIGRATIONS="$(docker exec "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U "${PG_USER}" -d "${PG_DB}" -tAc 'SELECT "MigrationId" FROM "__EFMigrationsHistory";' | LC_ALL=C sort -u)"
+          [[ -n "${EXPECTED_MIGRATIONS}" ]] || { echo "::error::No migration IDs found in EF Core output."; exit 1; }
+          if ! diff -u <(printf '%s\n' "${EXPECTED_MIGRATIONS}") <(printf '%s\n' "${APPLIED_MIGRATIONS}"); then
+            echo "::error::Applied migration IDs do not match the EF Core project."
+            exit 1
+          fi
 
-          [[ "${APPLIED_COUNT}" == "14" ]] || { echo "::error::Expected 14 migrations in __EFMigrationsHistory, found ${APPLIED_COUNT}."; exit 1; }
-          [[ "${TABLE_COUNT}" == "26" ]] || { echo "::error::Expected 26 public tables, found ${TABLE_COUNT}."; exit 1; }
+          # The current EF model snapshot maps all application tables to public.
+          # Compare names, including EF's migration history, so new mapped tables
+          # are validated automatically and missing/unexpected tables fail the check.
+          SNAPSHOT=backend/src/Entrenate.Infrastructure/Persistence/Migrations/EntrenateDbContextModelSnapshot.cs
+          MODEL_TABLES="$(sed -nE 's/^[[:space:]]*.*\.ToTable\("([^"]+)", \(string\)null\);[[:space:]]*$/\1/p' "${SNAPSHOT}")"
+          [[ -n "${MODEL_TABLES}" ]] || { echo "::error::No public table mappings found in EF Core model snapshot."; exit 1; }
+          EXPECTED_TABLES="$(printf '%s\n' "${MODEL_TABLES}" '__EFMigrationsHistory' | LC_ALL=C sort -u)"
+          ACTUAL_TABLES="$(docker exec "${PG_CONTAINER}" psql -v ON_ERROR_STOP=1 -U "${PG_USER}" -d "${PG_DB}" -tAc "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE';" | LC_ALL=C sort -u)"
+          if ! diff -u <(printf '%s\n' "${EXPECTED_TABLES}") <(printf '%s\n' "${ACTUAL_TABLES}"); then
+            echo "::error::Public database tables do not match the EF Core model snapshot."
+            exit 1
+          fi
+
+          APPLIED_COUNT="$(printf '%s\n' "${APPLIED_MIGRATIONS}" | wc -l | tr -d '[:space:]')"
+          TABLE_COUNT="$(printf '%s\n' "${ACTUAL_TABLES}" | wc -l | tr -d '[:space:]')"
 
           echo "Explicit EF Core migrations applied over TLS: ${APPLIED_COUNT} migrations, ${TABLE_COUNT} tables, 0 pending."
           printf 'EF_MIGRATIONS=%s applied, 0 pending, %s tables\n' "${APPLIED_COUNT}" "${TABLE_COUNT}" >> "${EVIDENCE_FILE}"
