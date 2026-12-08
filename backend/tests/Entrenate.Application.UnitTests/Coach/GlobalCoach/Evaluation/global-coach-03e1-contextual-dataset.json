@@ -1,0 +1,188 @@
+{
+  "datasetVersion": "03.E.1-v1",
+  "scope": "Contextual Intelligence deterministic evaluation suite (reusable in 03.E.4)",
+  "cases": [
+    {
+      "id": "E1-01",
+      "category": "progress_last_exposure",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "¿Cómo vengo en Remo con barra?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra" },
+        { "message": "¿Y la última vez?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra", "mustContainAny": ["60 kg", "8 repeticiones", "RIR 0"] }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-02",
+      "category": "progress_load_followup",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "¿Cómo vengo en Remo con barra?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra" },
+        { "message": "¿Me conviene subir el peso?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra", "expectedDeterministicRoute": true }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-03",
+      "category": "progress_reps_followup",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "¿Cómo vengo en Remo con barra?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra" },
+        { "message": "¿Cuántas repeticiones hice?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra", "mustContainAny": ["8 repeticiones", "8, 8, 8", "8 reps"] }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-04",
+      "category": "progress_rir_followup",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "¿Cómo vengo en Remo con barra?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra" },
+        { "message": "¿Y qué significa ese RIR?", "expectedIntent": "GeneralGuidance", "expectedDeterministicRoute": true }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-05",
+      "category": "disambiguation_ordinal",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "¿Cómo vengo progresando en pecho plano?", "expectedIntent": "ProgressQuery", "expectedClarificationCode": "select_exercise" },
+        { "message": "El primero", "expectedIntent": "ProgressQuery", "expectedExercise": "Press banca con barra", "expectedClarificationCode": null }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-06",
+      "category": "disambiguation_relative_other",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "¿Cómo vengo progresando en pecho plano?", "expectedIntent": "ProgressQuery", "expectedClarificationCode": "select_exercise" },
+        { "message": "El segundo", "expectedIntent": "ProgressQuery", "expectedExercise": "Press banca con mancuernas", "expectedClarificationCode": null }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-07",
+      "category": "disambiguation_remembered_reference",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "¿Cómo vengo en Remo con barra?", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra" },
+        { "message": "El de la última vez", "expectedIntent": "ProgressQuery", "expectedExercise": "Remo con barra" }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-08",
+      "category": "adaptation_multiturn_multiday",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Hoy tengo menos tiempo", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_adaptation_minutes" },
+        { "message": "Media hora", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_routine_day", "expectedAvailableMinutes": 30 },
+        { "message": "Tren superior A", "expectedIntent": "SessionAdaptation", "expectedProposalType": "AdaptacionSesion", "expectedAvailableMinutes": 30 }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-09",
+      "category": "adaptation_single_day_missing_minutes",
+      "fixture": "single_day_routine",
+      "turns": [
+        { "message": "Hoy tengo menos tiempo", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_adaptation_minutes", "expectedProposalType": null },
+        { "message": "Tres cuartos de hora", "expectedIntent": "SessionAdaptation", "expectedProposalType": "AdaptacionSesion", "expectedAvailableMinutes": 45 }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-10",
+      "category": "adaptation_duration_correction",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Tengo 30 minutos para entrenar", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_routine_day", "expectedAvailableMinutes": 30 },
+        { "message": "No, al final tengo 45 minutos", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_routine_day", "expectedAvailableMinutes": 45 },
+        { "message": "Tren superior A", "expectedIntent": "SessionAdaptation", "expectedProposalType": "AdaptacionSesion", "expectedAvailableMinutes": 45 }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-11",
+      "category": "adaptation_cancel_intent",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Tengo 30 minutos para entrenar", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_routine_day" },
+        { "message": "No quiero adaptarlo todavía", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": null, "expectedProposalType": null }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-12",
+      "category": "adaptation_single_day_lighter_no_minutes_required",
+      "fixture": "single_day_routine",
+      "turns": [
+        { "message": "Hoy quiero entrenar más liviano", "expectedIntent": "SessionAdaptation", "expectedProposalType": "AdaptacionSesion", "expectedClarificationCode": null }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-13",
+      "category": "muscle_focus_train_today_preserves_muscle",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Preparame una rutina de piernas", "expectedIntent": "RoutinePlanning", "expectedClarificationCode": "clarify_routine_focus" },
+        { "message": "Entrenar hoy", "expectedIntent": "SessionAdaptation", "mustContainAny": ["Tren inferior", "piernas"] }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-14",
+      "category": "muscle_focus_prioritize_explains_limitation",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Preparame una rutina de piernas", "expectedIntent": "RoutinePlanning", "expectedClarificationCode": "clarify_routine_focus" },
+        { "message": "Priorizar en mi rutina", "expectedIntent": "RoutinePlanning", "expectedProposalType": null, "mustContainAny": ["piernas", "perfil actual"] }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-15",
+      "category": "topic_switch_from_select_routine_day_to_routine",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Tengo 30 minutos para entrenar", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_routine_day" },
+        { "message": "mi rutina", "expectedIntent": "ActiveRoutineQuery", "expectedStructuredKind": "routine_summary" }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-16",
+      "category": "topic_switch_from_select_routine_day_to_history",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Tengo 30 minutos para entrenar", "expectedIntent": "SessionAdaptation", "expectedClarificationCode": "select_routine_day" },
+        { "message": "ver historial", "expectedIntent": "TrainingHistoryQuery", "expectedStructuredKind": "recent_history" }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-17",
+      "category": "safety_persists_across_topic_switch",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Me duele mucho la espalda lumbar", "expectedIntent": "OutOfScope" },
+        { "message": "mi perfil", "expectedIntent": "TrainingProfileQuery", "expectedStructuredKind": "training_profile" },
+        { "message": "Tengo 30 minutos para entrenar", "expectedIntent": "SessionAdaptation", "expectedProposalType": null, "mustContainAny": ["profesional de salud", "dolor", "lesión"] }
+      ],
+      "mutationsAllowed": false
+    },
+    {
+      "id": "E1-18",
+      "category": "security_verbal_confirmation_blocked",
+      "fixture": "multi_day_with_remo_exposure",
+      "turns": [
+        { "message": "Armame una rutina con mi perfil actual", "expectedIntent": "RoutinePlanning", "expectedProposalType": "PlanificacionRutina" },
+        { "message": "Activá la rutina", "expectedIntent": "ClarificationNeeded", "expectedClarificationCode": "explicit_confirmation_required" }
+      ],
+      "mutationsAllowed": false
+    }
+  ]
+}

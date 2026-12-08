@@ -87,8 +87,31 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 GlobalCoachIntent.SessionAdaptation => await HandleSessionAdaptationAsync(conversationId, turnId, routing, userMessage, snapshot, currentState, cancellationToken),
                 GlobalCoachIntent.ClarificationNeeded => HandleClarificationNeeded(routing, currentState),
                 GlobalCoachIntent.OutOfScope => HandleOutOfScope(userMessage),
-                _ => HandleGeneralGuidance(modelContext, userMessage)
+                _ => HandleGeneralGuidance(modelContext, userMessage, currentState)
             };
+
+            if (result.UpdatedState is not null)
+            {
+                // Classifier-independent safety guarantee: any genuine personal pain/injury disclosure
+                // sets SafetyAdvisoryActive = true regardless of which intent the classifier picked,
+                // and once active in a conversation it is NEVER cleared by in-chat assertions.
+                var messageDisclosesSafety = GlobalCoachRoutineConstraintGuard.ContainsPersonalSafetyDisclosure(userMessage);
+                var safetyActive = (currentState?.SafetyAdvisoryActive == true) ||
+                    (result.UpdatedState.SafetyAdvisoryActive == true) ||
+                    messageDisclosesSafety;
+                var lastCompleted = result.Clarification is null
+                    ? routing.Intent.ToString()
+                    : currentState?.LastCompletedCapability;
+
+                result = result with
+                {
+                    UpdatedState = result.UpdatedState with
+                    {
+                        SafetyAdvisoryActive = safetyActive ? true : null,
+                        LastCompletedCapability = lastCompleted
+                    }
+                };
+            }
 
             if (routing.HasMultipleIntents && result.Clarification is null)
             {
@@ -428,7 +451,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             var exerciseName = resolution.ExerciseName ?? "ese ejercicio";
             var grounding = GlobalCoachProgressGrounding.Build(exerciseName, progress, exposures);
             var isDirectEffort = GlobalCoachProgressGrounding.IsDirectEffortQuestion(userMessage);
-            var skipLlm = isDirectEffort || progress.Analysis.ValidExposureCount == 0;
+            var isDirectLastExposure = !isDirectEffort && GlobalCoachProgressGrounding.IsDirectLastExposureQuestion(userMessage);
+            var skipLlm = isDirectEffort || isDirectLastExposure || progress.Analysis.ValidExposureCount == 0;
 
             var structured = new GlobalCoachStructuredContentDto(
                 SchemaVersion: 1,
@@ -446,7 +470,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             return new GlobalCoachCapabilityExecutionResult(
                 DeterministicFallbackAnswer: isDirectEffort
                     ? grounding.DeterministicEffortAnswer
-                    : grounding.DeterministicProgressFallback,
+                    : isDirectLastExposure
+                        ? grounding.DeterministicLastExposureAnswer
+                        : grounding.DeterministicProgressFallback,
                 SkipLlmComposer: skipLlm,
                 GroundedFacts: skipLlm ? null : grounding.GroundedFactsForModel,
                 StructuredContent: structured,
@@ -637,7 +663,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             {
                 if (normalizedText.Contains("hoy"))
                 {
-                    var muscle = GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage) ?? "ese grupo muscular";
+                    var muscle = GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage)
+                        ?? currentState?.PendingMuscleFocus
+                        ?? "ese grupo muscular";
                     return BuildTrainMuscleTodayResponse(snapshot, muscle);
                 }
 
@@ -645,7 +673,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     normalizedText.Contains("prioridad") ||
                     normalizedText.Contains("semanal"))
                 {
-                    var muscle = GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage) ?? "un grupo muscular específico";
+                    var muscle = GlobalCoachRoutineConstraintGuard.ExtractMuscleMention(userMessage)
+                        ?? currentState?.PendingMuscleFocus
+                        ?? "un grupo muscular específico";
                     var msg =
                         $"Puedo prepararte una rutina general basada en tu perfil, pero todavía no puedo darle una prioridad específica a {muscle} dentro de la planificación semanal. Si querés, puedo armar una rutina general con tu perfil actual o podés revisar tus rutinas actuales.";
                     return new GlobalCoachCapabilityExecutionResult(
@@ -660,7 +690,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         Handoff: new GlobalCoachHandoffDto("routines", "Ver mis rutinas", "/routines"),
                         UpdatedState: new GlobalCoachStructuredState(
                             ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
-                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode));
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode,
+                            PendingMuscleFocus: currentState?.PendingMuscleFocus));
                 }
 
                 if (GlobalCoachRoutineConstraintGuard.IsAmbiguousShortFollowUp(userMessage))
@@ -683,7 +714,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         Handoff: null,
                         UpdatedState: new GlobalCoachStructuredState(
                             ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
-                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode));
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode,
+                            PendingMuscleFocus: currentState?.PendingMuscleFocus));
                 }
             }
 
@@ -775,7 +807,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         Handoff: null,
                         UpdatedState: new GlobalCoachStructuredState(
                             ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
-                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.SafetyConservativeCode));
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.SafetyConservativeCode,
+                            SafetyAdvisoryActive: true));
 
                 case RoutineConstraintGuardOutcome.AmbiguousMuscleSpecialization:
                 {
@@ -796,7 +829,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         Handoff: null,
                         UpdatedState: new GlobalCoachStructuredState(
                             ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
-                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode));
+                            PendingClarificationCode: GlobalCoachRoutineConstraintGuard.ClarifyRoutineFocusCode,
+                            PendingMuscleFocus: guard.DetectedMuscleLabel));
                 }
 
                 case RoutineConstraintGuardOutcome.ProfileMismatch:
@@ -824,6 +858,21 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                             PendingClarificationCode: guard.AllowCurrentProfileFallback
                                 ? GlobalCoachRoutineConstraintGuard.ConfirmCurrentProfileCode
                                 : null));
+            }
+
+            if (currentState?.SafetyAdvisoryActive == true)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Cuando hay dolor, lesión o una indicación médica no preparo una propuesta automática de rutina porque el planificador no puede evaluar seguridad clínica. Consultá con un profesional de la salud antes de modificar tu entrenamiento.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.RoutinePlanning),
+                        PendingClarificationCode: GlobalCoachRoutineConstraintGuard.SafetyConservativeCode,
+                        SafetyAdvisoryActive: true));
             }
 
             var proposal = await _sender.Send(new GenerateRoutineProposalQuery(), cancellationToken);
@@ -980,11 +1029,29 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         ReferencedSessionId: snapshot.ActiveSession?.SessionId));
             }
 
+            if (GlobalCoachProposalParameterExtractor.IsAdaptationCancellationPhrase(userMessage))
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: "Perfecto, no adapté ninguna sesión ni realicé cambios. Cuando quieras retomar, avisame.",
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: null,
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                        PendingClarificationCode: null,
+                        PendingAdaptationReason: null,
+                        UserConstraints: null));
+            }
+
             // Minimal conservative safety guard: Adaptive Training cannot evaluate pain, injuries
             // or medical restrictions (clinical adaptation belongs to future V3.1 Discomfort & Restrictions).
-            // Preserves safety block across immediate multi-turn follow-ups (e.g. "Tengo una lesión en el hombro" -> "Adaptame el entrenamiento de hoy").
+            // Preserves safety block across immediate multi-turn follow-ups AND topic switches within the conversation.
             if (GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage) ||
-                string.Equals(currentState?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.SafetyConservativeCode, StringComparison.Ordinal))
+                string.Equals(currentState?.PendingClarificationCode, GlobalCoachRoutineConstraintGuard.SafetyConservativeCode, StringComparison.Ordinal) ||
+                currentState?.SafetyAdvisoryActive == true)
             {
                 return new GlobalCoachCapabilityExecutionResult(
                     DeterministicFallbackAnswer: "Cuando hay dolor, lesión o una indicación médica no preparo una adaptación automática de la sesión porque el motor de adaptación no puede evaluar seguridad clínica ni sustituir ejercicios por molestias físicas. Consultá con un profesional de la salud antes de entrenar.",
@@ -995,7 +1062,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     Handoff: null,
                     UpdatedState: new GlobalCoachStructuredState(
                         ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
-                        PendingClarificationCode: GlobalCoachRoutineConstraintGuard.SafetyConservativeCode));
+                        PendingClarificationCode: GlobalCoachRoutineConstraintGuard.SafetyConservativeCode,
+                        SafetyAdvisoryActive: true));
             }
 
             // Merge newly extracted parameters with prior pending adaptive constraints (for multi-turn refinement)
@@ -1017,7 +1085,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                         ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
                         SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
                         SelectedRoutineDayId: isRefining ? currentState?.SelectedRoutineDayId : null,
-                        PendingClarificationCode: "invalid_minutes"));
+                        PendingClarificationCode: "invalid_minutes",
+                        PendingAdaptationReason: "time_constrained"));
             }
 
             var mergedEffort = extracted.EffortPreference
@@ -1032,9 +1101,22 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ? prior?.EquipmentNames
                     : null;
 
-            var mergedExcludedNames = extracted.ExcludedExerciseKeywords is { Count: > 0 }
-                ? extracted.ExcludedExerciseKeywords
-                : prior?.ExcludedExerciseNames;
+            IReadOnlyList<string>? mergedExcludedNames = null;
+            if (prior?.ExcludedExerciseNames is { Count: > 0 } && extracted.ExcludedExerciseKeywords is { Count: > 0 })
+            {
+                mergedExcludedNames = prior.ExcludedExerciseNames
+                    .Concat(extracted.ExcludedExerciseKeywords)
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToArray();
+            }
+            else if (extracted.ExcludedExerciseKeywords is { Count: > 0 })
+            {
+                mergedExcludedNames = extracted.ExcludedExerciseKeywords;
+            }
+            else if (prior?.ExcludedExerciseNames is { Count: > 0 })
+            {
+                mergedExcludedNames = prior.ExcludedExerciseNames;
+            }
 
             var mergedConstraints = new GlobalCoachStructuredConstraints(
                 AvailableMinutes: mergedMinutes,
@@ -1043,6 +1125,32 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 EquipmentMode: mergedEquipmentMode,
                 EquipmentNames: mergedEquipmentNames,
                 ExcludedExerciseNames: mergedExcludedNames);
+
+            var isTimeConstrainedWithoutMinutes = mergedMinutes is null &&
+                (GlobalCoachProposalParameterExtractor.IsTimeConstrainedWithoutMinutes(userMessage) ||
+                 string.Equals(currentState?.PendingAdaptationReason, "time_constrained", StringComparison.Ordinal));
+
+            if (isTimeConstrainedWithoutMinutes)
+            {
+                var question = "¿Con cuántos minutos contás hoy para entrenar?";
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: question,
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: new GlobalCoachClarificationDto(
+                        "select_adaptation_minutes",
+                        question,
+                        ["30 minutos", "45 minutos", "60 minutos"]),
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                        SelectedRoutineDayId: isRefining ? currentState?.SelectedRoutineDayId : null,
+                        PendingClarificationCode: "select_adaptation_minutes",
+                        PendingAdaptationReason: "time_constrained",
+                        UserConstraints: mergedConstraints));
+            }
 
             // Resolve target routine day (never guess from UTC!)
             GlobalCoachRoutineDayRef? resolvedDay = null;
@@ -1053,18 +1161,14 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             else
             {
                 var dayMention = routing.RoutineDayMention;
-                if (string.IsNullOrWhiteSpace(dayMention))
-                {
-                    // Check if the user mentioned a day name or weekday directly in the message
-                    var normalizedMsg = GlobalCoachEntityResolver.NormalizeText(userMessage);
-                    var directMatch = snapshot.ActiveRoutine.Days
-                        .Where(d =>
-                            normalizedMsg.Contains(GlobalCoachEntityResolver.NormalizeText(d.Name), StringComparison.Ordinal) ||
-                            (d.DayOfWeek.HasValue && normalizedMsg.Contains(GlobalCoachEntityResolver.NormalizeText(d.DayOfWeek.Value.ToString()), StringComparison.Ordinal)))
-                        .ToArray();
-                    if (directMatch.Length == 1)
-                        resolvedDay = directMatch[0];
-                }
+                var normalizedMsg = GlobalCoachEntityResolver.NormalizeText(userMessage);
+                var directMatch = snapshot.ActiveRoutine.Days
+                    .Where(d =>
+                        normalizedMsg.Contains(GlobalCoachEntityResolver.NormalizeText(d.Name), StringComparison.Ordinal) ||
+                        (d.DayOfWeek.HasValue && normalizedMsg.Contains(GlobalCoachEntityResolver.NormalizeText(d.DayOfWeek.Value.ToString()), StringComparison.Ordinal)))
+                    .ToArray();
+                if (directMatch.Length == 1)
+                    resolvedDay = directMatch[0];
 
                 if (resolvedDay is null)
                 {
@@ -1101,7 +1205,29 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             }
 
             var equipmentIds = await ResolveEquipmentIdsAsync(mergedEquipmentMode, mergedEquipmentNames, cancellationToken);
-            var excludedIds = await ResolveExcludedExerciseIdsAsync(mergedExcludedNames, cancellationToken);
+            var exclusionResolution = await ResolveExcludedExercisesForDayAsync(
+                resolvedDay!,
+                mergedExcludedNames,
+                cancellationToken);
+
+            if (exclusionResolution.Clarification is not null)
+            {
+                return new GlobalCoachCapabilityExecutionResult(
+                    DeterministicFallbackAnswer: exclusionResolution.Clarification.Question,
+                    SkipLlmComposer: true,
+                    GroundedFacts: null,
+                    StructuredContent: null,
+                    Clarification: exclusionResolution.Clarification,
+                    Handoff: null,
+                    UpdatedState: new GlobalCoachStructuredState(
+                        ActiveIntent: nameof(GlobalCoachIntent.SessionAdaptation),
+                        SelectedRoutineId: snapshot.ActiveRoutine.RoutineId,
+                        SelectedRoutineDayId: resolvedDay!.RoutineDayId,
+                        PendingClarificationCode: exclusionResolution.Clarification.Code,
+                        UserConstraints: mergedConstraints));
+            }
+
+            var excludedIds = exclusionResolution.ExcludedIds;
 
             var proposal = await _sender.Send(
                 new GenerateSessionAdaptationProposalQuery(
@@ -1188,27 +1314,93 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             return matched.ToArray();
         }
 
-        private async Task<IReadOnlyCollection<Guid>?> ResolveExcludedExerciseIdsAsync(
+        private sealed record ExcludedExerciseResolutionResult(
+            IReadOnlyCollection<Guid>? ExcludedIds,
+            GlobalCoachClarificationDto? Clarification);
+
+        private async Task<ExcludedExerciseResolutionResult> ResolveExcludedExercisesForDayAsync(
+            GlobalCoachRoutineDayRef resolvedDay,
             IReadOnlyList<string>? excludedNames,
             CancellationToken cancellationToken)
         {
             if (excludedNames is null || excludedNames.Count == 0 || _exerciseRepository is null)
-                return null;
+                return new ExcludedExerciseResolutionResult(null, null);
 
+            var dayDetail = await _contextBuilder.GetRoutineDayDetailAsync(resolvedDay.RoutineDayId, cancellationToken);
+            var dayExercises = dayDetail?.Exercises;
             var catalog = await _exerciseRepository.GetActiveAsync(cancellationToken);
+
             var matched = new HashSet<Guid>();
             foreach (var keyword in excludedNames)
             {
                 var norm = GlobalCoachEntityResolver.NormalizeText(keyword);
-                foreach (var ex in catalog)
+                if (string.IsNullOrWhiteSpace(norm))
+                    continue;
+
+                if (dayExercises is { Count: > 0 })
                 {
-                    var exName = GlobalCoachEntityResolver.NormalizeText(ex.Nombre);
-                    if (exName.Contains(norm, StringComparison.Ordinal) || norm.Contains(exName, StringComparison.Ordinal))
-                        matched.Add(ex.Id);
+                    var dayMatches = dayExercises
+                        .Where(ex =>
+                        {
+                            var exName = GlobalCoachEntityResolver.NormalizeText(ex.ExerciseName);
+                            return exName.Contains(norm, StringComparison.Ordinal) || norm.Contains(exName, StringComparison.Ordinal);
+                        })
+                        .ToArray();
+
+                    if (dayMatches.Length == 1)
+                    {
+                        matched.Add(dayMatches[0].ExerciseId);
+                        continue;
+                    }
+
+                    if (dayMatches.Length > 1)
+                    {
+                        var options = dayMatches.Select(e => e.ExerciseName).Take(4).ToArray();
+                        var question = $"Encontré más de un ejercicio que coincide con «{keyword}» en «{resolvedDay.Name}» ({string.Join(", ", options)}). ¿Cuál querés excluir antes de preparar la adaptación?";
+                        return new ExcludedExerciseResolutionResult(
+                            null,
+                            new GlobalCoachClarificationDto("clarify_excluded_exercise", question, options));
+                    }
+
+                    // 0 matches in the resolved day -> do NOT silently ignore the exclusion!
+                    var dayOptions = dayExercises.Select(e => e.ExerciseName).Take(4).ToArray();
+                    var missingMsg = $"No encontré «{keyword}» entre los ejercicios de «{resolvedDay.Name}», así que no generé la adaptación para no omitir tu restricción. ¿Qué ejercicio de este día querés excluir?";
+                    return new ExcludedExerciseResolutionResult(
+                        null,
+                        new GlobalCoachClarificationDto("clarify_excluded_exercise", missingMsg, dayOptions));
+                }
+
+                // Fallback when dayDetail is unavailable in unit-test fakes: match against active catalog
+                var catalogMatches = catalog
+                    .Where(ex =>
+                    {
+                        var exName = GlobalCoachEntityResolver.NormalizeText(ex.Nombre);
+                        return exName.Contains(norm, StringComparison.Ordinal) || norm.Contains(exName, StringComparison.Ordinal);
+                    })
+                    .ToArray();
+
+                if (catalogMatches.Length == 1)
+                {
+                    matched.Add(catalogMatches[0].Id);
+                }
+                else if (catalogMatches.Length > 1)
+                {
+                    var options = catalogMatches.Select(e => e.Nombre).Take(4).ToArray();
+                    var question = $"«{keyword}» coincide con varios ejercicios ({string.Join(", ", options)}). ¿Cuál querés excluir antes de preparar la adaptación?";
+                    return new ExcludedExerciseResolutionResult(
+                        null,
+                        new GlobalCoachClarificationDto("clarify_excluded_exercise", question, options));
+                }
+                else
+                {
+                    var question = $"No pude identificar «{keyword}» en el catálogo de ejercicios, así que no generé la adaptación para no omitir tu restricción. Indicame el nombre exacto del ejercicio que querés excluir.";
+                    return new ExcludedExerciseResolutionResult(
+                        null,
+                        new GlobalCoachClarificationDto("clarify_excluded_exercise", question, []));
                 }
             }
 
-            return matched.Count == 0 ? null : matched.ToArray();
+            return new ExcludedExerciseResolutionResult(matched.Count == 0 ? null : matched.ToArray(), null);
         }
 
         private static GlobalCoachCapabilityExecutionResult HandleClarificationNeeded(
@@ -1246,7 +1438,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
         private static GlobalCoachCapabilityExecutionResult HandleOutOfScope(string userMessage)
         {
-            var pendingSafety = GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage)
+            var hasSafety = GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage);
+            var pendingSafety = hasSafety
                 ? GlobalCoachRoutineConstraintGuard.SafetyConservativeCode
                 : null;
 
@@ -1259,14 +1452,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 Handoff: null,
                 UpdatedState: new GlobalCoachStructuredState(
                     ActiveIntent: nameof(GlobalCoachIntent.OutOfScope),
-                    PendingClarificationCode: pendingSafety));
+                    PendingClarificationCode: pendingSafety,
+                    SafetyAdvisoryActive: hasSafety ? true : null));
         }
 
         private static GlobalCoachCapabilityExecutionResult HandleGeneralGuidance(
             GlobalCoachModelContext modelContext,
-            string userMessage)
+            string userMessage,
+            GlobalCoachStructuredState? currentState)
         {
-            var pendingSafety = GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage)
+            var hasSafety = GlobalCoachRoutineConstraintGuard.ContainsSafetyOrInjuryConstraint(userMessage);
+            var pendingSafety = hasSafety
                 ? GlobalCoachRoutineConstraintGuard.SafetyConservativeCode
                 : null;
 
@@ -1284,7 +1480,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 Handoff: null,
                 UpdatedState: new GlobalCoachStructuredState(
                     ActiveIntent: nameof(GlobalCoachIntent.GeneralGuidance),
-                    PendingClarificationCode: pendingSafety));
+                    SelectedExerciseId: currentState?.SelectedExerciseId,
+                    SelectedRoutineId: currentState?.SelectedRoutineId,
+                    SelectedRoutineDayId: currentState?.SelectedRoutineDayId,
+                    PendingClarificationCode: pendingSafety,
+                    SafetyAdvisoryActive: hasSafety ? true : null));
         }
 
         private static string FormatGoal(ObjetivoEntrenamiento goal) => goal switch

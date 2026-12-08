@@ -91,6 +91,9 @@ Todos los endpoints están bajo `/api/coach/global/conversations`, requieren JWT
 ### Valores de `clarification.code`
 - `select_exercise` (ambigüedad de ejercicio; `options` priorizadas por contexto y rutina activa)
 - `select_routine_day` (ambigüedad de día de rutina para adaptación)
+- `select_adaptation_minutes` (solicitud de adaptación con restricción horaria sin minutos explícitos; ofrece opciones rápidas como `30`/`45`/`60` minutos)
+- `clarify_excluded_exercise` (exclusión de ejercicio solicitada en adaptación no encontrada o ambigua dentro del día resuelto; bloquea propuesta hasta confirmar)
+- `clarify_routine_focus` (solicitud ambigua de grupo muscular en planificación de rutina; distingue entrenar hoy vs. priorizar en rutina semanal preservando `PendingMuscleFocus`)
 - `confirm_routine_with_current_profile` (solicitud contradice perfil guardado)
 - `invalid_minutes` (tiempo fuera de `15..240`)
 - `explicit_confirmation_required` (intento de confirmación verbal)

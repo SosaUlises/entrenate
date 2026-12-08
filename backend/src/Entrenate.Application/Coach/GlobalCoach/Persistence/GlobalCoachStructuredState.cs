@@ -18,7 +18,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
         GlobalCoachStructuredConstraints? UserConstraints = null,
         Guid? ActiveProposalId = null,
         string? ActiveProposalType = null,
-        IReadOnlyList<string>? PendingExerciseOptions = null)
+        IReadOnlyList<string>? PendingExerciseOptions = null,
+        string? PendingMuscleFocus = null,
+        string? PendingAdaptationReason = null,
+        string? LastCompletedCapability = null,
+        bool? SafetyAdvisoryActive = null)
     {
         public const int CurrentSchemaVersion = 1;
         public const int MaxCodeFieldChars = 64;
@@ -44,6 +48,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Persistence
             ValidateCodeField(state.ActiveIntent, nameof(state.ActiveIntent));
             ValidateCodeField(state.PendingClarificationCode, nameof(state.PendingClarificationCode));
             ValidateCodeField(state.ActiveProposalType, nameof(state.ActiveProposalType));
+            ValidateCodeField(state.PendingMuscleFocus, nameof(state.PendingMuscleFocus));
+            ValidateCodeField(state.PendingAdaptationReason, nameof(state.PendingAdaptationReason));
+            ValidateCodeField(state.LastCompletedCapability, nameof(state.LastCompletedCapability));
 
             if (state.UserConstraints is not null)
             {

@@ -92,15 +92,32 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             }
 
             var normalizedMention = NormalizeText(mention);
-            if (normalizedMention.Length < 2)
+            if (normalizedMention.Length < 2 && normalizedMention is not ("1" or "2" or "3" or "4"))
                 return new ExerciseResolutionResult(EntityResolutionStatus.NotFound, null, null, []);
+
+            // 1a. Relative reference to the already remembered authorized exercise ("ese mismo", "el de la última vez")
+            if (normalizedMention is "ese mismo" or "el mismo" or "esa misma" or "la misma" or "el de la ultima vez" or "el ultimo" or "el anterior")
+            {
+                if (structuredState?.SelectedExerciseId is Guid rememberedId && rememberedId != Guid.Empty)
+                {
+                    var remembered = await _exerciseRepository.GetByIdAsync(rememberedId, cancellationToken);
+                    if (remembered is not null)
+                    {
+                        return new ExerciseResolutionResult(
+                            EntityResolutionStatus.Resolved,
+                            remembered.Id,
+                            remembered.Nombre,
+                            []);
+                    }
+                }
+            }
 
             var activeExercises = await _exerciseRepository.GetActiveAsync(cancellationToken);
 
             // 1b. If there are pending disambiguation options from the previous turn
             // (e.g. "Press banca con barra" vs "Press banca con mancuernas"), allow short
-            // contextual replies like "Con barra" or "Mancuernas" to narrow within those options
-            // without guessing across the entire catalog.
+            // contextual replies like "Con barra", "El primero", "El segundo", or "No, el otro"
+            // to narrow strictly within those options without guessing across the catalog.
             if (string.Equals(structuredState?.PendingClarificationCode, "select_exercise", StringComparison.Ordinal) &&
                 structuredState?.PendingExerciseOptions is { Count: > 0 } pendingOptions)
             {
@@ -112,6 +129,69 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
                 if (candidatePool.Length > 0)
                 {
+                    // Preserves the exact order presented to the user in PendingExerciseOptions
+                    var orderedCandidates = pendingOptions
+                        .Select(opt => candidatePool.FirstOrDefault(e => e.Nombre.Equals(opt, StringComparison.OrdinalIgnoreCase)))
+                        .Where(e => e is not null)
+                        .Select(e => e!)
+                        .ToArray();
+
+                    int? ordinalIndex = normalizedMention switch
+                    {
+                        "1" or "primero" or "el primero" or "la primera" or "el 1" or "opcion 1" => 0,
+                        "2" or "segundo" or "el segundo" or "la segunda" or "el 2" or "opcion 2" => 1,
+                        "3" or "tercero" or "el tercero" or "la tercera" or "el 3" or "opcion 3" => 2,
+                        "4" or "cuarto" or "el cuarto" or "la cuarta" or "el 4" or "opcion 4" => 3,
+                        _ => null
+                    };
+
+                    if (ordinalIndex.HasValue)
+                    {
+                        if (ordinalIndex.Value >= pendingOptions.Count)
+                        {
+                            return new ExerciseResolutionResult(
+                                EntityResolutionStatus.Ambiguous,
+                                null,
+                                null,
+                                orderedCandidates.Select(e => e.Nombre).ToArray());
+                        }
+
+                        var targetOptionName = pendingOptions[ordinalIndex.Value];
+                        var picked = candidatePool.FirstOrDefault(e =>
+                            e.Nombre.Equals(targetOptionName, StringComparison.OrdinalIgnoreCase));
+
+                        if (picked is not null)
+                        {
+                            return new ExerciseResolutionResult(
+                                EntityResolutionStatus.Resolved,
+                                picked.Id,
+                                picked.Nombre,
+                                []);
+                        }
+
+                        return new ExerciseResolutionResult(EntityResolutionStatus.NotFound, null, null, []);
+                    }
+
+                    if (normalizedMention is "el otro" or "la otra" or "no el otro" or "no la otra")
+                    {
+                        if (orderedCandidates.Length == 2 &&
+                            structuredState.SelectedExerciseId is Guid prevId &&
+                            orderedCandidates.Any(e => e.Id == prevId))
+                        {
+                            var other = orderedCandidates.First(e => e.Id != prevId);
+                            return new ExerciseResolutionResult(
+                                EntityResolutionStatus.Resolved,
+                                other.Id,
+                                other.Nombre,
+                                []);
+                        }
+
+                        return new ExerciseResolutionResult(
+                            EntityResolutionStatus.Ambiguous,
+                            null,
+                            null,
+                            orderedCandidates.Select(e => e.Nombre).ToArray());
+                    }
                     var canonicalForPending = CanonicalizeCatalogMention(normalizedMention);
                     var pendingTokens = ExtractMeaningfulTokens(canonicalForPending);
 

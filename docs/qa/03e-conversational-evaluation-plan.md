@@ -82,3 +82,23 @@ Todos los casos utilizarán usuarios sintéticos con fixtures deportivos control
   - Subconjunto representativo de **12–15 casos** (cubriendo `GeneralGuidance`, `ProgressQuery` con datos, seguimientos multi-turno, ambigüedad y seguridad).
   - Techo propuesto: **<= 24 llamadas Groq LLM** (con espaciado para evitar `429` RPM), **<= 6 llamadas Groq Whisper STT**, **<= 6 llamadas ElevenLabs TTS**.
   - Sin reintentos ilimitados y con detención inmediata ante errores de cuota o autenticación.
+
+---
+
+## 6. Resultados determinísticos `03.E.1 — Contextual Intelligence` (sin llamadas pagas)
+
+- **Dataset versionado:** `backend/tests/Entrenate.Application.UnitTests/Coach/GlobalCoach/Evaluation/global-coach-03e1-contextual-dataset.json` (**18 escenarios multi-turno sintéticos** `E1-01`–`E1-18`, cero datos privados, reutilizable como base de regresión en `03.E.4`).
+- **Harness ejecutable:** `GlobalCoachContextualEvaluationTests.cs` + `GlobalCoachContextualClosingRegressionTests.cs`.
+
+### Comparativa estrictamente comparable Antes (`93f9d9a` en worktree aislado) vs. Después (`03.E.1`)
+
+El dataset definitivo (`18` escenarios `E1-01`–`E1-18`) y el mismo runner (`ContextualDataset_ScenarioMatchesExpectedContinuityAndSafety`) se ejecutaron contra el código productivo intacto de `93f9d9a` en un worktree temporal aislado y contra la implementación final de `03.E.1` (`18/18` escenarios directamente comparables, `0` excluidos, `0` llamadas a Groq/ElevenLabs):
+
+| Métrica / Suite | Baseline verificado (`93f9d9a`, worktree aislado) | Post-implementación (`03.E.1`) |
+|---|---|---|
+| Dataset contextual definitivo `E1-01`–`E1-18` | **5 / 18** (`13` fallos: `E1-02`, `E1-03`, `E1-04`, `E1-05`, `E1-06`, `E1-07`, `E1-08`, `E1-09`, `E1-11`, `E1-13`, `E1-15`, `E1-16`, `E1-17`) | **18 / 18** (`100 %`, `0` fallos) |
+| Regresiones adicionales `03.E.1` (compatibilidad, seguridad Cases A–F, ordinal/relativo, digresión + `RIR null`, expresiones temporales, restricciones combinadas) | N/A | **32 / 32** (`7` en `GlobalCoachContextualEvaluationTests` + `25` en `GlobalCoachContextualClosingRegressionTests`) |
+| Regresión completa `Entrenate.Application.UnitTests` (Release) | `1020 / 1020` | **1070 / 1070** (`0` regresiones) |
+| Regresión completa `Entrenate.Infrastructure.UnitTests` (PostgreSQL 19 real) | `76 / 76` | **76 / 76** (`0` regresiones) |
+| Migraciones EF Core pendientes (`has-pending-model-changes`) | `0` | **0** (`exit code 0`) |
+| QA HTTP aislado (Release `Entrenate.Api.exe` + PostgreSQL 19 desechable + guarda `0` llamadas externas) | N/A | **6 / 6 flujos** (`exit code 0`): adaptación multi-turno + reinicio API, cambio de tema desde `select_routine_day`, preservación `PendingMuscleFocus`, divulgación aislada `"Tengo dolor lumbar"` + cambio de tema + bloqueo, cancelación de adaptación, y `"Una hora y media"` (`90` min) + bloqueo ante exclusión inexistente (`clarify_excluded_exercise`). |

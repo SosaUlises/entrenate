@@ -51,6 +51,7 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
         GlobalCoachGroundingExpectations Expectations,
         string DeterministicProgressFallback,
         string DeterministicEffortAnswer,
+        string DeterministicLastExposureAnswer,
         object GroundedFactsForModel,
         string StructuredSubtitle,
         IReadOnlyList<string> StructuredHighlights);
@@ -154,15 +155,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 ComparableExposureCount: progress.Analysis.ComparableExposureCount);
 
             var deterministicEffort = BuildDeterministicEffortAnswer(exerciseName, progress, rirGrounding);
+            var deterministicLastExposure = BuildDeterministicLastExposureAnswer(exerciseName, progress, rirGrounding, latestExposure);
             var (structuredSubtitle, structuredHighlights) = BuildStructuredPresentation(exerciseName, progress, rirGrounding);
             var deterministicProgress = BuildDeterministicProgressFallback(exerciseName, progress, rirGrounding);
-            var factsForModel = BuildGroundedFactsForModel(exerciseName, progress, rirGrounding, structuredSubtitle, structuredHighlights);
+            var factsForModel = BuildGroundedFactsForModel(exerciseName, progress, rirGrounding, latestExposure, structuredSubtitle, structuredHighlights);
 
             return new GlobalCoachProgressGroundingBundle(
                 Rir: rirGrounding,
                 Expectations: expectations,
                 DeterministicProgressFallback: deterministicProgress,
                 DeterministicEffortAnswer: deterministicEffort,
+                DeterministicLastExposureAnswer: deterministicLastExposure,
                 GroundedFactsForModel: factsForModel,
                 StructuredSubtitle: structuredSubtitle,
                 StructuredHighlights: structuredHighlights);
@@ -175,6 +178,18 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 normalized.Contains("rir") ||
                 normalized.Contains("al fallo") ||
                 normalized.Contains("cerca del fallo");
+        }
+
+        public static bool IsDirectLastExposureQuestion(string userMessage)
+        {
+            var normalized = GlobalCoachEntityResolver.NormalizeText(userMessage);
+            return normalized.Contains("ultima vez") ||
+                normalized.Contains("cuantas repeticiones") ||
+                normalized.Contains("cuanto levante") ||
+                normalized.Contains("que peso use") ||
+                normalized.Contains("que carga use") ||
+                normalized.Contains("ultima carga") ||
+                normalized.Contains("cuantas series");
         }
 
         /// <summary>
@@ -586,10 +601,82 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             return string.Join(" ", parts);
         }
 
+        private static string BuildDeterministicLastExposureAnswer(
+            string exerciseName,
+            CoachProgressDto progress,
+            GlobalCoachRirGrounding rir,
+            ProgressExposure? latestExposure)
+        {
+            if (progress.Analysis.ValidExposureCount == 0 || progress.Analysis.LatestExposure is null)
+            {
+                return $"Todavía no tengo entrenamientos registrados de {exerciseName} para revisar tu última sesión.";
+            }
+
+            var dateText = (latestExposure?.StartedAt ?? progress.Analysis.LatestExposure.StartedAt).ToString("dd/MM/yyyy");
+            var parts = new List<string>();
+
+            if (latestExposure is not null && latestExposure.CompletedSets.Count > 0)
+            {
+                var orderedSets = latestExposure.CompletedSets
+                    .Where(s => s.SetNumber >= 1 && s.SetNumber <= latestExposure.Prescription.PlannedSets)
+                    .OrderBy(s => s.SetNumber)
+                    .ToArray();
+
+                if (orderedSets.Length > 0)
+                {
+                    var distinctWeights = orderedSets.Select(s => s.Weight).Distinct().ToArray();
+                    var weightText = distinctWeights.Length == 1
+                        ? (distinctWeights[0] > 0 ? $"con {distinctWeights[0]:0.##} kg" : "sin carga externa registrada")
+                        : $"con cargas variadas ({string.Join(", ", orderedSets.Select(s => $"{s.Weight:0.##} kg"))})";
+
+                    var distinctReps = orderedSets.Select(s => s.Repetitions).Distinct().ToArray();
+                    var repsText = distinctReps.Length == 1
+                        ? $"{distinctReps[0]} repeticiones por serie"
+                        : $"{string.Join(", ", orderedSets.Select(s => s.Repetitions))} repeticiones";
+
+                    parts.Add($"En tu última sesión de {exerciseName} ({dateText}) registraste {orderedSets.Length} {(orderedSets.Length == 1 ? "serie" : "series")} {weightText}: {repsText}.");
+                }
+            }
+
+            if (parts.Count == 0)
+            {
+                var loadText = progress.Analysis.LatestExposure.ReferenceLoad is decimal load && load > 0
+                    ? $" con una carga estable de {load:0.##} kg"
+                    : string.Empty;
+                parts.Add($"En tu última sesión de {exerciseName} ({dateText}) completaste {progress.Analysis.LatestExposure.CompletedPlannedSetCount} series planificadas{loadText}.");
+            }
+
+            if (rir.DataAvailability == GlobalCoachRirDataAvailability.CompleteWithValues)
+            {
+                var valuesText = FormatRirValues(rir.RecordedRirValues);
+                if (rir.TargetMinRir.HasValue && rir.TargetMaxRir.HasValue)
+                {
+                    var range = FormatRirRange(rir.TargetMinRir.Value, rir.TargetMaxRir.Value);
+                    parts.Add($"Anotaste {valuesText} frente a un objetivo de {range}.");
+                }
+                else
+                {
+                    parts.Add($"Anotaste {valuesText}.");
+                }
+            }
+            else if (rir.DataAvailability == GlobalCoachRirDataAvailability.None)
+            {
+                parts.Add("No registraste RIR en esa sesión.");
+            }
+
+            if (progress.Analysis.ComparableExposureCount < 2)
+            {
+                parts.Add("Todavía no hay suficientes sesiones comparables para confirmar una tendencia.");
+            }
+
+            return string.Join(" ", parts);
+        }
+
         private static object BuildGroundedFactsForModel(
             string exerciseName,
             CoachProgressDto progress,
             GlobalCoachRirGrounding rir,
+            ProgressExposure? latestExposure,
             string structuredSubtitle,
             IReadOnlyList<string> structuredHighlights)
         {
@@ -628,6 +715,17 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     ? "Hay sesiones comparables suficientes; mantenete fiel a los hechos del motor."
                     : "NO hay sesiones comparables suficientes: NO afirmar mejora, empeoramiento, estabilidad, caída de rendimiento ni variación entre sesiones inexistentes. Diferenciar comparabilidad, esfuerzo (RIR) y rendimiento.",
                 cargaEstableUltimaSesionKg = progress.Analysis.LatestExposure?.ReferenceLoad,
+                detalleUltimaExposicion = latestExposure is null
+                    ? null
+                    : new
+                    {
+                        fecha = latestExposure.StartedAt.ToString("dd/MM/yyyy"),
+                        series = latestExposure.CompletedSets
+                            .Where(s => s.SetNumber >= 1 && s.SetNumber <= latestExposure.Prescription.PlannedSets)
+                            .OrderBy(s => s.SetNumber)
+                            .Select(s => new { serie = s.SetNumber, pesoKg = s.Weight, repeticiones = s.Repetitions, rir = s.Rir })
+                            .ToArray()
+                    },
                 disponibilidadDatosRir = rirAvailabilityText,
                 valoresRirUltimaSesion = rir.RecordedRirValues.Count > 0 ? rir.RecordedRirValues : null,
                 rirObjetivo = rir.TargetMinRir.HasValue && rir.TargetMaxRir.HasValue

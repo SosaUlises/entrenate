@@ -132,6 +132,34 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 $"El planificador de rutinas genera la propuesta usando exactamente los datos de tu perfil actual ({detail}) y en esta versión no puedo modificar tu perfil desde el chat ni aplicar overrides temporales. ¿Querés que genere la propuesta usando tu perfil actual o preferís actualizar tu perfil primero?");
         }
 
+        public static bool IsTimeConstrainedWithoutMinutes(string userMessage)
+        {
+            var text = GlobalCoachEntityResolver.NormalizeText(userMessage);
+            if (ExtractMinutes(text).HasValue)
+                return false;
+
+            return text.Contains("menos tiempo") ||
+                text.Contains("poco tiempo") ||
+                text.Contains("sin mucho tiempo") ||
+                text.Contains("corto de tiempo") ||
+                text.Contains("corta de tiempo") ||
+                text.Contains("estoy apurado") ||
+                text.Contains("estoy apurada") ||
+                text.Contains("hoy estoy apurado") ||
+                text.Contains("hoy estoy apurada");
+        }
+
+        public static bool IsAdaptationCancellationPhrase(string userMessage)
+        {
+            var text = GlobalCoachEntityResolver.NormalizeText(userMessage);
+            return text.Contains("no quiero adaptarlo") ||
+                text.Contains("no quiero adaptar") ||
+                text.Contains("no lo adaptes") ||
+                text.Contains("no adaptes") ||
+                text.Contains("dejalo asi") ||
+                text.Contains("cancela la adaptacion");
+        }
+
         public static ExtractedAdaptiveParameters ExtractAdaptiveParameters(string userMessage)
         {
             var text = GlobalCoachEntityResolver.NormalizeText(userMessage);
@@ -207,6 +235,8 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
         private static int? ExtractMinutes(string normalizedText)
         {
+            if (normalizedText.Contains("tres cuartos de hora"))
+                return 45;
             if (normalizedText.Contains("media hora"))
                 return 30;
             if (normalizedText.Contains("una hora y media"))
@@ -218,6 +248,13 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             if (match.Success && int.TryParse(match.Groups[1].Value, out var mins))
             {
                 return mins;
+            }
+
+            // Explicit numeric duration correction without repeating "minutos" (e.g. "No, al final tengo 45")
+            var bareMatch = BareDurationCorrectionRegex().Match(normalizedText);
+            if (bareMatch.Success && int.TryParse(bareMatch.Groups[1].Value, out var bareMins))
+            {
+                return bareMins;
             }
 
             return null;
@@ -240,6 +277,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
 
         [GeneratedRegex(@"\b(\d{2,3})\s*(?:min|minutos|minuto)\b", RegexOptions.CultureInvariant)]
         private static partial Regex MinutesRegex();
+
+        [GeneratedRegex(@"(?:al final tengo|mejor|solo tengo|tengo)\s+(\d{2,3})\b(?!\s*(?:kg|kilos|reps|repeticiones|series|dias))", RegexOptions.CultureInvariant)]
+        private static partial Regex BareDurationCorrectionRegex();
 
         [GeneratedRegex(@"\b([1-7])\s*dias\b", RegexOptions.CultureInvariant)]
         private static partial Regex DaysNumberRegex();

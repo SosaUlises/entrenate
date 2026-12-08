@@ -144,23 +144,51 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             }
 
             // 1b. Direct answer to a pending routine-day clarification for Adaptive Training
+            // Excludes explicit topic switches so pending clarifications never hijack unrelated queries.
+            // Allows longer replies when they explicitly mention a routine day name or a personal safety disclosure
+            // so combined constraints ("Tren superior A sin remo con barra ni press banca") are never lost.
             if (string.Equals(state?.PendingClarificationCode, "select_routine_day", StringComparison.Ordinal) &&
                 !looksLikeQuestion &&
-                text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length <= 6 &&
                 !text.Contains("perfil") &&
-                !text.Contains("registra"))
+                !text.Contains("registra") &&
+                !text.Contains("rutina") &&
+                !text.Contains("historial") &&
+                !text.Contains("progreso") &&
+                !text.Contains("como vengo") &&
+                !text.Contains("armame") &&
+                !text.Contains("preparame") &&
+                !text.Contains("ultimo entrenamiento"))
+            {
+                var wordCount = text.Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+                var mentionsRoutineDay = snapshot.ActiveRoutine?.Days.Any(d =>
+                    text.Contains(GlobalCoachEntityResolver.NormalizeText(d.Name), StringComparison.Ordinal)) == true;
+                var mentionsPersonalSafety = GlobalCoachRoutineConstraintGuard.ContainsPersonalSafetyDisclosure(userMessage);
+
+                if (wordCount <= 8 || mentionsRoutineDay || mentionsPersonalSafety)
+                {
+                    return new GlobalCoachRoutingDecision(
+                        GlobalCoachIntent.SessionAdaptation,
+                        ExerciseMention: null,
+                        RoutineDayMention: userMessage.Trim(),
+                        SessionReference: null,
+                        HasMultipleIntents: false,
+                        ClarificationReason: null,
+                        UsedDeterministicRoute: true);
+                }
+            }
+
+            // 1b-bis. Direct answer to a pending adaptation-minutes clarification (e.g. "Media hora", "45 minutos", "Tres cuartos de hora", "No quiero adaptarlo")
+            if (string.Equals(state?.PendingClarificationCode, "select_adaptation_minutes", StringComparison.Ordinal) &&
+                (GlobalCoachProposalParameterExtractor.ExtractAdaptiveParameters(userMessage).AvailableMinutes.HasValue ||
+                 GlobalCoachProposalParameterExtractor.IsAdaptationCancellationPhrase(userMessage)))
             {
                 return new GlobalCoachRoutingDecision(
                     GlobalCoachIntent.SessionAdaptation,
-                    ExerciseMention: null,
-                    RoutineDayMention: userMessage.Trim(),
-                    SessionReference: null,
-                    HasMultipleIntents: false,
-                    ClarificationReason: null,
+                    null, null, null, false, null,
                     UsedDeterministicRoute: true);
             }
 
-            // 1c. Adaptive training multi-turn refinement (e.g. "Hacela más liviana también", "Sin equipamiento")
+            // 1c. Adaptive training multi-turn refinement (e.g. "Hacela más liviana también", "Media hora", "No, al final tengo 45", "No quiero adaptarlo")
             if (string.Equals(state?.ActiveIntent, nameof(GlobalCoachIntent.SessionAdaptation), StringComparison.Ordinal) &&
                 (text.Contains("mas livian") ||
                  text.Contains("menor esfuerzo") ||
@@ -172,6 +200,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                  text.Contains("exclui") ||
                  text.Contains("saca ") ||
                  text.Contains("evita ") ||
+                 text.Contains("media hora") ||
+                 text.Contains("una hora") ||
+                 text.Contains("tres cuartos de hora") ||
+                 text.Contains("al final tengo") ||
+                 GlobalCoachProposalParameterExtractor.IsAdaptationCancellationPhrase(userMessage) ||
                  (text.Contains("minutos") && !text.Contains("duran mis sesiones"))))
             {
                 return new GlobalCoachRoutingDecision(
@@ -282,16 +315,30 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                     UsedDeterministicRoute: true);
             }
 
-            // 4. Explicit multi-turn follow-up on remembered exercise (e.g. "¿y con el esfuerzo?", "¿y en mi caso?")
+            // 4. Explicit multi-turn follow-up on remembered exercise (e.g. "¿y con el esfuerzo?", "¿y la última vez?", "¿me conviene subir el peso?", "¿cuántas repeticiones hice?")
             if (state?.SelectedExerciseId is not null &&
-                string.Equals(state.ActiveIntent, nameof(GlobalCoachIntent.ProgressQuery), StringComparison.Ordinal) &&
+                (string.Equals(state.ActiveIntent, nameof(GlobalCoachIntent.ProgressQuery), StringComparison.Ordinal) ||
+                 string.Equals(state.ActiveIntent, nameof(GlobalCoachIntent.GeneralGuidance), StringComparison.Ordinal)) &&
                 (text.StartsWith("y con ", StringComparison.Ordinal) ||
                  text.StartsWith("y el ", StringComparison.Ordinal) ||
                  text.StartsWith("y la ", StringComparison.Ordinal) ||
                  text.StartsWith("y como ", StringComparison.Ordinal) ||
                  text.Contains("ese ejercicio") ||
+                 text.Contains("ese mismo") ||
+                 text.Contains("el de la ultima vez") ||
                  text.Contains("en mi caso") ||
                  text.Contains("estoy mejorando") ||
+                 text.Contains("subir el peso") ||
+                 text.Contains("subir la carga") ||
+                 text.Contains("subo el peso") ||
+                 text.Contains("subo la carga") ||
+                 text.Contains("bajar el peso") ||
+                 text.Contains("cuantas repeticiones") ||
+                 text.Contains("cuanto levante") ||
+                 text.Contains("que peso use") ||
+                 text.Contains("que carga use") ||
+                 text.Contains("ultima carga") ||
+                 text is "y la ultima vez" or "la ultima vez" ||
                  text.Contains("observar la proxima") ||
                  text.Contains("como vengo con el esfuerzo")))
             {
@@ -306,7 +353,21 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             }
 
             // 5. Unambiguous single-intent direct queries (preserves Groq quota for nuanced/open queries)
-            if (text is "mi perfil" or "cual es mi perfil" or "que perfil tengo" or "como esta mi perfil" ||
+            if (GlobalCoachRoutineConstraintGuard.ContainsPersonalSafetyDisclosure(userMessage) &&
+                !text.Contains("rutina") &&
+                !text.Contains("adapta") &&
+                !text.Contains("entrenar") &&
+                !text.Contains("perfil") &&
+                !text.Contains("historial") &&
+                !text.Contains("progreso"))
+            {
+                return new GlobalCoachRoutingDecision(
+                    GlobalCoachIntent.OutOfScope,
+                    null, null, null, false, null,
+                    UsedDeterministicRoute: true);
+            }
+
+            if (text is "mi perfil" or "mostrame mi perfil" or "ver mi perfil" or "cual es mi perfil" or "que perfil tengo" or "como esta mi perfil" ||
                 text.Contains("objetivo actual") ||
                 text.Contains("objetivo deportivo") ||
                 text.Contains("cuantos dias entreno") ||
@@ -384,8 +445,11 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 text.Contains("adapta la sesion") ||
                 text.Contains("adaptar la sesion") ||
                 text.Contains("entrenar mas liviano") ||
+                text.Contains("entrenar mas liviana") ||
+                text.Contains("algo mas liviano") ||
                 text.Contains("entrenar sin equipamiento") ||
                 text.Contains("entrenar sin equipo") ||
+                GlobalCoachProposalParameterExtractor.IsTimeConstrainedWithoutMinutes(userMessage) ||
                 (text.Contains("minutos") && (text.Contains("entrenar") || text.Contains("sesion") || text.Contains("hoy"))))
             {
                 return new GlobalCoachRoutingDecision(
@@ -427,7 +491,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 return false;
 
             return normalizedText.StartsWith("que significa ", StringComparison.Ordinal) ||
+                normalizedText.StartsWith("y que significa ", StringComparison.Ordinal) ||
                 normalizedText.StartsWith("que es ", StringComparison.Ordinal) ||
+                normalizedText.StartsWith("y que es ", StringComparison.Ordinal) ||
                 normalizedText.StartsWith("que diferencia hay entre ", StringComparison.Ordinal) ||
                 normalizedText.Contains("diferencia entre fuerza e hipertrofia") ||
                 normalizedText.Contains("diferencia entre esfuerzo y rendimiento") ||

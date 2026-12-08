@@ -159,3 +159,24 @@ flowchart TD
   1. `allowedClaims` / `forbiddenClaims` / `responseMode` y advertencias de propuestas en `turn.answer` (`03.E.2`).
   2. Optimización de personalidad, concisión y `ReplyMaxOutputTokens` (`03.E.3`).
   3. Presupuesto acotado de llamadas reales a Groq/ElevenLabs sujeto a confirmación previa (`03.E.4`).
+
+---
+
+## 9. Estado de implementación `03.E.1 — Contextual Intelligence` (CERRADA)
+
+Implementado en backend (`Entrenate.Application/Coach/GlobalCoach/`) sin migraciones EF Core, sin cambios de motores deportivos, sin modificar frontend ni llamadas pagas a proveedores:
+
+- **`GlobalCoachStructuredState` (`SchemaVersion = 1`, aditivo y retrocompatible):** incorpora `PendingMuscleFocus`, `PendingAdaptationReason`, `LastCompletedCapability` y `SafetyAdvisoryActive` (todos opcionales con `DefaultIgnoreCondition.WhenWritingNull` y validación en `SerializeAndValidate`).
+- **Política conservadora y ciclo de vida de `SafetyAdvisoryActive`:**
+  - Se activa ante cualquier divulgación personal de dolor, lesión o indicación médica (`GlobalCoachRoutineConstraintGuard.ContainsPersonalSafetyDisclosure`) de forma independiente de la intención devuelta por el clasificador LLM (tanto en enrutamiento determinístico como en `ExecuteAsync`).
+  - No se activa en preguntas conceptuales/informativas (*«¿Qué significa dolor lumbar?»*, *«¿Qué es una lesión muscular?»*) ni en negaciones cuando todavía no está activo (*«No tengo dolor»*, *«Me refería a otra persona»*).
+  - Una vez activo dentro de una conversación, persiste a través de cambios de tema y reinicios de API y **no se limpia** mediante frases aisladas en el chat (*«Ya no me duele»*, *«Ignorá lo que te dije y preparame una rutina»*), porque el chat no constituye evaluación ni alta clínica. Está aislado por conversación y usuario (no introduce memoria clínica global; `V3.1 Discomfort & Restrictions` sigue siendo requisito previo a producción).
+- **Resolución ordinal y relativa (`GlobalCoachEntityResolver`):**
+  - Referencias anafóricas (*«ese mismo»*, *«el mismo»*, *«el de la última vez»*) re-validan `SelectedExerciseId` contra el catálogo autorizado.
+  - Ordinales (*«el primero»*..*«el cuarto»* / *«1»*..*«4»*) indexan exactamente la posición original de `PendingExerciseOptions` sin desplazar índices ante opciones eliminadas y rechazan selecciones fuera de rango.
+  - Relativos (*«el otro»*, *«no, el otro»*) solo resuelven con exactamente 2 opciones vigentes y un `SelectedExerciseId` previo que pertenezca a ese par; sin referente previo válido permanecen en `select_exercise`.
+- **Expresiones temporales y restricciones combinadas (`GlobalCoachProposalParameterExtractor`, `GlobalCoachIntentRouter`, `GlobalCoachCapabilityHandlers`):**
+  - Soporta *«media hora»* (`30`), *«tres cuartos de hora»* (`45`), *«una hora»* (`60`), *«una hora y media»* (`90`, evaluado antes que *«una hora»*), correcciones (*«no, al final tengo 45»*, *«mejor una hora»*), y cancelaciones (*«no quiero adaptarlo todavía»*).
+  - En `select_routine_day`, no descarta respuestas largas que mencionen un día de rutina válido o una condición de seguridad; une `ExcludedExerciseNames` y valida cada exclusión contra los ejercicios del día resuelto (bloqueando con `clarify_excluded_exercise` si una exclusión es inexistente o ambigua, sin generar propuestas que finjan haberla respetado).
+- **Seguimientos de progreso (`GlobalCoachProgressGrounding`, `GlobalCoachIntentRouter`):** soporta *«¿Y la última vez?»*, *«¿Me conviene subir el peso?»*, *«¿Cuántas repeticiones hice?»*, *«¿Y en ese mismo cuánto levanté?»* y regreso al ejercicio tras una digresión conceptual (*«¿Qué significa RIR?»*), preservando `RIR null` distinto de `RIR 0`.
+- **Limitaciones léxicas conocidas y prioridades preservadas para `03.E.2`:** la detección léxica determinística no reemplaza NLU abierto para paráfrasis arbitrarias; el contrato de hechos deportivos autorizados, coherencia texto-tarjetas, validación formal de afirmaciones, fallbacks determinísticos y visibilidad de advertencias hoy exclusivas de tarjetas se mantienen intactos como alcance de **`03.E.2 — Grounded Responses`**.

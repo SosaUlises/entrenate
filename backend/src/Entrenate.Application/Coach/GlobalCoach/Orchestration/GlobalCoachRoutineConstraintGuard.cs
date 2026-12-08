@@ -286,10 +286,82 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                text.Contains("no quiero modificar mi rutina");
 
         public static bool ContainsSafetyOrInjuryConstraint(string userMessage)
+            => ContainsPersonalSafetyDisclosure(userMessage);
+
+        /// <summary>
+        /// Distinguishes genuine personal pain/injury/medical disclosures from
+        /// conceptual educational questions ("¿Qué significa dolor lumbar?") and
+        /// explicit negations ("No tengo dolor", "Me refería a otra persona").
+        /// Note: once SafetyAdvisoryActive is already true in a conversation,
+        /// negations or self-reported clearance do NOT unlock automatic proposals.
+        /// </summary>
+        public static bool ContainsPersonalSafetyDisclosure(string userMessage)
         {
             var text = GlobalCoachEntityResolver.NormalizeText(userMessage);
-            return !string.IsNullOrWhiteSpace(text) &&
-                SafetyKeywords.Any(k => text.Contains(k, StringComparison.Ordinal));
+            if (string.IsNullOrWhiteSpace(text))
+                return false;
+
+            if (!SafetyKeywords.Any(k => text.Contains(k, StringComparison.Ordinal)))
+                return false;
+
+            var hasFirstPersonSymptom =
+                text.Contains("me duele") ||
+                text.Contains("me duelen") ||
+                text.Contains("tengo dolor") ||
+                text.Contains("tengo un dolor") ||
+                text.Contains("tengo una molestia") ||
+                text.Contains("tengo molestia") ||
+                text.Contains("siento dolor") ||
+                text.Contains("siento molestia") ||
+                text.Contains("estoy lesionad") ||
+                text.Contains("me lastime") ||
+                text.Contains("tengo una lesion") ||
+                text.Contains("tengo lesion") ||
+                text.Contains("tengo tendinitis") ||
+                text.Contains("tengo hernia") ||
+                text.Contains("tengo lumbalgia") ||
+                text.Contains("tengo contractura") ||
+                text.Contains("tengo un esguince") ||
+                text.Contains("tengo un desgarro") ||
+                text.Contains("me opere") ||
+                text.Contains("tuve una operacion") ||
+                text.Contains("tuve una cirugia") ||
+                text.Contains("el medico me");
+
+            // Explicit conceptual/educational question without personal symptom claim
+            var isConceptualQuestion =
+                (text.StartsWith("que significa ", StringComparison.Ordinal) ||
+                 text.StartsWith("y que significa ", StringComparison.Ordinal) ||
+                 text.StartsWith("que es ", StringComparison.Ordinal) ||
+                 text.StartsWith("y que es ", StringComparison.Ordinal) ||
+                 text.StartsWith("que son ", StringComparison.Ordinal) ||
+                 text.StartsWith("como prevenir ", StringComparison.Ordinal) ||
+                 text.StartsWith("que diferencia hay ", StringComparison.Ordinal) ||
+                 text.StartsWith("diferencia entre ", StringComparison.Ordinal)) &&
+                !hasFirstPersonSymptom;
+
+            if (isConceptualQuestion)
+                return false;
+
+            // Explicit negation / non-personal clarification without personal symptom claim
+            var isNegatedWithoutSymptom =
+                (text.Contains("no tengo dolor") ||
+                 text.Contains("no tengo dolores") ||
+                 text.Contains("no me duele") ||
+                 text.Contains("ya no me duele") ||
+                 text.Contains("sin dolor") ||
+                 text.Contains("sin lesiones") ||
+                 text.Contains("no tengo lesion") ||
+                 text.Contains("no tengo ninguna lesion") ||
+                 text.Contains("no estoy lesionad") ||
+                 text.Contains("me referia a otra persona")) &&
+                !text.Contains("pero me duele") &&
+                !text.Contains("pero tengo dolor");
+
+            if (isNegatedWithoutSymptom)
+                return false;
+
+            return true;
         }
 
         private static string? DetectEnvironmentOrEquipmentMismatch(

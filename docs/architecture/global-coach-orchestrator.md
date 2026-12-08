@@ -113,12 +113,11 @@ Solo se consulta después de clasificar la intención y resolver entidades:
 - `PostSessionReview`: `PostSessionCoachSummaryEngine.Create(session)` para la última sesión completada o la sesión referenciada por el usuario.
 - `ActiveSessionHandoff`: resumen acotado de la sesión `EnCurso` (ejercicio actual, serie pendiente, si existe acción pendiente en Live Coach).
 
-### Nivel 3 — Contexto conversacional (del hilo activo)
-
-- Últimos *N* turnos completados de la conversación actual (ventana deslizante estricta).
-- Referencias estructuradas recientes del hilo (`LastIntent`, `LastReferencedExerciseId`, `LastReferencedRoutineDayId`, `LastReferencedSessionId`, condiciones temporales informadas por el usuario como *"hoy tengo 40 minutos"*).
-- Estado de aclaración pendiente (si el turno anterior preguntó por un dato faltante).
-- Referencia a propuesta pendiente activa del hilo (si existe y no expiró).
+- **Nivel 3 — Contexto conversacional (del hilo activo):**
+  - Últimos *N* turnos completados de la conversación actual (ventana deslizante estricta).
+  - Referencias estructuradas recientes del hilo (`ActiveIntent`, `SelectedExerciseId`, `SelectedRoutineId`, `SelectedRoutineDayId`, `ReferencedSessionId`, `UserConstraints`, `PendingExerciseOptions`, `PendingMuscleFocus`, `PendingAdaptationReason`, `LastCompletedCapability`, `SafetyAdvisoryActive`, todas bajo `SchemaVersion = 1` aditivo y retrocompatible).
+  - Estado de aclaración pendiente (incluyendo `select_exercise`, `select_routine_day`, `select_adaptation_minutes`, `clarify_excluded_exercise`, `clarify_routine_focus`, `confirm_routine_with_current_profile`, `invalid_minutes`) con escape limpio ante cambios explícitos de tema y re-validación de entidades ante recursos eliminados o desactualizados.
+  - Referencia a propuesta pendiente activa del hilo (si existe y no expiró).
 
 ### Parámetros configurables y reglas de acotación (`GlobalCoachContextOptions`)
 
