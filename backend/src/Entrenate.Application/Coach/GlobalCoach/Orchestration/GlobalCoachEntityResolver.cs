@@ -312,6 +312,9 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
             // Grounded strictly on real catalog names in DatabaseSeeder ("Press banca con barra",
             // "Press banca con mancuernas", "Press inclinado con mancuernas", "Press militar con barra").
             var text = normalizedMention;
+            // Handle occasional STT compound word joins observed with Whisper (e.g. "PressBanca" -> "press banca")
+            text = text.Replace("pressbanca", "press banca", StringComparison.Ordinal);
+            text = text.Replace("pechoplano", "press banca", StringComparison.Ordinal);
             text = text.Replace("pecho plano", "press banca", StringComparison.Ordinal);
             text = text.Replace("banco plano", "press banca", StringComparison.Ordinal);
             text = text.Replace("press de pecho", "press banca", StringComparison.Ordinal);

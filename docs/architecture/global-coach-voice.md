@@ -1,6 +1,6 @@
 # Entrenate — Arquitectura de Global Voice V1 (Fase 03.D)
 
-**Estado:** **Fases `03.D.0` (`dff62e7`), `03.D.1` (`2add567`), `03.D.2` (`826451e`) y `03.D.3` cerradas y aprobadas visual y funcionalmente (`NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED=false` y `GlobalCoachVoice:Enabled=false` por defecto en configuración versionada). Siguiente hito: `03.D.4` (no iniciada).**
+**Estado:** **Fases `03.D.0` (`dff62e7`), `03.D.1` (`2add567`), `03.D.2` (`826451e`), `03.D.3` (`051bed7`, `11bb748`) y `03.D.4` cerradas para desarrollo interno (ver [`docs/qa/03d4-global-voice-integration-qa.md`](../qa/03d4-global-voice-integration-qa.md); `NEXT_PUBLIC_GLOBAL_COACH_VOICE_ENABLED=false` y `GlobalCoachVoice:Enabled=false` por defecto en configuración versionada; no declara Production Readiness). Siguiente hito: `03.E` (no iniciada).**
 **Principio rector:** Global Voice es una **modalidad de interacción** con Global Coach. No crea otro asistente, otro orquestador, otro historial ni otro motor deportivo.
 
 ---

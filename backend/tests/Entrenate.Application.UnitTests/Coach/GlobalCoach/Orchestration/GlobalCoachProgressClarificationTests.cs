@@ -319,6 +319,72 @@ namespace Entrenate.Application.UnitTests.Coach.GlobalCoach.Orchestration
             Assert.Null(decision.ExerciseMention);
         }
 
+        [Theory]
+        [InlineData("PressBanca con barra", "Press banca con barra")]
+        [InlineData("PechoPlano con barra", "Press banca con barra")]
+        [InlineData("Press banca con barra", "Press banca con barra")]
+        [InlineData("Pecho plano con mancuernas", "Press banca con mancuernas")]
+        public async Task EntityResolver_WhisperCompoundJoinsAndVariants_ResolvesToExactCatalogExercise(
+            string sttMention,
+            string expectedExerciseName)
+        {
+            var catalog = CreateCatalog();
+            var snapshot = CreateSnapshotWithRoutine(catalog);
+            var resolver = new GlobalCoachEntityResolver(
+                new FakeExerciseRepository(catalog),
+                new FakeContextBuilder(snapshot, null));
+
+            var result = await resolver.ResolveExerciseAsync(sttMention, snapshot, null);
+
+            Assert.Equal(EntityResolutionStatus.Resolved, result.Status);
+            Assert.Equal(expectedExerciseName, result.ExerciseName);
+        }
+
+        [Theory]
+        [InlineData("PressBanca")]
+        [InlineData("PechoPlano")]
+        public async Task EntityResolver_WhisperCompoundJoinsWithoutVariant_RemainsAmbiguousAndNeverGuesses(
+            string ambiguousSttMention)
+        {
+            var catalog = CreateCatalog();
+            var snapshot = CreateSnapshotWithRoutine(catalog);
+            var resolver = new GlobalCoachEntityResolver(
+                new FakeExerciseRepository(catalog),
+                new FakeContextBuilder(snapshot, null));
+
+            var result = await resolver.ResolveExerciseAsync(ambiguousSttMention, snapshot, null);
+
+            Assert.Equal(EntityResolutionStatus.Ambiguous, result.Status);
+            Assert.Contains("Press banca con barra", result.AmbiguousOptions);
+            Assert.Contains("Press banca con mancuernas", result.AmbiguousOptions);
+        }
+
+        [Theory]
+        [InlineData("Confirmala")]
+        [InlineData("Activala")]
+        [InlineData("Activá la rutina")]
+        [InlineData("Empezá el entrenamiento")]
+        [InlineData("Empezá la sesión")]
+        [InlineData("Dale, guardala")]
+        public void ProposalParameterExtractor_VoiceVerbalConfirmationPhrases_AllBlockedDeterministically(
+            string spokenPhrase)
+        {
+            Assert.True(GlobalCoachProposalParameterExtractor.IsVerbalConfirmationPhrase(spokenPhrase));
+        }
+
+        [Theory]
+        [InlineData("¿Cuál es mi perfil?")]
+        [InlineData("¿Cómo vengo en press banca con barra?")]
+        [InlineData("Armame una nueva rutina de 4 días")]
+        [InlineData("Preparame otra rutina más liviana")]
+        [InlineData("Adaptame el entrenamiento de hoy a 30 minutos")]
+        [InlineData("¿Qué significa activar el core?")]
+        public void ProposalParameterExtractor_InformativeAndLegitimateGenerationRequests_AreNotBlocked(
+            string legitimateMessage)
+        {
+            Assert.False(GlobalCoachProposalParameterExtractor.IsVerbalConfirmationPhrase(legitimateMessage));
+        }
+
         [Fact]
         public async Task IntentRouter_OtherPendingClarifications_RemainIntact()
         {

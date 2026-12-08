@@ -56,9 +56,15 @@ namespace Entrenate.Application.Coach.GlobalCoach.Orchestration
                 text.Contains("confirmar") ||
                 text.Contains("guarda") ||
                 text.Contains("guardar") ||
+                text.Contains("activa la rutina") ||
+                text.Contains("activar la rutina") ||
+                text.Contains("activala") ||
                 text.Contains("ejecuta") ||
                 text.Contains("aplica esta") ||
                 text.Contains("aplica la propuesta") ||
+                text.Contains("empeza el entrenamiento") ||
+                text.Contains("empezar el entrenamiento") ||
+                text.Contains("empeza la sesion") ||
                 text.Contains("inicia la sesion") ||
                 text.Contains("inicia el entrenamiento");
 
