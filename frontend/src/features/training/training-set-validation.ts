@@ -168,3 +168,14 @@ export function classifyExerciseHistoryResult(
 
   return { status: "ready", entries: previousEntries };
 }
+
+/**
+ * Formats the set indicator cleanly, distinguishing extra sets ("Serie extra 4")
+ * from planned sets ("Serie 2 de 3").
+ */
+export function formatSetPositionLabel(setNumber: number, targetSets: number): string {
+  if (setNumber > targetSets) {
+    return `Serie extra ${setNumber}`;
+  }
+  return `Serie ${setNumber} de ${targetSets}`;
+}

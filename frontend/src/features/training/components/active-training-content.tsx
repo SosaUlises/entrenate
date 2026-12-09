@@ -1,11 +1,24 @@
 "use client";
 
-import { ArrowLeftRight, Check, ChevronDown, ChevronRight, Ellipsis, X } from "lucide-react";
+import {
+  ArrowLeftRight,
+  ArrowUpRight,
+  Check,
+  ChevronDown,
+  Dumbbell,
+  Ellipsis,
+  ListChecks,
+  SlidersHorizontal,
+  Timer,
+  X,
+} from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { Alert } from "@/components/ui/alert";
 import { BottomSheet } from "@/components/ui/bottom-sheet";
 import { Button } from "@/components/ui/button";
+import { CoachEyes } from "@/components/ui/coach-eyes";
 import { Spinner } from "@/components/ui/spinner";
 import { getExercisesAction } from "@/features/exercises/actions/get-exercises.action";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
@@ -14,12 +27,14 @@ import {
   completeTrainingSessionAction,
   getActiveTrainingSessionAction,
 } from "../actions/training.actions";
+import { useActiveTrainingSession } from "../context/active-training-session-context";
 import { formatElapsedSessionTime } from "../active-session-time";
+import { buildTrainingCompletionSummary } from "../training-completion-summary";
 import { areTargetSetsComplete, getFirstMissingTarget } from "../training-position";
 import type { LiveCoachClientAction } from "@/features/coach/types/live-coach.types";
 import type { TrainingSession, TrainingSet } from "../types/training.types";
 import { FreeTrainingView } from "./free-training-view";
-import { GuidedTrainingView, type GuidedRestState } from "./guided-training-view";
+import { GuidedTrainingView } from "./guided-training-view";
 import { LiveCoachPrototype } from "./live-coach-prototype";
 
 type ViewState =
@@ -32,6 +47,14 @@ type PendingNavigation = "home" | "mode";
 export function ActiveTrainingContent() {
   const router = useRouter();
   const { invalidateSession } = useTrainingProfileGate();
+  const {
+    restTimer,
+    remainingSeconds,
+    syncSession,
+    clearAccreditedSession,
+    startRest,
+    dismissRest,
+  } = useActiveTrainingSession();
   const [view, setView] = useState<ViewState>({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
   const [mode, setMode] = useState<TrainingMode>(null);
@@ -41,7 +64,6 @@ export function ActiveTrainingContent() {
   const [isDirty, setIsDirty] = useState(false);
   const [pendingNavigation, setPendingNavigation] = useState<PendingNavigation | null>(null);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
-  const [guidedRest, setGuidedRest] = useState<GuidedRestState | null>(null);
   const [visibleExerciseSessionId, setVisibleExerciseSessionId] = useState<string | null>(null);
   const [workoutGuideIds, setWorkoutGuideIds] = useState<Record<string, string>>({});
   const [muscleGroupByExerciseId, setMuscleGroupByExerciseId] = useState<Record<string, string>>(
@@ -49,7 +71,6 @@ export function ActiveTrainingContent() {
   );
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const catalogRequestedRef = useRef(false);
-  const dialogRef = useRef<HTMLDialogElement>(null);
   const finishPendingRef = useRef(false);
   const actionsRef = useRef<HTMLDetailsElement>(null);
   const actionsTriggerRef = useRef<HTMLElement>(null);
@@ -96,10 +117,14 @@ export function ActiveTrainingContent() {
           router.replace("/login");
         } else if (result.status === "success") {
           setView({ status: "ready", session: result.data });
+          syncSession(result.data);
           setVisibleExerciseSessionId(
             getFirstMissingTarget(result.data)?.exercise.id ?? result.data.ejercicios[0]?.id ?? null,
           );
         } else {
+          if (result.status === "not-found") {
+            syncSession(null);
+          }
           setView({ status: result.status === "not-found" ? "empty" : "error" });
         }
       },
@@ -110,10 +135,20 @@ export function ActiveTrainingContent() {
     return () => {
       active = false;
     };
-  }, [invalidateSession, requestKey, router]);
+  }, [invalidateSession, requestKey, router, syncSession]);
+
+  // If returning to /training (or reloading) while a shared rest timer is active,
+  // land directly in Guided mode so the user sees their rest timer without extra taps.
+  const effectiveMode: TrainingMode =
+    mode === null &&
+    view.status === "ready" &&
+    restTimer &&
+    restTimer.sessionId === view.session.id
+      ? "guided"
+      : mode;
 
   useEffect(() => {
-    if (mode === null || view.status !== "ready" || catalogRequestedRef.current) return;
+    if (effectiveMode === null || view.status !== "ready" || catalogRequestedRef.current) return;
     catalogRequestedRef.current = true;
 
     void getExercisesAction().then(
@@ -138,21 +173,10 @@ export function ActiveTrainingContent() {
         // Technique and muscle group metadata are optional; never interrupt training.
       },
     );
-  }, [invalidateSession, mode, router, view.status]);
-
-  useEffect(() => {
-    if (!guidedRest || guidedRest.remaining === 0) return;
-    const interval = window.setInterval(() => {
-      setGuidedRest((current) =>
-        current ? { ...current, remaining: Math.max(0, current.remaining - 1) } : null,
-      );
-    }, 1000);
-    return () => window.clearInterval(interval);
-  }, [guidedRest]);
+  }, [effectiveMode, invalidateSession, router, view.status]);
 
   function reload() {
     setIsDirty(false);
-    setGuidedRest(null);
     setView({ status: "loading" });
     setRequestKey((key) => key + 1);
   }
@@ -161,7 +185,6 @@ export function ActiveTrainingContent() {
     if (finishPendingRef.current) return;
     setFinishError(false);
     setFinishMode(requestedMode);
-    dialogRef.current?.showModal();
   }
 
   function completeNavigation(action: PendingNavigation) {
@@ -171,7 +194,7 @@ export function ActiveTrainingContent() {
     if (action === "home") {
       router.push("/home");
     } else {
-      setGuidedRest(null);
+      dismissRest();
       setMode(null);
     }
   }
@@ -200,8 +223,8 @@ export function ActiveTrainingContent() {
           ? await completeTrainingSessionAction(sessionId)
           : await cancelTrainingSessionAction(sessionId);
       if (result.status === "success") {
-        dialogRef.current?.close();
-        setGuidedRest(null);
+        setFinishMode(null);
+        clearAccreditedSession(sessionId);
         setView({ status: "empty" });
         setSessionNotice(null);
         router.replace(requestedFinishMode === "complete" ? `/history/${sessionId}` : "/home");
@@ -209,11 +232,12 @@ export function ActiveTrainingContent() {
         invalidateSession();
         router.replace("/login");
       } else if (result.status === "not-found") {
-        dialogRef.current?.close();
+        setFinishMode(null);
+        clearAccreditedSession(sessionId);
         setSessionNotice("La sesión ya no está disponible.");
         setView({ status: "empty" });
       } else if (result.status === "conflict") {
-        dialogRef.current?.close();
+        setFinishMode(null);
         setSessionNotice("La sesión ya no está en curso. Actualizamos tu entrenamiento activo.");
         reload();
       } else {
@@ -227,28 +251,28 @@ export function ActiveTrainingContent() {
     }
   }
 
-  function recordSet(exerciseId: string, set: TrainingSet) {
-    setView((current) =>
-      current.status === "ready"
-        ? {
-            status: "ready",
-            session: {
-              ...current.session,
-              ejercicios: current.session.ejercicios.map((exercise) =>
-                exercise.id === exerciseId
-                  ? {
-                      ...exercise,
-                      series: [
-                        ...exercise.series.filter((item) => item.numeroSerie !== set.numeroSerie),
-                        set,
-                      ],
-                    }
-                  : exercise,
-              ),
-            },
-          }
-        : current,
-    );
+  function recordSet(exerciseId: string, set: TrainingSet): TrainingSession {
+    const currentSession = view.status === "ready" ? view.session : null;
+    if (!currentSession) {
+      throw new Error("No active session available to record set.");
+    }
+    const updatedSession: TrainingSession = {
+      ...currentSession,
+      ejercicios: currentSession.ejercicios.map((exercise) =>
+        exercise.id === exerciseId
+          ? {
+              ...exercise,
+              series: [
+                ...exercise.series.filter((item) => item.numeroSerie !== set.numeroSerie),
+                set,
+              ],
+            }
+          : exercise,
+      ),
+    };
+    setView({ status: "ready", session: updatedSession });
+    syncSession(updatedSession);
+    return updatedSession;
   }
 
   function applyLiveCoachClientAction(
@@ -256,25 +280,26 @@ export function ActiveTrainingContent() {
     updatedSession?: TrainingSession | null,
   ): boolean {
     if (action.type === "StopRestTimer") {
-      setGuidedRest(null);
+      dismissRest();
       return true;
     }
 
     if (action.type === "StartRestTimer") {
       const currentSession = updatedSession ?? (view.status === "ready" ? view.session : null);
       const next = currentSession ? getFirstMissingTarget(currentSession) : null;
-      if (!next || action.durationSeconds <= 0) return false;
+      if (!currentSession || !next || action.durationSeconds <= 0) return false;
 
-      setGuidedRest((current) =>
-        current && current.remaining > 0
-          ? current
-          : {
-              next,
-              remaining: action.durationSeconds,
-              sourceExerciseSessionId: action.exerciseSessionId ?? next.exercise.id,
-              startedAtUtc: new Date().toISOString(),
-            },
-      );
+      if (restTimer && restTimer.sessionId === currentSession.id && remainingSeconds > 0) {
+        return true;
+      }
+
+      startRest({
+        session: currentSession,
+        sourceExerciseSessionId: action.exerciseSessionId ?? next.exercise.id,
+        targetExerciseSessionId: next.exercise.id,
+        targetSetNumber: next.setNumber,
+        totalSeconds: action.durationSeconds,
+      });
       return true;
     }
 
@@ -299,10 +324,8 @@ export function ActiveTrainingContent() {
   ): boolean {
     const authoritativeTarget = getFirstMissingTarget(updatedSession);
     setView({ status: "ready", session: updatedSession });
+    syncSession(updatedSession);
     setIsDirty(false);
-    setGuidedRest((current) =>
-      current && authoritativeTarget ? { ...current, next: authoritativeTarget } : null,
-    );
 
     if (!clientAction || !clientAction.type.startsWith("Navigate")) {
       setVisibleExerciseSessionId(authoritativeTarget?.exercise.id ?? null);
@@ -313,14 +336,15 @@ export function ActiveTrainingContent() {
 
   const session = view.status === "ready" ? view.session : null;
   const elapsedLabel = session ? formatElapsedSessionTime(session.horaInicio, nowMs) : null;
+  const completionSummary = session ? buildTrainingCompletionSummary(session) : null;
 
   const hasIncompleteTargets = session ? !areTargetSetsComplete(session) : false;
   const targetsComplete = Boolean(session && !hasIncompleteTargets);
-  const shouldShowRecoveredFinalState = targetsComplete && mode === null;
+  const shouldShowRecoveredFinalState = targetsComplete && effectiveMode === null;
   const showTrainingActions = Boolean(
-    session && (mode === "free" || (mode === "guided" && !targetsComplete)),
+    session && (effectiveMode === "free" || (effectiveMode === "guided" && !targetsComplete)),
   );
-  const showModeSelectionActions = Boolean(session && mode === null && !targetsComplete);
+  const showModeSelectionActions = Boolean(session && effectiveMode === null && !targetsComplete);
 
   return (
     <section
@@ -462,104 +486,131 @@ export function ActiveTrainingContent() {
               onDirtyChange={setIsDirty}
               onFinish={() => openFinish("complete")}
               onMissing={reload}
+              onReviewSets={() => setMode("free")}
               onSaved={recordSet}
               onUnauthenticated={() => {
                 invalidateSession();
                 router.replace("/login");
               }}
               onVisibleExerciseChange={setVisibleExerciseSessionId}
-              rest={guidedRest}
               session={session}
-              setRest={setGuidedRest}
               visibleExerciseSessionId={visibleExerciseSessionId}
               workoutGuideIds={workoutGuideIds}
             />
-          ) : mode === null ? (
-            <div className="mt-6 min-w-0 max-w-full space-y-4">
-              <div>
-                <p className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-thermal-accent">
-                  Modo de entrenamiento
-                </p>
-                <h2 className="mt-1.5 font-brand text-[1.75rem] font-bold leading-tight text-text-primary">
-                  ¿Cómo querés entrenar?
+          ) : effectiveMode === null ? (
+            <div className="flex min-w-0 max-w-full flex-1 flex-col justify-center py-4">
+              <div className="flex flex-col items-center text-center">
+                <CoachEyes
+                  ambientMotion
+                  expression="neutral"
+                  operationalState="available"
+                  size={76}
+                />
+                <h2 className="mt-4 font-brand text-[1.625rem] font-bold leading-tight tracking-[-0.02em] text-text-primary">
+                  ¿Cómo entrenamos hoy?
                 </h2>
+                <p className="mt-1.5 text-[0.875rem] leading-5 text-text-secondary">
+                  Elegí la modalidad que mejor se adapte a vos.
+                </p>
               </div>
 
-              <div className="space-y-3">
+              <div className="mt-7 space-y-3.5">
                 <button
                   aria-describedby="guided-mode-description"
-                  className="group flex min-h-[5.5rem] w-full min-w-0 items-center gap-4 rounded-card border border-border bg-surface px-4 py-4 text-left transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:border-border-control hover:bg-surface-elevated/60 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100"
+                  className="group flex w-full min-w-0 flex-col rounded-container border border-border/80 bg-surface p-5 text-left transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:border-border-control hover:bg-surface-elevated/60 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100"
                   onClick={() => setMode("guided")}
                   type="button"
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-brand text-xl font-bold leading-6 text-text-primary">
-                      Modo guiado
-                    </span>
+                  <span className="flex w-full items-start justify-between gap-3">
                     <span
-                      className="mt-1 block text-sm leading-5 text-text-secondary"
-                      id="guided-mode-description"
+                      aria-hidden="true"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-control-sm bg-surface-elevated text-text-primary"
                     >
-                      Paso a paso, serie por serie, con descansos controlados.
+                      <ListChecks size={20} strokeWidth={1.85} />
                     </span>
+                    <ArrowUpRight
+                      aria-hidden="true"
+                      className="shrink-0 text-text-muted transition-colors group-hover:text-text-primary"
+                      size={16}
+                      strokeWidth={1.85}
+                    />
                   </span>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="shrink-0 text-text-secondary transition-colors group-hover:text-text-primary"
-                    size={20}
-                    strokeWidth={1.75}
-                  />
+
+                  <span className="mt-4 block font-brand text-[1.25rem] font-bold leading-6 text-text-primary">
+                    Modo guiado
+                  </span>
+                  <span
+                    className="mt-1.5 block text-[0.875rem] leading-5 text-text-secondary"
+                    id="guided-mode-description"
+                  >
+                    Seguí tu entrenamiento paso a paso.
+                  </span>
+                  <span className="mt-3.5 inline-flex items-center gap-1.5 text-[0.8125rem] text-text-muted">
+                    <Timer aria-hidden="true" size={14} strokeWidth={1.85} />
+                    <span>Series y descansos guiados</span>
+                  </span>
                 </button>
 
                 <button
                   aria-describedby="free-mode-description"
-                  className="group flex min-h-[5.5rem] w-full min-w-0 items-center gap-4 rounded-card border border-border bg-surface px-4 py-4 text-left transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:border-border-control hover:bg-surface-elevated/60 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100"
+                  className="group flex w-full min-w-0 flex-col rounded-container border border-border/80 bg-surface p-5 text-left transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:border-border-control hover:bg-surface-elevated/60 active:scale-[0.99] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100"
                   onClick={() => setMode("free")}
                   type="button"
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-brand text-xl font-bold leading-6 text-text-primary">
-                      Carga libre
-                    </span>
+                  <span className="flex w-full items-start justify-between gap-3">
                     <span
-                      className="mt-1 block text-sm leading-5 text-text-secondary"
-                      id="free-mode-description"
+                      aria-hidden="true"
+                      className="flex size-11 shrink-0 items-center justify-center rounded-control-sm bg-surface-elevated text-text-primary"
                     >
-                      Registrá tus series a tu ritmo, en el orden que prefieras.
+                      <Dumbbell size={20} strokeWidth={1.85} />
                     </span>
+                    <ArrowUpRight
+                      aria-hidden="true"
+                      className="shrink-0 text-text-muted transition-colors group-hover:text-text-primary"
+                      size={16}
+                      strokeWidth={1.85}
+                    />
                   </span>
-                  <ChevronRight
-                    aria-hidden="true"
-                    className="shrink-0 text-text-secondary transition-colors group-hover:text-text-primary"
-                    size={20}
-                    strokeWidth={1.75}
-                  />
+
+                  <span className="mt-4 block font-brand text-[1.25rem] font-bold leading-6 text-text-primary">
+                    Carga libre
+                  </span>
+                  <span
+                    className="mt-1.5 block text-[0.875rem] leading-5 text-text-secondary"
+                    id="free-mode-description"
+                  >
+                    Entrená a tu ritmo y elegí el orden de tus ejercicios.
+                  </span>
+                  <span className="mt-3.5 inline-flex items-center gap-1.5 text-[0.8125rem] text-text-muted">
+                    <SlidersHorizontal aria-hidden="true" size={14} strokeWidth={1.85} />
+                    <span>Vos controlás el recorrido</span>
+                  </span>
                 </button>
               </div>
             </div>
           ) : null}
 
-          {mode === "guided" ? (
+          {effectiveMode === "guided" ? (
             <GuidedTrainingView
               muscleGroupByExerciseId={muscleGroupByExerciseId}
               onDirtyChange={setIsDirty}
               onFinish={() => openFinish("complete")}
               onMissing={reload}
+              onRestDismissed={() => setMode("guided")}
+              onReviewSets={() => setMode("free")}
               onSaved={recordSet}
               onUnauthenticated={() => {
                 invalidateSession();
                 router.replace("/login");
               }}
               onVisibleExerciseChange={setVisibleExerciseSessionId}
-              rest={guidedRest}
               session={session}
-              setRest={setGuidedRest}
               visibleExerciseSessionId={visibleExerciseSessionId}
               workoutGuideIds={workoutGuideIds}
             />
           ) : null}
 
-          {mode === "free" ? (
+          {effectiveMode === "free" ? (
             <FreeTrainingView
               muscleGroupByExerciseId={muscleGroupByExerciseId}
               onDirtyChange={setIsDirty}
@@ -568,6 +619,7 @@ export function ActiveTrainingContent() {
               onSaved={recordSet}
               onSessionUpdated={(updatedSession) => {
                 setView({ status: "ready", session: updatedSession });
+                syncSession(updatedSession);
                 setIsDirty(false);
               }}
               onUnauthenticated={() => {
@@ -587,12 +639,12 @@ export function ActiveTrainingContent() {
             onClientAction={applyLiveCoachClientAction}
             onSessionUpdated={synchronizeLiveCoachSession}
             restTimer={
-              guidedRest
+              restTimer && restTimer.sessionId === session.id
                 ? {
-                    isActive: guidedRest.remaining > 0,
-                    remainingSeconds: guidedRest.remaining,
-                    sourceExerciseSessionId: guidedRest.sourceExerciseSessionId,
-                    startedAtUtc: guidedRest.startedAtUtc,
+                    isActive: restTimer.status === "running" && remainingSeconds > 0,
+                    remainingSeconds,
+                    sourceExerciseSessionId: restTimer.sourceExerciseSessionId,
+                    startedAtUtc: new Date(restTimer.startedAtMs).toISOString(),
                   }
                 : {
                     isActive: false,
@@ -608,54 +660,87 @@ export function ActiveTrainingContent() {
         </>
       ) : null}
 
-      {/* Existing finish/cancel dialog preserved operational until subphase 04.4 */}
-      <dialog
-        aria-labelledby="finish-title"
-        aria-modal="true"
-        className="m-auto w-[calc(100%-2rem)] max-w-[calc(100vw-2rem)] rounded-card border border-border bg-surface-elevated p-5 text-text-primary shadow-elevated backdrop:bg-black/75 sm:max-w-sm"
-        onCancel={(event) => {
-          if (finishPendingRef.current) event.preventDefault();
+      {/* Completion (complete / partial / zero-sets) and cancellation confirmation in BottomSheet */}
+      <BottomSheet
+        closeLabel="Seguir entrenando"
+        description={
+          finishMode === "cancel"
+            ? "La sesión se marcará como cancelada y dejará de estar activa."
+            : completionSummary?.sheetDescription
+        }
+        footer={
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <Button
+              disabled={finishPending}
+              fullWidth
+              onClick={() => setFinishMode(null)}
+              size="md"
+              variant="secondary"
+            >
+              Seguir entrenando
+            </Button>
+            <Button
+              fullWidth
+              isLoading={finishPending}
+              onClick={() => void finish()}
+              size="md"
+              variant={finishMode === "cancel" ? "destructive" : "primary"}
+            >
+              {finishMode === "cancel"
+                ? "Cancelar sesión"
+                : (completionSummary?.confirmLabel ?? "Finalizar entrenamiento")}
+            </Button>
+          </div>
+        }
+        onClose={() => {
+          if (!finishPendingRef.current) setFinishMode(null);
         }}
-        onClick={(event) => {
-          if (event.target === event.currentTarget && !finishPendingRef.current)
-            event.currentTarget.close();
-        }}
-        onClose={() => setFinishMode(null)}
-        ref={dialogRef}
+        open={finishMode !== null}
+        title={
+          finishMode === "cancel"
+            ? "¿Cancelar entrenamiento?"
+            : (completionSummary?.sheetTitle ?? "¿Finalizar entrenamiento?")
+        }
       >
-        <h2 className="font-brand text-lg font-bold" id="finish-title">
-          {finishMode === "cancel" ? "¿Cancelar entrenamiento?" : "¿Finalizar entrenamiento?"}
-        </h2>
-        <p className="mt-2 text-sm leading-6 text-text-secondary">
-          {finishMode === "cancel"
-            ? "La sesión se guardará como cancelada."
-            : "Las series registradas quedarán guardadas en tu historial."}
-        </p>
-        {finishMode === "complete" && hasIncompleteTargets ? (
-          <p className="mt-2 text-sm text-warning">Todavía hay series sin completar.</p>
-        ) : null}
-        {finishError ? (
-          <p className="mt-3 text-sm text-error" role="alert">
-            No pudimos actualizar el entrenamiento. Intentá nuevamente.
-          </p>
-        ) : null}
-        <div className="mt-5 flex flex-wrap justify-end gap-2">
-          <Button
-            disabled={finishPending}
-            onClick={() => dialogRef.current?.close()}
-            variant="secondary"
-          >
-            Seguir entrenando
-          </Button>
-          <Button
-            isLoading={finishPending}
-            onClick={() => void finish()}
-            variant={finishMode === "cancel" ? "destructive" : "primary"}
-          >
-            {finishMode === "cancel" ? "Cancelar sesión" : "Finalizar"}
-          </Button>
+        <div className="space-y-4">
+          {completionSummary ? (
+            <div className="grid grid-cols-2 gap-3 rounded-card bg-surface px-4 py-3.5 text-center tabular-nums">
+              <div>
+                <p className="font-brand text-xl font-bold leading-6 text-text-primary">
+                  {completionSummary.completedExercises}/{completionSummary.totalExercises}
+                </p>
+                <p className="mt-0.5 text-[0.75rem] text-text-muted">Ejercicios</p>
+              </div>
+              <div>
+                <p className="font-brand text-xl font-bold leading-6 text-text-primary">
+                  {completionSummary.registeredSets}/{completionSummary.plannedSets}
+                </p>
+                <p className="mt-0.5 text-[0.75rem] text-text-muted">Series registradas</p>
+              </div>
+            </div>
+          ) : null}
+
+          {finishMode === "complete" && completionSummary?.kind === "partial" ? (
+            <Alert variant="warning">
+              {completionSummary.pendingSets > 0
+                ? `${completionSummary.pendingSets === 1 ? "Queda 1 serie sin registrar. Podés volver para completarla" : `Quedan ${completionSummary.pendingSets} series sin registrar. Podés volver para completarlas`} o finalizar con lo registrado.`
+                : `Esta sesión incluye ${completionSummary.omittedExercises} ${completionSummary.omittedExercises === 1 ? "ejercicio omitido" : "ejercicios omitidos"}.`}
+            </Alert>
+          ) : null}
+
+          {finishMode === "complete" && completionSummary?.kind === "empty" ? (
+            <Alert variant="warning">
+              No registraste series todavía. Si no entrenaste, podés cancelar la sesión desde el menú.
+            </Alert>
+          ) : null}
+
+          {finishError ? (
+            <Alert variant="error">
+              No pudimos actualizar el entrenamiento. Intentá nuevamente.
+            </Alert>
+          ) : null}
         </div>
-      </dialog>
+      </BottomSheet>
 
       <BottomSheet
         closeLabel="Seguir entrenando"

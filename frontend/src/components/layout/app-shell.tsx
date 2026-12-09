@@ -23,6 +23,7 @@ import {
   shouldShowBottomNav,
   type AppNavSection,
 } from "@/components/layout/app-navigation";
+import { ActiveSessionBar } from "@/components/layout/active-session-bar";
 import { BrandMark } from "@/components/layout/brand-mark";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -37,6 +38,8 @@ import { AuthenticatedUserProvider } from "@/features/auth/context/authenticated
 import type { CurrentUser } from "@/features/auth/types/auth.types";
 import { clearAllComposerDrafts } from "@/features/coach/global/utils/global-coach-composer-draft";
 import { clearAllInitialTurnHandoffs } from "@/features/coach/global/utils/global-coach-handoff-draft";
+import { ActiveTrainingSessionProvider } from "@/features/training/context/active-training-session-context";
+import { clearAllTrainingRestTimers } from "@/features/training/rest-timer-state";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
 import { cn } from "@/lib/class-names";
 import { env } from "@/lib/env";
@@ -178,6 +181,7 @@ export function AppShell({ bottomSlot, children }: AppShellProps) {
     try {
       clearAllInitialTurnHandoffs();
       clearAllComposerDrafts();
+      clearAllTrainingRestTimers();
       await logoutAction();
       invalidateSession();
       router.replace("/login");
@@ -230,14 +234,17 @@ export function AppShell({ bottomSlot, children }: AppShellProps) {
   if (isGlobalConversationPage) {
     return (
       <AuthenticatedUserProvider key={userState.user.userId} user={userState.user}>
-        <div className="min-h-dvh w-full bg-background">{children}</div>
+        <ActiveTrainingSessionProvider userId={userState.user.userId}>
+          <div className="min-h-dvh w-full bg-background">{children}</div>
+        </ActiveTrainingSessionProvider>
       </AuthenticatedUserProvider>
     );
   }
 
   return (
     <AuthenticatedUserProvider key={userState.user.userId} user={userState.user}>
-      <AppShellBottomSlotContext.Provider value={bottomSlotContextValue}>
+      <ActiveTrainingSessionProvider userId={userState.user.userId}>
+        <AppShellBottomSlotContext.Provider value={bottomSlotContextValue}>
         <div className={cn("min-h-dvh w-full bg-background", isTrainingPage && "overflow-x-clip")}>
           <div
             className={cn(
@@ -315,6 +322,8 @@ export function AppShell({ bottomSlot, children }: AppShellProps) {
               className="fixed inset-x-0 bottom-0 z-10 bg-background"
               ref={bottomChromeRef}
             >
+              {showBottomNav && !isCoachHome ? <ActiveSessionBar /> : null}
+
               {effectiveBottomSlot ? (
                 <div className="border-t border-border/60 bg-background">
                   <div className="mx-auto w-full max-w-[40rem] px-4 py-2 min-[360px]:px-5">
@@ -369,6 +378,7 @@ export function AppShell({ bottomSlot, children }: AppShellProps) {
           ) : null}
         </div>
       </AppShellBottomSlotContext.Provider>
+      </ActiveTrainingSessionProvider>
     </AuthenticatedUserProvider>
   );
 }

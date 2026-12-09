@@ -26,6 +26,8 @@ import { useGlobalCoachStarter } from "@/features/coach/global/hooks/use-global-
 import { GLOBAL_COACH_MAX_MESSAGE_CHARS } from "@/features/coach/global/types/global-coach.types";
 import { GlobalVoiceComposerLink } from "@/features/coach/global/voice/components/global-voice-composer-link";
 import type { RoutineSummary } from "@/features/routines/types/routine.types";
+import { useActiveTrainingSession } from "@/features/training/context/active-training-session-context";
+import { formatRestClock } from "@/features/training/rest-timer-state";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
 import {
   formatActiveSessionStart,
@@ -365,6 +367,15 @@ function ActiveSessionHome({
   state: Extract<HomeState, { status: "active-session" }>;
 }) {
   const [confirmingCancellation, setConfirmingCancellation] = useState(false);
+  const { restTimer, remainingSeconds } = useActiveTrainingSession();
+  const activeRestTimer =
+    restTimer && restTimer.sessionId === state.sessionId ? restTimer : null;
+  const hasRest = Boolean(activeRestTimer);
+  const isRestRunning = activeRestTimer?.status === "running" && remainingSeconds > 0;
+  const isRestPaused = activeRestTimer?.status === "paused" && remainingSeconds > 0;
+  const isRestCompleted = Boolean(
+    activeRestTimer && (activeRestTimer.status === "completed" || remainingSeconds <= 0),
+  );
 
   const promptSuggestions = globalCoachEnabled
     ? ACTIVE_SESSION_PROMPT_SUGGESTIONS
@@ -525,7 +536,13 @@ function ActiveSessionHome({
         <p className="text-[0.8125rem] font-medium leading-5 text-text-muted">
           {formatActiveSessionStart(state.horaInicio)}
         </p>
-        <dl className="mt-3 grid grid-cols-2 gap-4 border-t border-border/80 pt-3">
+        <dl
+          className={
+            hasRest
+              ? "mt-3 grid grid-cols-3 gap-3 border-t border-border/80 pt-3"
+              : "mt-3 grid grid-cols-2 gap-4 border-t border-border/80 pt-3"
+          }
+        >
           <div className="min-w-0">
             <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
               Ejercicio
@@ -548,6 +565,24 @@ function ActiveSessionHome({
               </span>
             </dd>
           </div>
+          {hasRest ? (
+            <div className="min-w-0">
+              <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
+                {isRestPaused ? "En pausa" : isRestCompleted ? "Listo" : "Descanso"}
+              </dt>
+              <dd
+                className={`mt-0.5 font-brand text-xl font-bold tabular-data ${
+                  isRestRunning
+                    ? "text-thermal-accent"
+                    : isRestCompleted
+                      ? "text-success"
+                      : "text-text-secondary"
+                }`}
+              >
+                {formatRestClock(remainingSeconds)}
+              </dd>
+            </div>
+          ) : null}
         </dl>
       </CoachHomeCard>
     </CoachHomeLayout>

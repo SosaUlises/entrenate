@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/class-names";
 import { reactivateTrainingExerciseAction } from "../actions/training.actions";
 import { getCompletedTargetSetCount, getOrderedExercises } from "../training-position";
+import { formatSetPositionLabel } from "../training-set-validation";
 import type { TrainingSession, TrainingSessionExercise, TrainingSet } from "../types/training.types";
 import { ExerciseHistoryTrigger } from "./exercise-history-sheet";
 import { TrainingProgressRail } from "./training-progress-rail";
@@ -159,7 +160,7 @@ export function FreeTrainingView({
                         : activeSavedSet
                           ? `Editando serie ${activeSetNumber}`
                           : activeSetNumber !== null
-                            ? `Serie ${activeSetNumber} de ${exercise.seriesObjetivo}`
+                            ? formatSetPositionLabel(activeSetNumber, exercise.seriesObjetivo)
                             : `${completedTargetCount} de ${exercise.seriesObjetivo} completas`}
                     </span>
                     <span className="text-[0.8125rem] text-text-secondary">

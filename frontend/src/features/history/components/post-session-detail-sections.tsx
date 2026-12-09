@@ -108,11 +108,12 @@ export function CollapsibleDetailRow({
   const panelId = useId();
 
   return (
-    <div className="rounded-card border border-border bg-surface">
+    <div className="border-b border-border/50 last:border-b-0">
       <button
         aria-controls={panelId}
         aria-expanded={open}
-        className="flex min-h-16 w-full items-center justify-between gap-3 rounded-card px-4 py-3 text-left transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:bg-surface-interactive/50 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus motion-reduce:transition-none"
+        aria-label={`${title} (${metadata})`}
+        className="flex min-h-14 w-full items-center justify-between gap-3 py-3.5 text-left transition-colors duration-[var(--motion-standard)] ease-[var(--ease-precise)] hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
         onClick={() => setOpen((current) => !current)}
         type="button"
       >
@@ -120,27 +121,25 @@ export function CollapsibleDetailRow({
           <span aria-hidden="true" className="shrink-0 text-text-muted">
             {icon}
           </span>
-          <span className="min-w-0">
-            <span className="block text-[0.9375rem] font-semibold leading-5 text-text-primary">
-              {title}
-            </span>
-            <span className="mt-0.5 block text-[0.8125rem] leading-5 text-text-muted tabular-data">
-              {metadata}
-            </span>
+          <span className="min-w-0 truncate font-brand text-[0.9375rem] font-semibold leading-5 text-text-primary">
+            {title}
           </span>
         </span>
         <ChevronDown
           aria-hidden="true"
           className={`shrink-0 text-text-muted transition-transform duration-[var(--motion-standard)] ease-[var(--ease-precise)] motion-reduce:transition-none ${open ? "rotate-180" : ""}`}
-          size={18}
+          size={17}
         />
       </button>
 
       {open ? (
         <div
-          className="border-t border-border/70 px-4 py-3.5"
+          className="pb-4 pt-1"
           id={panelId}
         >
+          <p className="mb-2.5 text-[0.8125rem] text-text-muted tabular-data">
+            {metadata}
+          </p>
           {children}
         </div>
       ) : null}
