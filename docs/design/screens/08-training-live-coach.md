@@ -1,12 +1,14 @@
 # Pantalla 08 — Training, Rest Experience, Live Coach & ActiveSessionBar (`Fase 04`)
 
-**Estado:** `04.0` aprobada (`fd57fac`); **`04.1` Training Console V3 · Performance First aprobada visual y funcionalmente**; `04.2` en curso (rama `feat/training-live-coach`).  
+**Estado:** **Fase 04 completada y validada (`04.0`–`04.5`, rama `feat/training-live-coach`)** — todas las superficies aprobadas visualmente por el responsable del producto (`04.1` Training Console V3 + Mode Selection, `04.2` Rest Experience Variante C + `ActiveSessionBar` contextual, `04.3` Live Coach V3, `04.4` Training Completion + Post-Session Coach V3, `04.5` Integration & QA).
 **Fuentes canónicas:** [`DESIGN.md`](../../../DESIGN.md), [`PRODUCT.md`](../../../PRODUCT.md), [`docs/design-system.md`](../../design-system.md), [`docs/design-migration.md`](../../design-migration.md).  
 **Referencias visuales oficiales (`docs/design/references/04-training/`):**
 - `04.1` Training Console: [`01-training-console.png`](../references/04-training/01-training-console.png)
 - `04.2` Rest Experience: [`02-rest-timer.png`](../references/04-training/02-rest-timer.png)
 - `04.3` Live Coach: [`03-live-coach.png`](../references/04-training/03-live-coach.png)
 - `04.4` Training Completion: [`04-training-completion.png`](../references/04-training/04-training-completion.png)
+- `04.4` Post-Session Coach V3: [`05-post-session-coach.png`](../references/04-training/05-post-session-coach.png)
+- `04.1` Training Mode Selection: [`06-training-mode-selection.png`](../references/04-training/06-training-mode-selection.png)
 **Principios rectores:** Acero Térmico (`Obsidiana #101113`, `Grafito #202226`, `Cerámica #F3F1EB`, `Térmico #FF8055`, `Titanio #82AFC5`), Coach First, Voice First (no Voice Only), Menos celular / Más entrenamiento, separación estricta entre **Live Coach** (sesión activa) y **Global Coach** (conversación multi-módulo).
 
 ---
@@ -62,9 +64,9 @@ Auditoría directa sobre `frontend/src/features/training/` y `frontend/src/compo
   - Barra compacta (`min-h-14`, superficie Grafito elevada + borde superior sutil + indicador térmico activo) montada en `AppShell` inmediatamente encima de la navegación principal (`Bottom Nav` en móvil; fija en parte inferior del contenido en desktop).
   - Muestra: nombre del ejercicio / estado de sesión (`Serie X/Y` o `Lista para finalizar`) + cuenta regresiva viva del descanso (si está corriendo o pausado) + acción directa **`Retomar`** → `/training`.
   - **Prohibiciones estrictas:**
-    - **Nunca** se muestra sobre superficies inmersivas (`!shouldShowBottomNav(pathname)`: `/training`, `/coach/c/*`, `/coach/voice`, `/coach/history`, `/coach/new`, `/history/[id]`, `/routines/*/exercises`).
+    - **Nunca** se muestra sobre superficies inmersivas (`!shouldShowBottomNav(pathname)`: `/training`, `/coach/c/*`, `/coach/voice`, `/coach/history`, `/coach/new`, `/history/[id]`, `/routines/*/exercises`) ni sobre Coach Home (`/home`, donde la tarjeta principal ya ofrece `Retomar entrenamiento` e integra el tiempo restante de descanso para evitar acciones duplicadas).
     - **Nunca** incluye acciones destructivas (sin botones de cancelar ni finalizar sesión desde la barra).
-    - En Coach Home (`/home`) donde existe `AppShellBottomSlot` (compositor del Global Coach), `ActiveSessionBar` se apila de forma compacta y medida por el mismo `ResizeObserver` de `bottomChromeRef` sin superponer ni recortar el compositor ni la navegación.
+    - En superficies sin acceso directo a la sesión (`/progress`, `/history`, `/profile`, `/routines`, `/exercises`), `ActiveSessionBar` se apila sobre la navegación inferior medida por el mismo `ResizeObserver` de `bottomChromeRef`.
 
 ### 2.4 Live Coach (`04.3`)
 - **Separación operativa estricta:** Live Coach conserva exclusivamente sus propios endpoints (`/api/coach/live/*`, `/api/coach/live/speech`), acciones y tipos (`live-coach.types.ts`); **no** comparte hilos, estado ni endpoints con Global Coach (`/api/coach/global/*`).
@@ -81,14 +83,14 @@ Auditoría directa sobre `frontend/src/features/training/` y `frontend/src/compo
   - **`DEP-05` acotada:** conserva el toggle booleano existente por usuario (`entrenate.live_coach.voice_enabled:${userId}`) y `prefers-reduced-motion` del sistema; no se agregan selectores ampliados (`Conversacional`/`Equilibrado`/`Silencioso`) ni háptica sin aprobación adicional.
 - **Retiro legacy:** retirar `live-coach-face.tsx` y `live-coach-face.module.css` únicamente tras verificar 0 referencias al cerrar `04.3`.
 
-### 2.5 Training Completion (`04.4`)
-- **Estado listo para finalizar:** cuando todas las series objetivo están completas (o omitidas), la consola presenta un estado claro de cierre (`Entrenamiento listo`) con métricas resumidas (ejercicios completados/omitidos, series registradas) y CTA primario `Finalizar entrenamiento`, **sin cierre automático**.
+### 2.5 Training Completion & Post-Session Coach V3 (`04.4`, alineado a `04-training-completion.png` y `05-post-session-coach.png`)
+- **Estado listo para finalizar (`TrainingCompletionView`):** indicador circular de éxito, eyebrow `SESIÓN LISTA`, título centrado, métricas `Ejercicios` / `Series` directamente sobre Obsidiana sin tarjetas, `CoachEyes` con mensaje fundamentado en el estado real, CTA Cerámico `Finalizar entrenamiento`, acción secundaria `Revisar series registradas` y dock persistente, **sin cierre automático**.
 - **Revisión y confirmación en `BottomSheet`:**
-  - Tanto la finalización completa como la **finalización parcial** (desde el menú de acciones con series pendientes) muestran un `BottomSheet` de revisión con resumen real: series registradas, ejercicios completados/omitidos y aviso explícito si quedan series sin completar.
+  - Tanto la finalización completa como la **finalización parcial** o **sin series registradas** muestran un `BottomSheet` de revisión con resumen real (`Ejercicios`, `Series registradas`) y aviso explícito cuando quedan series pendientes o ejercicios omitidos.
   - La cancelación destructiva mantiene confirmación explícita separada en `BottomSheet` (`variant="destructive"`).
 - **Limpieza acreditada y separación de responsabilidades:**
   - El estado activo local, `ActiveSessionBar` y la clave `sessionStorage` del temporizador se limpian **únicamente** después de recibir `status === "success"` de `completeTrainingSessionAction` o `cancelTrainingSessionAction`.
-  - **Separación persistencia deportiva vs devolución:** `completeTrainingSessionAction` persiste el cierre de la sesión deportiva y redirige a `/history/${sessionId}`, donde **Post-Session Coach V2.1** genera y muestra la devolución de forma independiente (si falla la devolución, la sesión deportiva ya quedó guardada con integridad).
+  - **Separación persistencia deportiva vs devolución:** `completeTrainingSessionAction` persiste el cierre de la sesión deportiva y redirige a `/history/${sessionId}`, donde **Post-Session Coach V3** presenta la devolución sobre los contratos existentes (`/api/coach/post-session/*`) con encabezado minimalista (`← · Resumen · ...`), `CoachEyes` protagonista + `ENTRENAMIENTO GUARDADO`, métricas sin tarjetas (`Duración`, `Ejercicios`, `Series`), sección «Mi devolución» sin conclusiones duplicadas, bloque «Hablemos de tu entrenamiento» con preguntas sugeridas y acceso a «Más preguntas», secciones de «Detalle del entrenamiento» colapsadas por defecto y CTA Cerámico «Volver a Coach».
 
 ---
 
