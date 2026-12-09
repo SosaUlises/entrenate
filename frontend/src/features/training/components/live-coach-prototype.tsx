@@ -33,6 +33,7 @@ import type {
 import { cn } from "@/lib/class-names";
 import { getFirstMissingTarget } from "../training-position";
 import type { TrainingSession } from "../types/training.types";
+import { CoachEyes } from "@/components/ui/coach-eyes";
 import { LiveCoachFace, type LiveCoachFaceState } from "./live-coach-face";
 import { LiveAdaptationPreviewContent } from "./live-adaptation-preview";
 import styles from "./live-coach-prototype.module.css";
@@ -257,9 +258,10 @@ type LiveCoachPrototypeProps = {
     sourceExerciseSessionId: string | null;
     startedAtUtc: string | null;
   };
+  triggerVariant?: "header" | "dock";
 };
 
-export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientAction, onSessionUpdated, restTimer, session, visibleExerciseSessionId }: LiveCoachPrototypeProps) {
+export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientAction, onSessionUpdated, restTimer, session, triggerVariant = "header", visibleExerciseSessionId }: LiveCoachPrototypeProps) {
   const { userId } = useAuthenticatedUser();
   const voicePreferenceKey = `entrenate.live_coach.voice_enabled:${userId}`;
   const dialogRef = useRef<HTMLDialogElement>(null);
@@ -1062,25 +1064,65 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
 
   return (
     <>
-      <button
-        aria-controls="live-coach-dialog"
-        aria-haspopup="dialog"
-        aria-label={`Abrir Live Coach. Estado: ${presentation.label}`}
-        className="relative flex min-h-12 shrink-0 items-center gap-2 rounded-control-sm px-2 text-text-secondary transition-colors duration-150 hover:bg-surface-active hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
-        onClick={openSheet}
-        type="button"
-      >
-        <LiveCoachFace compact state={faceState} />
-        <span className="hidden text-[0.8125rem] font-semibold min-[380px]:inline">
-          Live Coach
-        </span>
-        {proactiveSuggestion ? (
-          <span
-            aria-label="Live Coach tiene una sugerencia"
-            className="absolute right-1 top-1 size-2 rounded-full bg-thermal-accent"
-          />
-        ) : null}
-      </button>
+      {triggerVariant === "dock" ? (
+        <div className="mt-auto pt-3">
+          <button
+            aria-controls="live-coach-dialog"
+            aria-haspopup="dialog"
+            aria-label={`Abrir Live Coach. Estado: ${presentation.label}`}
+            className="group flex min-h-[4.25rem] w-full items-center justify-between gap-3 rounded-container bg-surface px-4 py-2.5 text-left transition-colors hover:bg-surface-elevated/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={openSheet}
+            type="button"
+          >
+            <span className="flex min-w-0 items-center gap-3">
+              <span className="relative shrink-0">
+                <CoachEyes expression="neutral" size={32} />
+                {proactiveSuggestion ? (
+                  <span
+                    aria-label="Live Coach tiene una sugerencia"
+                    className="absolute -right-1 -top-1 size-2 rounded-full bg-thermal-accent"
+                  />
+                ) : null}
+              </span>
+              <span className="min-w-0">
+                <span className="block font-brand text-[0.9375rem] font-bold leading-5 text-text-primary">
+                  Coach
+                </span>
+                <span className="block truncate text-[0.8125rem] leading-4 text-text-secondary">
+                  {proactiveSuggestion ? "Tiene una sugerencia para tu sesión" : "Tocá para hablar"}
+                </span>
+              </span>
+            </span>
+
+            <span
+              aria-hidden="true"
+              className="flex size-12 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground transition-transform duration-[var(--motion-instant)] group-hover:bg-primary-pressed group-active:scale-[0.96] motion-reduce:transition-none"
+            >
+              <Mic size={20} strokeWidth={2} />
+            </span>
+          </button>
+        </div>
+      ) : (
+        <button
+          aria-controls="live-coach-dialog"
+          aria-haspopup="dialog"
+          aria-label={`Abrir Live Coach. Estado: ${presentation.label}`}
+          className="relative flex min-h-12 shrink-0 items-center gap-2 rounded-control-sm px-2 text-text-secondary transition-colors duration-150 hover:bg-surface-active hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+          onClick={openSheet}
+          type="button"
+        >
+          <LiveCoachFace compact state={faceState} />
+          <span className="hidden text-[0.8125rem] font-semibold min-[380px]:inline">
+            Live Coach
+          </span>
+          {proactiveSuggestion ? (
+            <span
+              aria-label="Live Coach tiene una sugerencia"
+              className="absolute right-1 top-1 size-2 rounded-full bg-thermal-accent"
+            />
+          ) : null}
+        </button>
+      )}
 
       <dialog
         aria-labelledby="live-coach-prototype-title"

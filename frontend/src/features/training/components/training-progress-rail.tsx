@@ -1,9 +1,23 @@
+import { cn } from "@/lib/class-names";
+import {
+  getCompletedTargetSetCount,
+  getOrderedExercises,
+  getSessionTargetProgress,
+} from "../training-position";
 import type { TrainingSession } from "../types/training.types";
-import { getSessionTargetProgress } from "../training-position";
 
-export function TrainingProgressRail({ session }: { session: TrainingSession }) {
+/**
+ * Minimal segmented exercise progress bar directly below the Training header (V3 Performance First).
+ */
+export function TrainingProgressRail({
+  session,
+  activeExerciseId,
+}: {
+  session: TrainingSession;
+  activeExerciseId?: string | null;
+}) {
+  const ordered = getOrderedExercises(session);
   const { completed, total } = getSessionTargetProgress(session);
-  const progress = total > 0 ? (completed / total) * 100 : 0;
   const label = `${completed} de ${total} series objetivo completadas`;
 
   return (
@@ -12,13 +26,29 @@ export function TrainingProgressRail({ session }: { session: TrainingSession }) 
       aria-valuemax={total}
       aria-valuemin={0}
       aria-valuenow={completed}
-      className="h-0.5 w-full overflow-hidden rounded-full bg-surface-elevated"
+      className="flex h-[2px] w-full items-center gap-1"
       role="progressbar"
     >
-      <div
-        className="h-full rounded-full bg-info/55 transition-[width] duration-200 motion-reduce:transition-none"
-        style={{ width: `${progress}%` }}
-      />
+      {ordered.map((exercise) => {
+        const doneSets = getCompletedTargetSetCount(exercise);
+        const isCompleted = !exercise.omitido && doneSets >= exercise.seriesObjetivo;
+        const isCurrent = exercise.id === activeExerciseId;
+        return (
+          <span
+            className={cn(
+              "h-full flex-1 rounded-full transition-colors duration-[var(--motion-standard)] motion-reduce:transition-none",
+              isCompleted
+                ? "bg-success"
+                : isCurrent
+                  ? "bg-primary"
+                  : exercise.omitido
+                    ? "bg-thermal-accent/45"
+                    : "bg-surface-elevated",
+            )}
+            key={exercise.id}
+          />
+        );
+      })}
     </div>
   );
 }

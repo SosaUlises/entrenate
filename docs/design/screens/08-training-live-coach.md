@@ -1,7 +1,12 @@
 # Pantalla 08 — Training, Rest Experience, Live Coach & ActiveSessionBar (`Fase 04`)
 
-**Estado:** Especificación aprobada para implementación (`04.0`, rama `feat/training-live-coach`).  
+**Estado:** `04.0` aprobada (`fd57fac`); **`04.1` Training Console V3 · Performance First aprobada visual y funcionalmente**; `04.2` en curso (rama `feat/training-live-coach`).  
 **Fuentes canónicas:** [`DESIGN.md`](../../../DESIGN.md), [`PRODUCT.md`](../../../PRODUCT.md), [`docs/design-system.md`](../../design-system.md), [`docs/design-migration.md`](../../design-migration.md).  
+**Referencias visuales oficiales (`docs/design/references/04-training/`):**
+- `04.1` Training Console: [`01-training-console.png`](../references/04-training/01-training-console.png)
+- `04.2` Rest Experience: [`02-rest-timer.png`](../references/04-training/02-rest-timer.png)
+- `04.3` Live Coach: [`03-live-coach.png`](../references/04-training/03-live-coach.png)
+- `04.4` Training Completion: [`04-training-completion.png`](../references/04-training/04-training-completion.png)
 **Principios rectores:** Acero Térmico (`Obsidiana #101113`, `Grafito #202226`, `Cerámica #F3F1EB`, `Térmico #FF8055`, `Titanio #82AFC5`), Coach First, Voice First (no Voice Only), Menos celular / Más entrenamiento, separación estricta entre **Live Coach** (sesión activa) y **Global Coach** (conversación multi-módulo).
 
 ---
@@ -22,16 +27,16 @@ Auditoría directa sobre `frontend/src/features/training/` y `frontend/src/compo
 
 ## 2. Arquitectura visual y funcional aprobada
 
-### 2.1 Training Console (`04.1`)
-- **Protagonismo:** ejercicio actual (nombre en `Space Grotesk` `24–28 px / 700`), posición (`EJERCICIO 01 / 06` y `SERIE 02 / 04` en `tabular-nums`) y prescripción objetivo (`reps`, `RIR objetivo`, `descanso`) al frente; `TrainingProgressRail` limpio en la parte superior.
-- **Registro unificado de serie (Guiado y Libre):**
-  - Lenguaje visual y semántico compartido entre **Modo guiado** y **Carga libre** (sin tabla comprimida con `<input>` crudo de RIR en carga libre).
-  - Controles grandes (`min-h-12` / `>= 48 px`, inputs `16–32 px` para evitar zoom iOS), etiquetas claras (`PESO kg`, `REPS`, `RIR · opcional`).
-  - **Valores anteriores editables:** cuando existe una serie previa registrada en la sesión (o valor cargado), se precarga de forma editable con referencia explícita (`Anterior · 70 kg · 8 reps · RIR 2`).
-  - **RIR sin preselección automática:** selector táctil `0–5` (opcional, toggle para deseleccionar) con ayuda contextual desplegable (`¿Qué significa RIR?`). Nunca preseleccionar un valor de RIR por defecto.
-  - **Historial bajo demanda:** series ya registradas de la sesión actual accesibles en bloque colapsable/sheet bajo demanda; el historial histórico de sesiones previas del ejercicio se consulta bajo demanda reutilizando endpoints de lectura existentes (sin inventar endpoints nuevos; si no hay historial previo, estado vacío honesto).
-  - **Técnica del ejercicio:** conservar `ExerciseMovementDemo` / Demo V2 intacto en `BottomSheet` bajo demanda (`Ver técnica`).
-  - **Protección de cambios sin guardar (`isDirty`):** confirmación en `BottomSheet` antes de salir o cambiar de modo si hay datos sin guardar.
+### 2.1 Training Console (`04.1` — V3 · Performance First, alineada a `01-training-console.png`)
+- **Encabezado minimalista y progreso segmentado:** `ChevronDown` izquierdo, tiempo transcurrido real (`MM:SS` / `H:MM:SS`) centrado y menú `...` derecho; inmediatamente debajo, barra segmentada de `2 px` por ejercicio.
+- **Bloque del ejercicio directo sobre Obsidiana:** eyebrow `01 / 04 EJERCICIOS`, título en `Space Grotesk` (`24 px / 700`), serie actual en **naranja térmico** (`Serie 2 de 3`) a la izquierda y objetivo compacto (`8–12 reps · RIR 1–2`) a la derecha, cerrado por una línea hairline sutil.
+- **Carga y Repeticiones sin tarjetas envolventes (Guiado y Libre):**
+  - **Carga** como métrica principal (`Space Grotesk`, ~`96 px` orientativos en móvil estándar / adaptado responsive en `320 px`) y **Repeticiones** como secundaria (~`76 px`), directamente sobre Obsidiana con edición directa y botones circulares **`48×48 px` (`−`/`+`)** debajo de cada unidad (`kg` / `reps`).
+  - **Referencia discreta en una línea centrada:** distingue explícitamente rendimiento de la sesión actual (`En esta sesión: ...`) del historial previo (accesible bajo demanda en `Historial`), o muestra `Descanso objetivo` cuando aún no hay series previas en la sesión.
+- **Selector RIR horizontal sin preselección:** `¿Cuántas más podías hacer?` centrado, 6 botones `0`–`5` sin preselección automática y leyenda `RIR · Opcional` desplegable para ayuda.
+- **CTA Cerámico `Registrar serie N`** + fila centrada discreta de acciones secundarias (**`Historial`**, **`Técnica`**, **`Indicaciones`** y en Carga libre **`Series (N)`** con edición inline).
+- **Dock inferior Grafito de Live Coach:** cápsula Grafito (`rounded-[20px] bg-surface`) con `CoachEyes`, `Coach` / `Tocá para hablar` y botón circular Cerámico de micrófono, visible en `390×844` sin scroll y preservando el motor actual intacto hasta `04.3`.
+- **Protección de cambios sin guardar (`isDirty`):** confirmación en `BottomSheet` antes de salir o cambiar de modo si hay datos sin guardar.
 
 ### 2.2 Rest Experience — Temporizador Variante C (`04.2`)
 - **Diseño dominante:** anillo circular SVG (**Variante C**) centrado sobre Obsidiana con trazo base Grafito (`--surface-elevated`), arco de progreso en **Térmico** (`#FF8055`) / **Cerámica** y cifra central en `Space Grotesk` tabular (`MM:SS`, `48–64 px`). En `prefers-reduced-motion`, el anillo actualiza sin transiciones suaves ni pulsos.
