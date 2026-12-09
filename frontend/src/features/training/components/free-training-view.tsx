@@ -1,12 +1,17 @@
 "use client";
 
-import { Check, ChevronDown, LoaderCircle, Save, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { Check, ChevronDown, Pencil, Plus, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { reactivateTrainingExerciseAction, upsertTrainingSetAction } from "../actions/training.actions";
+import { cn } from "@/lib/class-names";
+import { reactivateTrainingExerciseAction } from "../actions/training.actions";
 import { getCompletedTargetSetCount, getOrderedExercises } from "../training-position";
-import type { TrainingSession, TrainingSessionExercise, TrainingSet, TrainingSetInput } from "../types/training.types";
+import { formatSetPositionLabel } from "../training-set-validation";
+import type { TrainingSession, TrainingSessionExercise, TrainingSet } from "../types/training.types";
+import { ExerciseHistoryTrigger } from "./exercise-history-sheet";
 import { TrainingProgressRail } from "./training-progress-rail";
+import { TrainingSetEditor } from "./training-set-editor";
+import { TrainingTechniqueTrigger } from "./training-technique-sheet";
 
 function getFirstPendingTargetNumber(exercise: TrainingSessionExercise): number | null {
   const completedNumbers = new Set(
@@ -20,7 +25,18 @@ function getFirstPendingTargetNumber(exercise: TrainingSessionExercise): number 
   return null;
 }
 
-export function FreeTrainingView({ session, onDirtyChange, onFinish, onMissing, onSaved, onSessionUpdated, onUnauthenticated, onVisibleExerciseChange, visibleExerciseSessionId }: {
+export function FreeTrainingView({
+  session,
+  onDirtyChange,
+  onFinish,
+  onMissing,
+  onSaved,
+  onSessionUpdated,
+  onUnauthenticated,
+  onVisibleExerciseChange,
+  visibleExerciseSessionId,
+  workoutGuideIds,
+}: {
   session: TrainingSession;
   onDirtyChange: (isDirty: boolean) => void;
   onFinish: () => void;
@@ -30,25 +46,31 @@ export function FreeTrainingView({ session, onDirtyChange, onFinish, onMissing, 
   onUnauthenticated: () => void;
   onVisibleExerciseChange: (exerciseSessionId: string | null) => void;
   visibleExerciseSessionId: string | null;
+  workoutGuideIds: Record<string, string>;
+  muscleGroupByExerciseId?: Record<string, string>;
 }) {
   const orderedExercises = useMemo(() => getOrderedExercises(session), [session]);
   const [extraCounts, setExtraCounts] = useState<Record<string, number>>({});
-  const [dirtyRows, setDirtyRows] = useState<Set<string>>(() => new Set());
+  const [editingSetByExercise, setEditingSetByExercise] = useState<Record<string, number | null>>(
+    {},
+  );
+  const [setsOpenByExercise, setSetsOpenByExercise] = useState<Record<string, boolean>>({});
+  const [dirtyEditors, setDirtyEditors] = useState<Set<string>>(() => new Set());
   const [reactivatingExerciseId, setReactivatingExerciseId] = useState<string | null>(null);
   const [reactivationError, setReactivationError] = useState<string | null>(null);
 
   useEffect(() => {
-    onDirtyChange(dirtyRows.size > 0);
-  }, [dirtyRows, onDirtyChange]);
+    onDirtyChange(dirtyEditors.size > 0);
+  }, [dirtyEditors, onDirtyChange]);
 
   useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
-  const handleRowDirty = useCallback((rowId: string, isDirty: boolean) => {
-    setDirtyRows((current) => {
-      if (isDirty === current.has(rowId)) return current;
+  const handleEditorDirty = useCallback((editorKey: string, isDirty: boolean) => {
+    setDirtyEditors((current) => {
+      if (isDirty === current.has(editorKey)) return current;
       const next = new Set(current);
-      if (isDirty) next.add(rowId);
-      else next.delete(rowId);
+      if (isDirty) next.add(editorKey);
+      else next.delete(editorKey);
       return next;
     });
   }, []);
@@ -70,273 +92,287 @@ export function FreeTrainingView({ session, onDirtyChange, onFinish, onMissing, 
   }
 
   return (
-    <div className="min-w-0 w-full max-w-full">
-      <div className="mt-3">
-        <TrainingProgressRail session={session} />
-      </div>
-      <header className="mt-4 min-w-0 max-w-full border-b border-border/45 pb-4">
-        <h2 className="font-brand text-xl font-bold leading-tight text-text-primary">Carga libre</h2>
-        <p className="mt-1 text-[0.9375rem] leading-6 text-text-secondary">Registrá tus series a tu ritmo.</p>
-      </header>
+    <div className="mt-1 min-w-0 w-full max-w-full space-y-2">
+      <TrainingProgressRail activeExerciseId={visibleExerciseSessionId} session={session} />
 
-      <div className="min-w-0 max-w-full">
-        {orderedExercises.map((exercise) => {
+      <div className="min-w-0 max-w-full divide-y divide-border/50">
+        {orderedExercises.map((exercise, index) => {
           const completedTargetCount = getCompletedTargetSetCount(exercise);
-          const isComplete = completedTargetCount === exercise.seriesObjetivo;
+          const isComplete = completedTargetCount >= exercise.seriesObjetivo;
           const isExpanded = visibleExerciseSessionId === exercise.id;
           const firstPendingTargetNumber = getFirstPendingTargetNumber(exercise);
+          const sortedCompletedSets = [...exercise.series]
+            .filter((set) => set.completada)
+            .sort((first, second) => first.numeroSerie - second.numeroSerie);
+          const byNumber = new Map<number, TrainingSet>();
+          for (const set of sortedCompletedSets) byNumber.set(set.numeroSerie, set);
+
           const highestSaved = Math.max(0, ...exercise.series.map((set) => set.numeroSerie));
-          const count = Math.max(exercise.seriesObjetivo + (extraCounts[exercise.id] ?? 0), highestSaved);
+          const extraCount = extraCounts[exercise.id] ?? 0;
+          const totalPlannedWithExtras = Math.max(
+            exercise.seriesObjetivo + extraCount,
+            highestSaved,
+          );
+          const nextExtraNumber =
+            firstPendingTargetNumber === null && totalPlannedWithExtras > highestSaved
+              ? highestSaved + 1
+              : null;
+
+          const activeEditNumber = editingSetByExercise[exercise.id] ?? null;
+          const activeSetNumber =
+            activeEditNumber ?? firstPendingTargetNumber ?? nextExtraNumber;
+          const activeSavedSet =
+            activeSetNumber !== null ? byNumber.get(activeSetNumber) ?? null : null;
+          const previousSet =
+            activeSetNumber !== null
+              ? sortedCompletedSets
+                  .filter((set) => set.numeroSerie < activeSetNumber)
+                  .at(-1) ?? null
+              : null;
+          const isUnsavedExtra =
+            activeSetNumber !== null &&
+            activeSetNumber > exercise.seriesObjetivo &&
+            activeSavedSet === null;
+          const isSetsOpen = Boolean(setsOpenByExercise[exercise.id]);
           const contentId = `free-exercise-${exercise.id}`;
 
           return (
-            <section className="min-w-0 max-w-full border-b border-border/50" key={exercise.id}>
+            <section className="min-w-0 max-w-full py-3 first:pt-2" key={exercise.id}>
               <button
                 aria-controls={contentId}
                 aria-expanded={isExpanded}
-                className="group flex min-h-[5rem] w-full min-w-0 items-center gap-3 py-3 text-left transition-colors duration-150 hover:bg-surface/25 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+                className="group flex min-h-12 w-full min-w-0 items-center justify-between gap-3 text-left focus-visible:outline-2 focus-visible:outline-focus"
                 onClick={() => onVisibleExerciseChange(isExpanded ? null : exercise.id)}
                 type="button"
               >
                 <span className="min-w-0 flex-1">
-                  <span className="block break-words font-brand text-[1.1875rem] font-bold leading-6 text-text-primary">{exercise.nombre}</span>
-                  <span className="mt-1 block break-words text-[0.8125rem] leading-5 text-text-secondary">
-                    {exercise.seriesObjetivo} {exercise.seriesObjetivo === 1 ? "serie" : "series"} · {exercise.repeticionesMinimasObjetivo}–{exercise.repeticionesMaximasObjetivo} reps · RIR {exercise.rirObjetivoMinimo}–{exercise.rirObjetivoMaximo} · {exercise.descansoObjetivoSegundos} s
+                  <span className="block text-[0.75rem] font-medium uppercase tracking-[0.08em] text-text-muted tabular-nums">
+                    {String(index + 1).padStart(2, "0")} /{" "}
+                    {String(orderedExercises.length).padStart(2, "0")} EJERCICIOS
+                  </span>
+                  <span className="mt-0.5 block break-words font-brand text-[1.5625rem] font-bold leading-[1.15] tracking-[-0.02em] text-text-primary">
+                    {exercise.nombre}
+                  </span>
+                  <span className="mt-1 flex flex-wrap items-baseline justify-between gap-2 tabular-nums">
+                    <span className="text-[0.875rem] font-semibold text-thermal-accent">
+                      {exercise.omitido
+                        ? "Omitido"
+                        : activeSavedSet
+                          ? `Editando serie ${activeSetNumber}`
+                          : activeSetNumber !== null
+                            ? formatSetPositionLabel(activeSetNumber, exercise.seriesObjetivo)
+                            : `${completedTargetCount} de ${exercise.seriesObjetivo} completas`}
+                    </span>
+                    <span className="text-[0.8125rem] text-text-secondary">
+                      {exercise.repeticionesMinimasObjetivo}–{exercise.repeticionesMaximasObjetivo}{" "}
+                      reps · RIR {exercise.rirObjetivoMinimo}–{exercise.rirObjetivoMaximo}
+                    </span>
                   </span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2">
-                  <span
-                    aria-label={exercise.omitido
-                      ? `${completedTargetCount} de ${exercise.seriesObjetivo} series objetivo completadas; ejercicio omitido`
-                      : `${completedTargetCount} de ${exercise.seriesObjetivo} series objetivo completadas`}
-                    className={`inline-flex items-center gap-1 font-brand text-[1.0625rem] font-bold tabular-nums ${exercise.omitido ? "text-thermal-accent" : isComplete ? "text-success" : "text-info/75"}`}
-                  >
-                    {isComplete && !exercise.omitido ? <Check aria-hidden="true" size={17} strokeWidth={2.25} /> : null}
-                    {exercise.omitido ? "Omitido" : `${completedTargetCount} / ${exercise.seriesObjetivo}`}
-                  </span>
-                  <span className={`flex size-11 items-center justify-center rounded-control-sm transition-colors duration-150 motion-reduce:transition-none ${isExpanded ? "training-expanded-control" : "bg-transparent text-text-secondary/80 group-hover:text-text-primary"}`}>
-                    <ChevronDown aria-hidden="true" className={`transition-transform duration-150 motion-reduce:transition-none ${isExpanded ? "rotate-180" : ""}`} size={20} strokeWidth={1.9} />
-                  </span>
+
+                <span className="flex shrink-0 items-center gap-1.5">
+                  {isComplete && !exercise.omitido ? (
+                    <Check aria-hidden="true" className="text-success" size={16} strokeWidth={2.25} />
+                  ) : null}
+                  <ChevronDown
+                    aria-hidden="true"
+                    className={cn(
+                      "text-text-secondary transition-transform duration-150 motion-reduce:transition-none",
+                      isExpanded && "rotate-180",
+                    )}
+                    size={18}
+                  />
                 </span>
               </button>
 
-              <div
-                aria-hidden={!isExpanded}
-                className={`grid min-w-0 transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${isExpanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"}`}
-                id={contentId}
-                inert={!isExpanded}
-              >
-                <div className="min-h-0 min-w-0 overflow-hidden pb-4">
-                {exercise.omitido ? (
-                  <div className="border-t border-border/40 pt-3">
-                    <p className="text-sm leading-5 text-text-secondary">{completedTargetCount}/{exercise.seriesObjetivo} series registradas · Omitido</p>
-                    {reactivationError ? <p className="mt-2 text-sm text-error" role="alert">{reactivationError}</p> : null}
-                    <Button className="mt-3" isLoading={reactivatingExerciseId === exercise.id} onClick={() => void reactivateExercise(exercise.id)} size="sm" variant="secondary">Reactivar ejercicio</Button>
-                  </div>
-                ) : <>
-                {exercise.notas?.trim() ? <p className="mb-3 text-[0.8125rem] leading-5 text-text-secondary">{exercise.notas}</p> : null}
-                <div aria-hidden="true" className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.62fr)_6.5rem] gap-1 border-b border-border/50 pb-2 text-[0.8125rem] font-semibold leading-4 tracking-[0.06em] text-text-secondary">
-                  <span>SET</span>
-                  <span className="text-center">KG</span>
-                  <span className="text-center">REPS</span>
-                  <span className="text-center">RIR</span>
-                  <span />
+              {isExpanded ? (
+                <div className="min-w-0 pt-2" id={contentId}>
+                  {exercise.omitido ? (
+                    <div className="space-y-2.5 pt-2">
+                      <p className="text-sm leading-5 text-text-secondary">
+                        {completedTargetCount}/{exercise.seriesObjetivo} series registradas ·
+                        Ejercicio omitido en esta sesión.
+                      </p>
+                      {reactivationError ? (
+                        <p className="text-sm text-error" role="alert">
+                          {reactivationError}
+                        </p>
+                      ) : null}
+                      <Button
+                        isLoading={reactivatingExerciseId === exercise.id}
+                        onClick={() => void reactivateExercise(exercise.id)}
+                        size="md"
+                        variant="secondary"
+                      >
+                        Reactivar ejercicio
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <div className="border-t border-border/50">
+                        {activeSetNumber !== null ? (
+                          <div>
+                            {isUnsavedExtra ? (
+                              <div className="flex justify-end pt-2">
+                                <button
+                                  aria-label={`Quitar serie extra ${activeSetNumber}`}
+                                  className="inline-flex min-h-9 items-center gap-1 rounded-control-sm px-2 text-xs font-semibold text-text-secondary hover:bg-error/10 hover:text-error"
+                                  onClick={() =>
+                                    setExtraCounts((current) => ({
+                                      ...current,
+                                      [exercise.id]: Math.max(0, (current[exercise.id] ?? 0) - 1),
+                                    }))
+                                  }
+                                  type="button"
+                                >
+                                  <Trash2 aria-hidden="true" size={14} />
+                                  Quitar serie extra
+                                </button>
+                              </div>
+                            ) : null}
+
+                            <TrainingSetEditor
+                              exercise={exercise}
+                              key={`${exercise.id}-${activeSetNumber}-${activeSavedSet?.id ?? "new"}`}
+                              onDirtyChange={(dirty) =>
+                                handleEditorDirty(`${exercise.id}:${activeSetNumber}`, dirty)
+                              }
+                              onMissing={onMissing}
+                              onSaved={(savedSet) => {
+                                onSaved(exercise.id, savedSet);
+                                setEditingSetByExercise((current) => ({
+                                  ...current,
+                                  [exercise.id]: null,
+                                }));
+                              }}
+                              onUnauthenticated={onUnauthenticated}
+                              previousSet={previousSet}
+                              savedSet={activeSavedSet}
+                              secondaryAction={
+                                activeSavedSet
+                                  ? {
+                                      label: "Cancelar edición",
+                                      onClick: () =>
+                                        setEditingSetByExercise((current) => ({
+                                          ...current,
+                                          [exercise.id]: null,
+                                        })),
+                                      variant: "secondary",
+                                    }
+                                  : undefined
+                              }
+                              sessionId={session.id}
+                              setNumber={activeSetNumber}
+                            />
+                          </div>
+                        ) : (
+                          <div className="flex flex-wrap items-center justify-between gap-3 py-4">
+                            <p className="text-sm font-medium text-success">
+                              Series objetivo completadas
+                            </p>
+                            <Button
+                              onClick={() =>
+                                setExtraCounts((current) => ({
+                                  ...current,
+                                  [exercise.id]: (current[exercise.id] ?? 0) + 1,
+                                }))
+                              }
+                              size="sm"
+                              variant="secondary"
+                            >
+                              <Plus aria-hidden="true" size={15} />
+                              Agregar serie
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Quiet secondary actions row */}
+                      <div className="mt-2.5 flex flex-wrap items-center justify-center gap-x-4 gap-y-1">
+                        <ExerciseHistoryTrigger
+                          exercise={exercise}
+                          onUnauthenticated={onUnauthenticated}
+                          sessionId={session.id}
+                          variant="ghost"
+                        />
+                        <TrainingTechniqueTrigger
+                          exerciseName={exercise.nombre}
+                          variant="ghost"
+                          workoutGuideId={workoutGuideIds[exercise.ejercicioId]}
+                        />
+                        {sortedCompletedSets.length > 0 ? (
+                          <button
+                            aria-expanded={isSetsOpen}
+                            className="inline-flex min-h-10 items-center gap-1 rounded-control-sm px-2 text-[0.8125rem] font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                            onClick={() =>
+                              setSetsOpenByExercise((current) => ({
+                                ...current,
+                                [exercise.id]: !isSetsOpen,
+                              }))
+                            }
+                            type="button"
+                          >
+                            <span>Series ({sortedCompletedSets.length})</span>
+                            <ChevronDown
+                              aria-hidden="true"
+                              className={isSetsOpen ? "rotate-180 transition-transform" : "transition-transform"}
+                              size={14}
+                            />
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {isSetsOpen && sortedCompletedSets.length > 0 ? (
+                        <ul className="mt-2 divide-y divide-border/40 rounded-control-sm bg-surface px-3.5 py-1">
+                          {sortedCompletedSets.map((set) => {
+                            const isBeingEdited = activeEditNumber === set.numeroSerie;
+                            return (
+                              <li
+                                className="flex min-h-11 items-center justify-between gap-2 text-[0.8125rem] tabular-nums"
+                                key={set.numeroSerie}
+                              >
+                                <span className="text-text-primary">
+                                  Serie {set.numeroSerie} · {set.peso} kg × {set.repeticiones} ·
+                                  RIR {set.rir ?? "—"}
+                                </span>
+                                <button
+                                  aria-label={`Editar serie ${set.numeroSerie} de ${exercise.nombre}`}
+                                  className={cn(
+                                    "inline-flex min-h-9 items-center gap-1 rounded-control-sm px-2 font-semibold transition-colors",
+                                    isBeingEdited
+                                      ? "text-thermal-accent"
+                                      : "text-text-secondary hover:text-text-primary",
+                                  )}
+                                  onClick={() =>
+                                    setEditingSetByExercise((current) => ({
+                                      ...current,
+                                      [exercise.id]: isBeingEdited ? null : set.numeroSerie,
+                                    }))
+                                  }
+                                  type="button"
+                                >
+                                  <Pencil aria-hidden="true" size={13} />
+                                  {isBeingEdited ? "Editando" : "Editar"}
+                                </button>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      ) : null}
+                    </>
+                  )}
                 </div>
-                <div className="min-w-0">
-                  {Array.from({ length: count }, (_, index) => index + 1).map((number) => (
-                    <SetRow
-                      exercise={exercise}
-                      canRemove={number > exercise.seriesObjetivo && number > highestSaved && number === count}
-                      isExtra={number > exercise.seriesObjetivo}
-                      isNextPending={number === firstPendingTargetNumber}
-                      key={`${exercise.id}:${number}`}
-                      number={number}
-                      onDirtyChange={handleRowDirty}
-                      onMissing={onMissing}
-                      onRemove={() => setExtraCounts((current) => ({
-                        ...current,
-                        [exercise.id]: Math.max(
-                          Math.max(current[exercise.id] ?? 0, highestSaved - exercise.seriesObjetivo) - 1,
-                          highestSaved - exercise.seriesObjetivo,
-                        ),
-                      }))}
-                      onSaved={(set) => onSaved(exercise.id, set)}
-                      onUnauthenticated={onUnauthenticated}
-                      saved={exercise.series.find((set) => set.numeroSerie === number)}
-                      rowId={`${exercise.id}:${number}`}
-                      sessionId={session.id}
-                    />
-                  ))}
-                </div>
-                <button
-                  className="mt-2 inline-flex min-h-12 items-center rounded-control-sm px-1 text-[0.9375rem] font-semibold text-text-secondary transition-colors duration-150 hover:text-primary active:text-primary focus-visible:outline-focus motion-reduce:transition-none"
-                  onClick={() => setExtraCounts((current) => ({
-                    ...current,
-                    [exercise.id]: Math.max(current[exercise.id] ?? 0, highestSaved - exercise.seriesObjetivo) + 1,
-                  }))}
-                  type="button"
-                >
-                  + Agregar serie
-                </button>
-                </>}
-                </div>
-              </div>
+              ) : null}
             </section>
           );
         })}
       </div>
-      <div className="mt-8 border-t border-border/50 pt-6">
-        <Button fullWidth onClick={onFinish} size="lg">Finalizar entrenamiento</Button>
+
+      <div className="pt-2">
+        <Button fullWidth onClick={onFinish} size="lg" variant="secondary">
+          Finalizar entrenamiento
+        </Button>
       </div>
     </div>
-  );
-}
-
-function SetRow({ exercise, canRemove, isExtra, isNextPending, number, onDirtyChange, onMissing, onRemove, onSaved, onUnauthenticated, rowId, saved, sessionId }: {
-  exercise: TrainingSessionExercise;
-  canRemove: boolean;
-  isExtra: boolean;
-  isNextPending: boolean;
-  number: number;
-  onDirtyChange: (rowId: string, isDirty: boolean) => void;
-  onMissing: () => void;
-  onRemove: () => void;
-  onSaved: (set: TrainingSet) => void;
-  onUnauthenticated: () => void;
-  rowId: string;
-  saved?: TrainingSet;
-  sessionId: string;
-}) {
-  const [weight, setWeight] = useState(saved ? String(saved.peso) : "");
-  const [reps, setReps] = useState(saved ? String(saved.repeticiones) : "");
-  const [rir, setRir] = useState(saved?.rir != null ? String(saved.rir) : "");
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const initialWeight = saved ? String(saved.peso) : "";
-  const initialReps = saved ? String(saved.repeticiones) : "";
-  const initialRir = saved?.rir != null ? String(saved.rir) : "";
-  const isDirty = weight !== initialWeight || reps !== initialReps || rir !== initialRir;
-  const isSaved = Boolean(saved?.completada);
-  const errorId = `free-set-${rowId.replace(":", "-")}-error`;
-  const hasWeightError = error.startsWith("Ingresá un peso");
-  const hasRepsError = error.startsWith("Ingresá entre");
-  const hasRirError = error.startsWith("El RIR");
-
-  useEffect(() => {
-    onDirtyChange(rowId, isDirty);
-  }, [isDirty, onDirtyChange, rowId]);
-
-  useEffect(() => () => onDirtyChange(rowId, false), [onDirtyChange, rowId]);
-
-  async function save(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (pending) return;
-
-    const peso = Number(weight.replace(",", "."));
-    const repeticiones = Number(reps);
-    const rirValue = rir.trim() === "" ? null : Number(rir);
-    if (weight.trim() === "" || !Number.isFinite(peso) || peso < 0 || peso > 1000 || Math.abs(Math.round(peso * 100) - peso * 100) > 1e-8) {
-      setError("Ingresá un peso entre 0 y 1000 kg, con hasta dos decimales.");
-      return;
-    }
-    if (!Number.isInteger(repeticiones) || repeticiones < 1 || repeticiones > 200) {
-      setError("Ingresá entre 1 y 200 repeticiones.");
-      return;
-    }
-    if (rirValue !== null && (!Number.isInteger(rirValue) || rirValue < 0 || rirValue > 5)) {
-      setError("El RIR debe estar entre 0 y 5, o quedar vacío.");
-      return;
-    }
-
-    const input: TrainingSetInput = { peso, repeticiones, rir: rirValue };
-    setPending(true);
-    setError("");
-    try {
-      const result = await upsertTrainingSetAction(sessionId, exercise.id, number, input);
-      if (result.status === "success") {
-        setWeight(String(result.data.peso));
-        setReps(String(result.data.repeticiones));
-        setRir(result.data.rir === null ? "" : String(result.data.rir));
-        onDirtyChange(rowId, false);
-        onSaved(result.data);
-      } else if (result.status === "unauthenticated") {
-        onUnauthenticated();
-      } else if (result.status === "not-found" || result.status === "conflict") {
-        onMissing();
-      } else {
-        setError("No pudimos guardar esta serie. Intentá nuevamente.");
-      }
-    } catch {
-      setError("No pudimos guardar esta serie. Intentá nuevamente.");
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const fieldClass = "training-ledger-input h-12 min-w-0 w-full max-w-full border-0 border-b border-border/35 bg-transparent px-1 text-center font-brand text-xl font-bold tabular-nums text-text-primary placeholder:text-text-secondary/35 outline-none! transition-colors duration-150 focus:outline-none! focus-visible:outline-none! motion-reduce:transition-none [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
-
-  const rowStateClass = error
-    ? "bg-error/5"
-    : isDirty
-      ? "training-ledger-current"
-      : isNextPending
-        ? "training-ledger-current"
-        : "";
-
-  return (
-    <form className={`relative min-w-0 border-b border-border/35 px-1 py-2 transition-colors duration-150 last:border-b-0 motion-reduce:transition-none ${rowStateClass}`} onSubmit={(event) => void save(event)}>
-      <div className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_minmax(0,.8fr)_minmax(0,.62fr)_6.5rem] items-center gap-1">
-        <span aria-label={`${isExtra ? "Serie extra" : "Serie"} ${number}${isNextPending ? ", próxima pendiente" : ""}`} className={`font-brand text-base font-bold tabular-nums ${isExtra || isNextPending ? "text-info/75" : "text-text-secondary"}`} title={isExtra ? "Serie extra" : isNextPending ? "Próxima serie pendiente" : undefined}>
-          <span className="block">{String(number).padStart(2, "0")}</span>
-          {isExtra ? <span className="mt-0.5 block font-sans text-[0.8125rem] font-semibold leading-4 text-info/75">Extra</span> : null}
-        </span>
-        <label className="min-w-0">
-          <span className="sr-only">Peso de la serie {number} en kilogramos</span>
-          <input aria-describedby={hasWeightError ? errorId : undefined} aria-invalid={hasWeightError} className={`${fieldClass} ${hasWeightError ? "border-b-error" : ""}`} inputMode="decimal" max="1000" min="0" onChange={(event) => setWeight(event.target.value)} placeholder="—" step="0.01" type="number" value={weight} />
-        </label>
-        <label className="min-w-0">
-          <span className="sr-only">Repeticiones de la serie {number}</span>
-          <input aria-describedby={hasRepsError ? errorId : undefined} aria-invalid={hasRepsError} className={`${fieldClass} ${hasRepsError ? "border-b-error" : ""}`} inputMode="numeric" max="200" min="1" onChange={(event) => setReps(event.target.value)} placeholder="—" step="1" type="number" value={reps} />
-        </label>
-        <label className="min-w-0">
-          <span className="sr-only">RIR opcional de la serie {number}</span>
-          <input aria-describedby={hasRirError ? errorId : undefined} aria-invalid={hasRirError} className={`${fieldClass} ${hasRirError ? "border-b-error" : ""}`} inputMode="numeric" max="5" min="0" onChange={(event) => setRir(event.target.value)} placeholder="—" step="1" type="number" value={rir} />
-        </label>
-        <span className="flex min-h-12 min-w-0 items-center justify-end">
-          {pending ? (
-            <button aria-label={`Guardando serie ${number}`} className="training-save-action flex min-h-12 w-full items-center justify-center gap-1.5 rounded-control-sm px-2 text-[0.8125rem] font-semibold" disabled type="submit">
-              <LoaderCircle aria-hidden="true" className="animate-spin motion-reduce:animate-none" size={18} />
-              <span>Guardando</span>
-            </button>
-          ) : isDirty ? (
-            <button aria-label={`${isSaved ? "Guardar cambios de" : "Completar"} serie ${number}`} className="training-save-action flex min-h-12 w-full items-center justify-center gap-1.5 rounded-control-sm px-2 text-[0.8125rem] font-semibold transition-[background-color,color,transform] duration-150 active:scale-[0.99] focus-visible:outline-focus motion-reduce:transition-none motion-reduce:active:scale-100" type="submit">
-              <Save aria-hidden="true" size={16} strokeWidth={2} />
-              <span>Guardar</span>
-            </button>
-          ) : isSaved ? (
-            <span className="flex min-h-12 w-full items-center justify-center gap-2 rounded-control-sm px-2 text-sm font-semibold text-success transition-[color,opacity,transform] duration-200 starting:scale-[0.98] starting:opacity-0 motion-reduce:transition-none" role="status">
-              <Check aria-hidden="true" size={18} strokeWidth={2.25} />
-              <span>Guardada</span>
-              <span className="sr-only">: serie {number}</span>
-            </span>
-          ) : (
-            <span aria-hidden="true" className="text-text-secondary/40">—</span>
-          )}
-        </span>
-      </div>
-      {error ? <p className="mt-1.5 pl-9 text-[0.8125rem] leading-5 text-error" id={errorId} role="alert">{error}</p> : null}
-      {canRemove ? (
-        <button
-          aria-label={`Quitar serie extra ${number}`}
-          className="ml-auto mt-1 flex min-h-12 items-center gap-2 rounded-control-sm px-2 text-[0.8125rem] font-semibold text-text-secondary transition-[background-color,color,transform] duration-150 hover:bg-error/5 hover:text-error active:scale-[0.99] active:text-error focus-visible:bg-error/5 focus-visible:text-error focus-visible:outline-focus disabled:opacity-50 motion-reduce:transition-none motion-reduce:active:scale-100"
-          disabled={pending}
-          onClick={onRemove}
-          type="button"
-        >
-          <Trash2 aria-hidden="true" size={15} strokeWidth={1.75} />
-          Quitar serie
-        </button>
-      ) : null}
-    </form>
   );
 }

@@ -1,9 +1,9 @@
 "use client";
 
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, Ellipsis, History, ListChecks } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import type { TrainingSession, TrainingSessionExercise } from "@/features/training/types/training.types";
 import { useTrainingProfileGate } from "@/features/training-profile/gate/training-profile-gate";
@@ -28,6 +28,7 @@ export function HistoryDetailContent({ id }: { id: string }) {
   const { invalidateSession } = useTrainingProfileGate();
   const [state, setState] = useState<DetailState>({ status: "loading" });
   const [requestKey, setRequestKey] = useState(0);
+  const actionsRef = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -48,13 +49,61 @@ export function HistoryDetailContent({ id }: { id: string }) {
   }, [id, invalidateSession, requestKey, router]);
 
   const session = state.status === "ready" ? state.session : null;
+  const isCompletedSession = session?.estado === TRAINING_SESSION_STATUS.completed;
 
   return (
     <section aria-label="Detalle del historial" className="mx-auto w-full max-w-xl">
-      <Link className="inline-flex min-h-11 items-center gap-2 rounded-control-sm pr-3 text-sm font-semibold text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-focus" href="/history">
-        <ArrowLeft aria-hidden="true" size={20} />
-        Historial
-      </Link>
+      {isCompletedSession ? (
+        <header className="grid min-w-0 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center gap-1">
+          <Link
+            aria-label="Volver al historial"
+            className="flex size-11 items-center justify-center rounded-control-sm text-text-secondary transition-colors hover:bg-surface hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+            href="/history"
+          >
+            <ArrowLeft aria-hidden="true" size={19} strokeWidth={2} />
+          </Link>
+
+          <p className="text-center font-brand text-[0.875rem] font-medium leading-5 text-text-secondary">
+            Resumen
+          </p>
+
+          <details className="group relative justify-self-end" ref={actionsRef}>
+            <summary
+              aria-label="Más opciones del resumen"
+              className="flex size-11 cursor-pointer list-none items-center justify-center rounded-control-sm text-text-secondary transition-colors hover:bg-surface hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus [&::-webkit-details-marker]:hidden"
+            >
+              <Ellipsis aria-hidden="true" size={20} strokeWidth={1.75} />
+            </summary>
+            <div className="absolute right-0 z-20 mt-1.5 w-48 max-w-[calc(100vw-2rem)] rounded-card border border-border bg-surface-elevated p-1.5 shadow-elevated">
+              <Link
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-control-sm px-3 text-sm font-medium text-text-primary hover:bg-surface-active"
+                href="/history"
+                onClick={() => {
+                  if (actionsRef.current) actionsRef.current.open = false;
+                }}
+              >
+                <History aria-hidden="true" className="text-text-secondary" size={16} />
+                Ver historial
+              </Link>
+              <Link
+                className="flex min-h-11 w-full items-center gap-2.5 rounded-control-sm px-3 text-sm font-medium text-text-primary hover:bg-surface-active"
+                href="/routines"
+                onClick={() => {
+                  if (actionsRef.current) actionsRef.current.open = false;
+                }}
+              >
+                <ListChecks aria-hidden="true" className="text-text-secondary" size={16} />
+                Mis rutinas
+              </Link>
+            </div>
+          </details>
+        </header>
+      ) : (
+        <Link className="inline-flex min-h-11 items-center gap-2 rounded-control-sm pr-3 text-sm font-semibold text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-focus" href="/history">
+          <ArrowLeft aria-hidden="true" size={20} />
+          Historial
+        </Link>
+      )}
 
       {state.status === "loading" ? (
         <DetailSkeleton />

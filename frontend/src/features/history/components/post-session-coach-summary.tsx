@@ -1,6 +1,7 @@
 "use client";
 
-import { AlertTriangle, CheckCircle2, Info } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
+import Link from "next/link";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import {
   CoachMessage,
@@ -10,7 +11,6 @@ import {
 } from "@/components/conversation";
 import { Alert } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Chip } from "@/components/ui/chip";
 import {
   CoachEyes,
   type CoachExpression,
@@ -54,11 +54,6 @@ type ActiveExchange = {
 
 const GUIDED_QUESTIONS: readonly GuidedQuestion[] = [
   {
-    id: "overall",
-    label: "¿Cómo me fue?",
-    payload: "¿Cómo me fue hoy?",
-  },
-  {
     id: "next-time",
     label: "¿Qué puedo mejorar?",
     payload: "¿Qué debería mirar la próxima vez?",
@@ -67,6 +62,11 @@ const GUIDED_QUESTIONS: readonly GuidedQuestion[] = [
     id: "best-set",
     label: "¿Cuál fue mi mejor serie?",
     payload: "¿Cuál fue mi mejor serie?",
+  },
+  {
+    id: "overall",
+    label: "¿Cómo me fue?",
+    payload: "¿Cómo me fue hoy?",
   },
   {
     id: "positive",
@@ -261,9 +261,8 @@ function PostSessionCoachController({
     .filter(Boolean)
     .join(" · ");
 
-  const summaryObservation = buildSummaryObservation(state);
-  const conclusionParagraphs = summary
-    ? buildConclusionParagraphs({
+  const feedback = summary
+    ? buildConversationalFeedback({
         hasAllRepsMet,
         hasInsufficientData,
         summary,
@@ -271,18 +270,18 @@ function PostSessionCoachController({
         totalRepAssessedSets,
         totalRepTargetMetSets,
       })
-    : [];
+    : null;
 
   const consolidatedBestSets = summary
     ? consolidateBestSets(summary.bestSets)
     : [];
   const visibleQuestions = showAllQuestions
     ? GUIDED_QUESTIONS
-    : GUIDED_QUESTIONS.slice(0, 3);
+    : GUIDED_QUESTIONS.slice(0, 2);
 
   return (
-    <div className="mt-4 space-y-8 pb-4">
-      {/* NIVEL 1 — ENTENDER */}
+    <div className="mt-3 space-y-6 pb-4">
+      {/* Hero: CoachEyes + Saved confirmation + borderless metrics */}
       <header className="flex flex-col items-center text-center">
         <CoachEyes
           ambientMotion
@@ -292,40 +291,36 @@ function PostSessionCoachController({
               ? "processing"
               : "available"
           }
-          size={112}
+          size={88}
         />
-        <h1 className="mt-2 font-brand text-[1.75rem] font-bold leading-[1.15] tracking-[-0.02em] text-text-primary sm:text-[2rem]">
-          Entrenamiento completado.
+        <p className="mt-3 text-[0.75rem] font-semibold uppercase tracking-[0.12em] text-success">
+          Entrenamiento guardado
+        </p>
+        <h1 className="mt-1.5 font-brand text-[1.625rem] font-bold leading-tight tracking-[-0.02em] text-text-primary sm:text-[1.75rem]">
+          Entrenamiento completado
         </h1>
-        <p className="mt-1.5 text-[0.875rem] font-medium leading-5 text-text-secondary">
+        <p className="mt-1.5 text-[0.875rem] leading-5 text-text-muted">
           {metadataLine}
         </p>
-      </header>
 
-      {/* Tarjeta única de resumen deportivo protagonista (Grafito, radio 20 px) */}
-      <section
-        aria-label="Resumen de la sesión"
-        className="rounded-container border border-border bg-surface-elevated p-4 sm:p-5"
-      >
-        <dl className="grid grid-cols-3 gap-3">
+        {/* Borderless 3-column metrics directly on Obsidiana */}
+        <dl
+          aria-label="Resumen de la sesión"
+          className="mt-6 grid w-full grid-cols-3 gap-2 border-b border-border/50 pb-6 text-center tabular-data"
+        >
           <div className="min-w-0">
-            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
-              Duración
-            </dt>
-            <dd className="mt-1 break-words font-brand text-[1.375rem] font-bold leading-tight text-text-primary tabular-data sm:text-[1.625rem]">
+            <dd className="break-words font-brand text-[1.375rem] font-bold leading-tight text-text-primary sm:text-[1.5rem]">
               {duration ?? "—"}
             </dd>
+            <dt className="mt-1 text-[0.8125rem] text-text-muted">Duración</dt>
           </div>
 
           <div className="min-w-0">
-            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
-              Ejercicios
-            </dt>
-            <dd className="mt-1 font-brand text-[1.375rem] font-bold leading-tight text-text-primary tabular-data sm:text-[1.625rem]">
+            <dd className="font-brand text-[1.375rem] font-bold leading-tight text-text-primary sm:text-[1.5rem]">
               {summary ? (
                 <>
                   {summary.completedExercises}
-                  <span className="text-base font-semibold text-text-muted sm:text-lg">
+                  <span className="text-[1.125rem] font-semibold text-text-secondary">
                     /{summary.totalExercises}
                   </span>
                 </>
@@ -333,35 +328,30 @@ function PostSessionCoachController({
                 plannedExerciseCount
               )}
             </dd>
+            <dt className="mt-1 text-[0.8125rem] text-text-muted">Ejercicios</dt>
           </div>
 
           <div className="min-w-0">
-            <dt className="text-[0.8125rem] font-medium leading-5 text-text-muted">
-              Series
-            </dt>
-            <dd className="mt-1 font-brand text-[1.375rem] font-bold leading-tight text-text-primary tabular-data sm:text-[1.625rem]">
+            <dd className="font-brand text-[1.375rem] font-bold leading-tight text-text-primary sm:text-[1.5rem]">
               {summary ? summary.completedSets : registeredSetCount}
             </dd>
+            <dt className="mt-1 text-[0.8125rem] text-text-muted">Series</dt>
           </div>
         </dl>
+      </header>
 
-        <p className="mt-3.5 border-t border-border/60 pt-3 text-[0.875rem] leading-5 text-text-secondary">
-          {summaryObservation}
-        </p>
-      </section>
-
-      {/* Conclusión abierta del Coach directamente sobre Obsidiana (sin tarjeta envolvente) */}
-      <section aria-labelledby="post-session-analysis-title" className="space-y-3.5">
+      {/* Sección «Mi devolución» con jerarquía conversacional y sin duplicación */}
+      <section aria-labelledby="post-session-analysis-title" className="space-y-3">
         <h2
-          className="font-brand text-[1.125rem] font-semibold leading-6 text-text-primary"
+          className="font-brand text-[1.0625rem] font-bold leading-6 text-text-primary"
           id="post-session-analysis-title"
         >
-          Mi análisis de tu sesión
+          Mi devolución
         </h2>
 
         {state.status === "loading" ? (
           <div
-            aria-label="Cargando análisis del Coach"
+            aria-label="Cargando devolución del Coach"
             className="space-y-2.5"
             role="status"
           >
@@ -386,145 +376,89 @@ function PostSessionCoachController({
             </Button>
           </div>
         ) : state.status === "not-found" ? (
-          <p className="text-base font-normal leading-[1.6] text-text-secondary">
+          <p className="text-[0.9375rem] leading-6 text-text-secondary">
             El análisis del Coach no está disponible para esta sesión, pero podés consultar tu registro completo de series más abajo.
           </p>
-        ) : summary ? (
-          <>
-            <div className="space-y-2.5 text-base font-normal leading-[1.6] text-text-primary/95">
-              {conclusionParagraphs.map((paragraph) => (
-                <p key={paragraph}>{paragraph}</p>
-              ))}
-            </div>
-
-            {/* Indicadores compactos inline (sin tarjetas individuales) */}
-            {hasInsufficientData ? (
-              <p className="flex items-start gap-2 pt-0.5 text-[0.875rem] leading-5 text-text-muted">
-                <Info
-                  aria-hidden="true"
-                  className="mt-0.5 shrink-0 text-text-muted"
-                  size={16}
-                />
-                <span>Sin series evaluables contra objetivos de repeticiones o RIR</span>
+        ) : feedback ? (
+          <div className="space-y-2.5">
+            <p className="text-[0.9375rem] font-semibold leading-6 text-text-primary">
+              {feedback.lead}
+            </p>
+            {feedback.details.map((detail) => (
+              <p
+                className="text-[0.9375rem] leading-6 text-text-secondary"
+                key={detail}
+              >
+                {detail}
               </p>
-            ) : (
-              <div className="space-y-1.5 pt-0.5">
-                <ul className="space-y-1.5 text-[0.875rem] leading-5 tabular-data">
-                  {totalRepAssessedSets > 0 ? (
-                    <li className="flex items-start gap-2 text-text-secondary">
-                      <CheckCircle2
-                        aria-hidden="true"
-                        className="mt-0.5 shrink-0 text-success"
-                        size={16}
-                      />
-                      <span>
-                        Repeticiones dentro del objetivo: {totalRepTargetMetSets} de{" "}
-                        {totalRepAssessedSets}{" "}
-                        {totalRepAssessedSets === 1 ? "serie" : "series"}
-                      </span>
-                    </li>
-                  ) : null}
-
-                  {summary.underperformanceEvents > 0 ? (
-                    <li className="flex items-start gap-2 text-text-secondary">
-                      <AlertTriangle
-                        aria-hidden="true"
-                        className="mt-0.5 shrink-0 text-warning"
-                        size={16}
-                      />
-                      <span>
-                        Repeticiones por debajo del objetivo en{" "}
-                        {summary.underperformanceEvents}{" "}
-                        {summary.underperformanceEvents === 1 ? "serie" : "series"}
-                      </span>
-                    </li>
-                  ) : null}
-
-                  {summary.excessiveEffortEvents > 0 ? (
-                    <li className="flex items-start gap-2 text-text-secondary">
-                      <AlertTriangle
-                        aria-hidden="true"
-                        className="mt-0.5 shrink-0 text-warning"
-                        size={16}
-                      />
-                      <span>
-                        Mayor esfuerzo del previsto en{" "}
-                        {summary.excessiveEffortEvents}{" "}
-                        {summary.excessiveEffortEvents === 1 ? "serie" : "series"}{" "}
-                        (RIR por debajo del objetivo)
-                      </span>
-                    </li>
-                  ) : totalEffortAssessedSets === 0 && totalRepAssessedSets > 0 ? (
-                    <li className="flex items-start gap-2 text-text-muted">
-                      <Info
-                        aria-hidden="true"
-                        className="mt-0.5 shrink-0 text-text-muted"
-                        size={16}
-                      />
-                      <span>Esfuerzo no registrado o sin objetivo RIR evaluable</span>
-                    </li>
-                  ) : totalEffortAssessedSets > 0 &&
-                    totalEffortAssessedSets < totalRepAssessedSets ? (
-                    <li className="flex items-start gap-2 text-text-muted">
-                      <Info
-                        aria-hidden="true"
-                        className="mt-0.5 shrink-0 text-text-muted"
-                        size={16}
-                      />
-                      <span>
-                        Esfuerzo evaluable en {totalEffortAssessedSets} de{" "}
-                        {totalRepAssessedSets} series
-                      </span>
-                    </li>
-                  ) : null}
-                </ul>
-
-                {summary.underperformanceEvents > 0 &&
-                summary.excessiveEffortEvents > 0 ? (
-                  <p className="text-[0.75rem] leading-4 text-text-muted">
-                    Una misma serie puede registrar ambos criterios.
-                  </p>
-                ) : null}
-              </div>
-            )}
-          </>
+            ))}
+            {feedback.warning ? (
+              <p className="text-[0.875rem] leading-5 text-warning/95">
+                {feedback.warning}
+              </p>
+            ) : null}
+            <p className="pt-0.5 text-[0.8125rem] leading-5 text-text-muted">
+              Basado en los registros de esta sesión.
+            </p>
+          </div>
         ) : null}
       </section>
 
-      {/* NIVEL 2 — CONSULTAR (solo con resumen disponible; sin input libre ni voz) */}
+      {/* Bloque «Hablemos de tu entrenamiento» */}
       {summary ? (
-        <section aria-labelledby="post-session-ask-title" className="space-y-3.5">
-          <h2
-            className="font-brand text-[1.125rem] font-semibold leading-6 text-text-primary"
-            id="post-session-ask-title"
-          >
-            ¿Qué querés revisar?
-          </h2>
+        <section
+          aria-labelledby="post-session-ask-title"
+          className="rounded-container bg-surface p-4"
+        >
+          <div className="flex items-center gap-2.5">
+            <CoachEyes
+              ambientMotion={false}
+              expression="neutral"
+              operationalState="available"
+              size={30}
+            />
+            <h2
+              className="font-brand text-[0.9375rem] font-bold leading-5 text-text-primary"
+              id="post-session-ask-title"
+            >
+              Hablemos de tu entrenamiento
+            </h2>
+          </div>
 
-          <div className="flex flex-wrap gap-2">
+          <div className="mt-3 space-y-2">
             {visibleQuestions.map((question) => (
-              <Chip
+              <button
+                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-control-sm bg-surface-elevated/75 px-3.5 py-2.5 text-left text-[0.875rem] font-medium text-text-primary transition-colors duration-[var(--motion-fast)] hover:bg-surface-elevated disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-focus"
                 disabled={exchange?.pending}
                 key={question.id}
                 onClick={() => void askQuestion(question)}
-                variant="suggestion"
+                type="button"
               >
-                {question.label}
-              </Chip>
+                <span className="min-w-0 truncate">{question.label}</span>
+                <ArrowUpRight
+                  aria-hidden="true"
+                  className="shrink-0 text-text-muted"
+                  size={15}
+                  strokeWidth={1.85}
+                />
+              </button>
             ))}
-            {!showAllQuestions ? (
+          </div>
+
+          {!showAllQuestions ? (
+            <div className="mt-2.5 flex justify-center">
               <button
-                className="inline-flex min-h-11 items-center rounded-full px-3 text-sm font-semibold text-text-secondary transition-colors hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                className="inline-flex min-h-9 items-center rounded-control-sm px-3 text-[0.8125rem] font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
                 onClick={() => setShowAllQuestions(true)}
                 type="button"
               >
                 Más preguntas
               </button>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
 
           {exchange ? (
-            <div className="space-y-5 pt-2">
+            <div className="mt-4 space-y-4 border-t border-border/50 pt-4">
               <UserMessage
                 content={exchange.label}
                 status={
@@ -556,23 +490,19 @@ function PostSessionCoachController({
               ) : null}
             </div>
           ) : null}
-
-          <p className="text-[0.8125rem] leading-5 text-text-muted">
-            Análisis basado exclusivamente en esta sesión.
-          </p>
         </section>
       ) : null}
 
-      {/* NIVEL 3 — INVESTIGAR (todas las secciones cerradas inicialmente) */}
-      <section aria-labelledby="post-session-details-title" className="space-y-3">
+      {/* Detalles deportivos colapsados por defecto */}
+      <section aria-labelledby="post-session-details-title" className="pt-1">
         <h2
-          className="font-brand text-[1.125rem] font-semibold leading-6 text-text-primary"
+          className="text-[0.75rem] font-semibold uppercase tracking-[0.08em] text-text-muted"
           id="post-session-details-title"
         >
           Detalle del entrenamiento
         </h2>
 
-        <div className="space-y-2.5">
+        <div className="mt-2 border-b border-border/50">
           {summary ? (
             <ExercisePerformanceRow
               coverageByExercise={evaluationCoverage.byExerciseSessionId}
@@ -595,38 +525,27 @@ function PostSessionCoachController({
           </ExerciseLogRow>
         </div>
       </section>
+
+      {/* CTA cerámico «Volver a Coach» */}
+      <div className="pt-1">
+        <Link
+          className="inline-flex min-h-12 w-full items-center justify-center rounded-control bg-primary px-5 font-brand text-[0.9375rem] font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+          href="/home"
+        >
+          Volver a Coach
+        </Link>
+      </div>
     </div>
   );
 }
 
-function buildSummaryObservation(state: SummaryState): string {
-  if (state.status === "loading") {
-    return "Revisando los registros de esta sesión...";
-  }
-  if (state.status !== "ready") {
-    return "Mostrando los datos registrados de esta sesión.";
-  }
+type ConversationalFeedback = {
+  lead: string;
+  details: string[];
+  warning: string | null;
+};
 
-  const { summary } = state;
-  if (
-    summary.totalExercises > 0 &&
-    summary.completedExercises === summary.totalExercises &&
-    summary.omittedExercises === 0
-  ) {
-    return "Completaste todos los ejercicios previstos.";
-  }
-  if (summary.omittedExercises > 0) {
-    return summary.omittedExercises === 1
-      ? "Quedó 1 ejercicio omitido en esta sesión."
-      : `Quedaron ${summary.omittedExercises} ejercicios omitidos en esta sesión.`;
-  }
-  if (summary.totalExercises > 0 && summary.completedExercises < summary.totalExercises) {
-    return `Completaste ${summary.completedExercises} de ${summary.totalExercises} ejercicios con todas sus series planificadas.`;
-  }
-  return "Resumen basado en los registros completados de esta sesión.";
-}
-
-function buildConclusionParagraphs({
+function buildConversationalFeedback({
   hasAllRepsMet,
   hasInsufficientData,
   summary,
@@ -640,58 +559,48 @@ function buildConclusionParagraphs({
   totalEffortAssessedSets: number;
   totalRepAssessedSets: number;
   totalRepTargetMetSets: number;
-}): string[] {
-  const paragraphs: string[] = [];
+}): ConversationalFeedback {
+  const details: string[] = [];
+  let lead = "";
+  let warning: string | null = null;
 
   if (hasInsufficientData) {
-    paragraphs.push(
-      `Registraste ${summary.completedSets} ${summary.completedSets === 1 ? "serie" : "series"} en esta sesión, pero ninguna tiene objetivos evaluables de repeticiones o RIR. No podemos afirmar cumplimiento ni diferencias contra lo planificado.`,
+    lead = `Registraste ${summary.completedSets} ${summary.completedSets === 1 ? "serie" : "series"} en esta sesión, sin objetivos evaluables de repeticiones o RIR.`;
+    details.push(
+      "Por falta de objetivos evaluables no podemos confirmar cumplimiento ni diferencias contra lo planificado.",
     );
   } else if (hasAllRepsMet) {
+    lead = `Completaste ${totalRepAssessedSets === 1 ? "la serie evaluada" : `las ${totalRepAssessedSets} series`} dentro del rango de repeticiones previsto.`;
     if (summary.excessiveEffortEvents > 0) {
-      paragraphs.push(
-        `Completaste todas las series dentro del rango de repeticiones previsto. En ${summary.excessiveEffortEvents} ${summary.excessiveEffortEvents === 1 ? "serie" : "series"} entrenaste más cerca del fallo de lo planificado (RIR por debajo del objetivo), lo que indica mayor esfuerzo y no necesariamente bajo rendimiento.`,
-      );
+      warning = `En ${summary.excessiveEffortEvents} ${summary.excessiveEffortEvents === 1 ? "serie" : "series"} entrenaste más cerca del fallo de lo planificado (RIR por debajo del objetivo).`;
     } else if (totalEffortAssessedSets === 0) {
-      paragraphs.push(
-        "Completaste todas las series dentro del rango de repeticiones previsto. En esta sesión no hubo registros evaluables de RIR para analizar el esfuerzo.",
-      );
+      details.push("En esta sesión no registraste RIR evaluable para analizar el esfuerzo.");
     } else if (totalEffortAssessedSets < totalRepAssessedSets) {
-      paragraphs.push(
-        `Completaste todas las series dentro del rango de repeticiones previsto. El esfuerzo se evaluó en ${totalEffortAssessedSets} de ${totalRepAssessedSets} series, sin RIR por debajo del objetivo.`,
+      details.push(
+        `Registraste el RIR en ${totalEffortAssessedSets} ${totalEffortAssessedSets === 1 ? "serie" : "series"}. En esas series no estuviste por debajo del esfuerzo objetivo.`,
       );
     } else {
-      paragraphs.push(
-        "Completaste todas las series dentro del rango de repeticiones previsto y dentro del esfuerzo planificado.",
-      );
+      details.push("El esfuerzo registrado también se mantuvo dentro de lo planificado.");
     }
-  } else if (summary.underperformanceEvents === 0 && summary.excessiveEffortEvents > 0) {
-    paragraphs.push(
-      `No hubo repeticiones por debajo del objetivo. En ${summary.excessiveEffortEvents} ${summary.excessiveEffortEvents === 1 ? "serie" : "series"} entrenaste más cerca del fallo de lo planificado (RIR por debajo del objetivo), lo que indica mayor esfuerzo y no necesariamente bajo rendimiento.`,
-    );
   } else if (summary.underperformanceEvents > 0) {
-    const repSentence = `De las ${totalRepAssessedSets} ${totalRepAssessedSets === 1 ? "serie evaluable" : "series evaluables"} para repeticiones, ${totalRepTargetMetSets} estuvieron dentro del objetivo y ${summary.underperformanceEvents} quedaron por debajo del mínimo previsto.`;
-    const effortSentence =
+    lead = `De ${totalRepAssessedSets} ${totalRepAssessedSets === 1 ? "serie evaluable" : "series evaluables"}, ${totalRepTargetMetSets} estuvieron dentro del rango de repeticiones previsto.`;
+    warning =
       summary.excessiveEffortEvents > 0
-        ? ` Además, en ${summary.excessiveEffortEvents} ${summary.excessiveEffortEvents === 1 ? "serie" : "series"} entrenaste con mayor esfuerzo del previsto (RIR por debajo del objetivo).`
-        : "";
-    paragraphs.push(`${repSentence}${effortSentence}`);
+        ? `Quedaron ${summary.underperformanceEvents} ${summary.underperformanceEvents === 1 ? "serie" : "series"} por debajo del mínimo de repeticiones y ${summary.excessiveEffortEvents} con RIR por debajo del objetivo.`
+        : `Quedaron ${summary.underperformanceEvents} ${summary.underperformanceEvents === 1 ? "serie" : "series"} por debajo del mínimo de repeticiones previsto.`;
+  } else if (summary.excessiveEffortEvents > 0) {
+    lead = "No hubo repeticiones por debajo del objetivo en las series evaluadas.";
+    warning = `En ${summary.excessiveEffortEvents} ${summary.excessiveEffortEvents === 1 ? "serie" : "series"} entrenaste con mayor esfuerzo del previsto (RIR por debajo del objetivo).`;
   } else {
-    paragraphs.push(
+    lead = "No hubo repeticiones por debajo del objetivo en las series evaluadas.";
+    details.push(
       totalEffortAssessedSets === 0
-        ? "No hubo repeticiones por debajo del objetivo en las series evaluadas. En esta sesión no hubo registros evaluables de RIR para analizar el esfuerzo."
-        : "No hubo repeticiones por debajo del objetivo ni registros con RIR por debajo de lo previsto en las series evaluadas.",
+        ? "No hubo registros evaluables de RIR para analizar el esfuerzo."
+        : "El esfuerzo registrado se mantuvo dentro de lo previsto.",
     );
   }
 
   const contextParts: string[] = [];
-  if (summary.adaptationsApplied.length > 0) {
-    contextParts.push(
-      summary.adaptationsApplied.length === 1
-        ? "se aplicó 1 ajuste registrado"
-        : `se aplicaron ${summary.adaptationsApplied.length} ajustes registrados`,
-    );
-  }
   if (summary.omittedExercises > 0) {
     contextParts.push(
       summary.omittedExercises === 1
@@ -699,13 +608,16 @@ function buildConclusionParagraphs({
         : `quedaron ${summary.omittedExercises} ejercicios omitidos`,
     );
   }
-
-  if (contextParts.length > 0) {
-    const joined = contextParts.join(" y ");
-    paragraphs.push(
-      `Además, ${joined} en esta sesión; podés revisar el detalle más abajo.`,
+  if (summary.adaptationsApplied.length > 0) {
+    contextParts.push(
+      summary.adaptationsApplied.length === 1
+        ? "se aplicó 1 ajuste registrado"
+        : `se aplicaron ${summary.adaptationsApplied.length} ajustes registrados`,
     );
   }
+  if (contextParts.length > 0) {
+    details.push(`Además, ${contextParts.join(" y ")}; podés revisar el detalle abajo.`);
+  }
 
-  return paragraphs;
+  return { lead, details, warning };
 }

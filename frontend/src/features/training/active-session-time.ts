@@ -15,6 +15,25 @@ export function isStaleActiveSession(
   return now - startedAt.getTime() >= STALE_ACTIVE_SESSION_THRESHOLD_MS;
 }
 
+export function formatElapsedSessionTime(
+  horaInicio: string,
+  nowMs: number = Date.now(),
+): string {
+  const startedAt = parseActiveSessionStart(horaInicio);
+  if (!startedAt) return "00:00";
+
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startedAt.getTime()) / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+
+  if (hours > 0) {
+    return `${hours}:${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+  }
+
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
 export function formatActiveSessionStart(
   horaInicio: string,
   now: Date = new Date(),
