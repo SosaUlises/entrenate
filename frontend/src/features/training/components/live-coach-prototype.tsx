@@ -3,9 +3,10 @@
 import {
   AlertCircle,
   ArrowRight,
-  Check,
-  MessageSquare,
+  Keyboard,
+  Maximize2,
   Mic,
+  Minimize2,
   RotateCcw,
   Square,
   Volume2,
@@ -13,7 +14,10 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type MouseEvent } from "react";
+import { AudioWaveform } from "@/components/ui/audio-waveform";
 import { Button } from "@/components/ui/button";
+import { CoachEyes } from "@/components/ui/coach-eyes";
+import { VoiceMicButton } from "@/components/ui/voice-mic-button";
 import { useAuthenticatedUser } from "@/features/auth/context/authenticated-user-context";
 import { respondLiveCoachAction } from "@/features/coach/actions/respond-live-coach.action";
 import { evaluateLiveCoachProactiveAction } from "@/features/coach/actions/evaluate-live-coach-proactive.action";
@@ -31,10 +35,14 @@ import type {
   LiveCoachProactiveSuggestion,
 } from "@/features/coach/types/live-coach.types";
 import { cn } from "@/lib/class-names";
+import {
+  formatCaptureClock,
+  mapLiveCoachVisualState,
+  parsePendingSetSummary,
+} from "../live-coach-presentation";
+import { formatRestClock } from "../rest-timer-state";
 import { getFirstMissingTarget } from "../training-position";
 import type { TrainingSession } from "../types/training.types";
-import { CoachEyes } from "@/components/ui/coach-eyes";
-import { LiveCoachFace, type LiveCoachFaceState } from "./live-coach-face";
 import { LiveAdaptationPreviewContent } from "./live-adaptation-preview";
 import styles from "./live-coach-prototype.module.css";
 
@@ -47,11 +55,6 @@ type LiveCoachState =
   | "speaking"
   | "success"
   | "error";
-
-type StatePresentation = {
-  description: string;
-  label: string;
-};
 
 type RetryIntent =
   | { kind: "record" }
@@ -124,41 +127,6 @@ function getInvalidPendingActionMessage(
   return `La sesión cambió desde que preparé ${action}. Volvé a pedírmelo.`;
 }
 
-const statePresentations: Record<LiveCoachState, StatePresentation> = {
-  idle: {
-    description: "Tocá para hablar.",
-    label: "En espera",
-  },
-  requestingPermission: {
-    description: "Un momento.",
-    label: "Preparando...",
-  },
-  listening: {
-    description: "Tocá para enviar.",
-    label: "Escuchando...",
-  },
-  transcribing: {
-    description: "Procesando tu voz.",
-    label: "Transcribiendo...",
-  },
-  answering: {
-    description: "Un momento.",
-    label: "Pensando...",
-  },
-  speaking: {
-    description: "La respuesta está sonando.",
-    label: "Respondiendo...",
-  },
-  success: {
-    description: "Respuesta lista.",
-    label: "Listo",
-  },
-  error: {
-    description: "Intentá nuevamente.",
-    label: "No pude responder",
-  },
-};
-
 function getVisibleErrorMessage(message: string | null): string {
   if (!message) return "Intentá nuevamente.";
   if (isCoachProviderMessage(message)) return message;
@@ -185,32 +153,6 @@ function getVisibleErrorMessage(message: string | null): string {
   }
 
   return "No pude completar la consulta. Intentá de nuevo.";
-}
-
-function mapToFaceState(
-  state: LiveCoachState,
-  hasPendingAction: boolean = false,
-): LiveCoachFaceState {
-  if (hasPendingAction && (state === "idle" || state === "success")) {
-    return "waitingConfirmation";
-  }
-
-  switch (state) {
-    case "idle":
-      return "idle";
-    case "requestingPermission":
-    case "listening":
-      return "listening";
-    case "transcribing":
-    case "answering":
-      return "thinking";
-    case "speaking":
-      return "speaking";
-    case "success":
-      return "success";
-    case "error":
-      return "error";
-  }
 }
 
 function getBestSupportedMimeType(): string {
@@ -299,10 +241,17 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
     }
   }, []);
 
+  const [isImmersive, setIsImmersive] = useState(false);
+  const [audioLevel, setAudioLevel] = useState(0);
+  const [captureSeconds, setCaptureSeconds] = useState(0);
+
   const streamRef = useRef<MediaStream | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const captureClockRef = useRef<NodeJS.Timeout | null>(null);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const rafRef = useRef<number | null>(null);
   const startTimeRef = useRef<number>(0);
   const captureGenerationRef = useRef(0);
   const recordingStartPendingRef = useRef(false);
@@ -344,6 +293,21 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
       clearTimeout(timerRef.current);
       timerRef.current = null;
     }
+    if (captureClockRef.current) {
+      clearInterval(captureClockRef.current);
+      captureClockRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (audioContextRef.current) {
+      const ctx = audioContextRef.current;
+      audioContextRef.current = null;
+      void ctx.close().catch(() => {});
+    }
+    setAudioLevel(0);
+    setCaptureSeconds(0);
     const recorder = recorderRef.current;
     recorderRef.current = null;
     if (recorder) {
@@ -825,6 +789,45 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
     };
 
     startTimeRef.current = Date.now();
+    setCaptureSeconds(0);
+    captureClockRef.current = setInterval(() => {
+      setCaptureSeconds(Math.floor((Date.now() - startTimeRef.current) / 1000));
+    }, 500);
+
+    // Link waveform to real microphone audio via AnalyserNode (degrades cleanly to 0 if unavailable)
+    try {
+      const AudioCtx = window.AudioContext;
+      if (AudioCtx) {
+        const audioCtx = new AudioCtx();
+        const source = audioCtx.createMediaStreamSource(stream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.78;
+        source.connect(analyser);
+        audioContextRef.current = audioCtx;
+        const data = new Uint8Array(analyser.frequencyBinCount);
+        let lastFrameAt = 0;
+        const sampleLevel = (ts: number) => {
+          if (audioContextRef.current !== audioCtx) return;
+          if (ts - lastFrameAt >= 50) {
+            lastFrameAt = ts;
+            analyser.getByteTimeDomainData(data);
+            let sumSquares = 0;
+            for (let i = 0; i < data.length; i += 1) {
+              const centered = (data[i] - 128) / 128;
+              sumSquares += centered * centered;
+            }
+            const rms = Math.sqrt(sumSquares / data.length);
+            setAudioLevel(Math.min(1, rms * 3.5));
+          }
+          rafRef.current = requestAnimationFrame(sampleLevel);
+        };
+        rafRef.current = requestAnimationFrame(sampleLevel);
+      }
+    } catch {
+      setAudioLevel(0);
+    }
+
     recorder.start();
     recordingStartPendingRef.current = false;
     setState("listening");
@@ -835,6 +838,12 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
         recorderRef.current.stop();
       }
     }, 15000);
+  }
+
+  function cancelCapture() {
+    interactionGenerationRef.current += 1;
+    cleanupMedia();
+    setState(pendingAction || coachResponse ? "success" : "idle");
   }
 
   function stopRecording() {
@@ -988,79 +997,112 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
   const showProactiveSuggestion = Boolean(
     proactiveSuggestion && !pendingAction && !showClarification && state === "idle",
   );
-  const showStablePending = Boolean(
-    pendingAction && (state === "idle" || state === "success" || state === "error"),
-  );
-  const presentation = showStablePending
-    ? { description: "Revisá la propuesta antes de continuar.", label: "Confirmá el cambio" }
-    : showClarification
-      ? { description: "Elegí una opción o respondé con tu voz.", label: "Te escucho" }
-      : showProactiveSuggestion
-        ? { description: "Podés revisarla o seguir entrenando.", label: "Sugerencia" }
-        : statePresentations[state];
-  const faceState = mapToFaceState(state, pendingAction !== null);
-  const confirmationControlsDisabled =
-    actionPending ||
-    state === "requestingPermission" ||
-    state === "listening" ||
-    state === "transcribing" ||
-    state === "answering";
-  const showVoiceConfirmationAction =
-    state !== "requestingPermission" &&
-    state !== "listening" &&
-    state !== "transcribing" &&
-    state !== "answering" &&
-    state !== "speaking";
-  const pendingLabels = pendingAction
-    ? pendingActionLabels[pendingAction.type]
-    : null;
-  const pendingError = actionError ?? (state === "error" ? getVisibleErrorMessage(errorMessage) : null);
-  const pendingActionPanel = pendingAction ? (
-    <div className="border-t border-border/60 pt-4">
-      {pendingAction.adaptationPreview ? (
-        <LiveAdaptationPreviewContent key={pendingAction.actionId} preview={pendingAction.adaptationPreview} />
-      ) : (
-        <>
-          <p className="font-brand text-lg font-bold leading-6 text-text-primary">
-            {pendingAction.summary.split(" · ")[0]}
-          </p>
-          {pendingAction.summary.includes(" · ") ? (
-            <p className="mt-1 text-sm font-medium text-text-secondary">
-              {pendingAction.summary.split(" · ").slice(1).join(" · ")}
-            </p>
-          ) : null}
-        </>
-      )}
-      {pendingError ? (
-        <p className="mt-3 text-sm leading-5 text-error" role="alert">{pendingError}</p>
+  const visual = mapLiveCoachVisualState(state, pendingAction !== null);
+  const isProcessing =
+    state === "requestingPermission" || state === "transcribing" || state === "answering";
+  const isListening = state === "listening";
+  const isSpeaking = state === "speaking";
+  const confirmationControlsDisabled = actionPending || isProcessing || isListening;
+  const showVoiceConfirmationAction = !isProcessing && !isListening && !isSpeaking;
+  const pendingLabels = pendingAction ? pendingActionLabels[pendingAction.type] : null;
+  const parsedSetConfirmation = pendingAction ? parsePendingSetSummary(pendingAction) : null;
+  const pendingError =
+    actionError ?? (state === "error" ? getVisibleErrorMessage(errorMessage) : null);
+
+  const authoritativeTarget = session ? getFirstMissingTarget(session) : null;
+  const activeContextExercise =
+    session?.ejercicios.find((ex) => ex.id === visibleExerciseSessionId) ??
+    authoritativeTarget?.exercise ??
+    session?.ejercicios[0] ??
+    null;
+
+  const secondaryCircleButtonClass =
+    "flex size-11 shrink-0 items-center justify-center rounded-full bg-surface-elevated text-text-secondary transition-colors duration-[var(--motion-instant)] hover:bg-surface-active hover:text-text-primary disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus motion-reduce:transition-none";
+
+  const bottomVoiceDock = (
+    <div className="mt-6 flex flex-col items-center">
+      {showTextInput && !isListening && !isProcessing ? (
+        <form className="mb-4 w-full" onSubmit={handleTextSubmit}>
+          <div className="flex gap-2">
+            <input
+              aria-label="Pregunta al Live Coach"
+              autoFocus
+              className="min-h-11 flex-1 rounded-control-sm border border-border bg-surface-elevated px-3.5 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-focus"
+              onChange={(event) => setTextInput(event.target.value)}
+              placeholder={
+                showClarification ? "Escribí tu respuesta" : "Ej: ¿Qué ejercicio sigue?"
+              }
+              type="text"
+              value={textInput}
+            />
+            <button
+              aria-label="Enviar pregunta"
+              className="flex size-11 shrink-0 items-center justify-center rounded-control-sm bg-primary text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus"
+              disabled={!textInput.trim()}
+              type="submit"
+            >
+              <ArrowRight aria-hidden="true" size={18} />
+            </button>
+          </div>
+        </form>
       ) : null}
-      {voiceError ? (
-        <p className="mt-3 text-[0.8125rem] leading-5 text-warning" role="status">
-          {voiceError}
-        </p>
-      ) : null}
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <Button disabled={confirmationControlsDisabled} onClick={cancelPendingAction} variant="ghost">
-          {pendingLabels?.cancel}
-        </Button>
-        <Button disabled={confirmationControlsDisabled} isLoading={actionPending} onClick={() => void confirmPendingAction()}>
-          <Check aria-hidden="true" size={16} />
-          {pendingLabels?.confirm}
-        </Button>
+
+      <div className="flex items-center justify-center gap-5">
+        {isListening ? (
+          <button
+            aria-label="Cancelar captura"
+            className={secondaryCircleButtonClass}
+            onClick={cancelCapture}
+            type="button"
+          >
+            <X aria-hidden="true" size={18} strokeWidth={2} />
+          </button>
+        ) : (
+          <button
+            aria-label={showTextInput ? "Ocultar teclado" : "Escribir al Coach"}
+            aria-pressed={showTextInput}
+            className={cn(
+              secondaryCircleButtonClass,
+              showTextInput && "bg-surface-active text-text-primary",
+            )}
+            disabled={isProcessing}
+            onClick={() => setShowTextInput((current) => !current)}
+            type="button"
+          >
+            <Keyboard aria-hidden="true" size={18} strokeWidth={1.85} />
+          </button>
+        )}
+
+        <VoiceMicButton
+          onRetry={() => void retryLastFailure()}
+          onStartListening={() => void startRecording(Boolean(coachResponse && showClarification))}
+          onStopListening={stopRecording}
+          onStopResponding={() => {
+            stopAudio("manual-stop");
+            setState("success");
+          }}
+          size="immersive"
+          state={visual.micState}
+        />
+
+        <button
+          aria-label={isImmersive ? "Salir de pantalla completa" : "Expandir Live Coach"}
+          aria-pressed={isImmersive}
+          className={secondaryCircleButtonClass}
+          onClick={() => setIsImmersive((current) => !current)}
+          type="button"
+        >
+          {isImmersive ? (
+            <Minimize2 aria-hidden="true" size={17} strokeWidth={1.85} />
+          ) : (
+            <Maximize2 aria-hidden="true" size={17} strokeWidth={1.85} />
+          )}
+        </button>
       </div>
-      {showVoiceConfirmationAction ? <Button
-        className="mt-2"
-        disabled={actionPending}
-        fullWidth
-        onClick={() => void startRecording(true)}
-        size="sm"
-        variant="outline"
-      >
-        <Mic aria-hidden="true" size={15} />
-        Responder por voz
-      </Button> : null}
+
+      <p className="mt-3 text-[0.8125rem] text-text-muted">{visual.caption}</p>
     </div>
-  ) : null;
+  );
 
   return (
     <>
@@ -1069,14 +1111,19 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
           <button
             aria-controls="live-coach-dialog"
             aria-haspopup="dialog"
-            aria-label={`Abrir Live Coach. Estado: ${presentation.label}`}
+            aria-label={`Abrir Live Coach. Estado: ${visual.dockStatusLabel}`}
             className="group flex min-h-[4.25rem] w-full items-center justify-between gap-3 rounded-container bg-surface px-4 py-2.5 text-left transition-colors hover:bg-surface-elevated/80 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
             onClick={openSheet}
             type="button"
           >
             <span className="flex min-w-0 items-center gap-3">
               <span className="relative shrink-0">
-                <CoachEyes expression="neutral" size={32} />
+                <CoachEyes
+                  ambientMotion={false}
+                  expression={visual.eyesExpression}
+                  operationalState={visual.eyesOperationalState}
+                  size={32}
+                />
                 {proactiveSuggestion ? (
                   <span
                     aria-label="Live Coach tiene una sugerencia"
@@ -1106,12 +1153,17 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
         <button
           aria-controls="live-coach-dialog"
           aria-haspopup="dialog"
-          aria-label={`Abrir Live Coach. Estado: ${presentation.label}`}
+          aria-label={`Abrir Live Coach. Estado: ${visual.dockStatusLabel}`}
           className="relative flex min-h-12 shrink-0 items-center gap-2 rounded-control-sm px-2 text-text-secondary transition-colors duration-150 hover:bg-surface-active hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
           onClick={openSheet}
           type="button"
         >
-          <LiveCoachFace compact state={faceState} />
+          <CoachEyes
+            ambientMotion={false}
+            expression={visual.eyesExpression}
+            operationalState={visual.eyesOperationalState}
+            size={28}
+          />
           <span className="hidden text-[0.8125rem] font-semibold min-[380px]:inline">
             Live Coach
           </span>
@@ -1127,260 +1179,323 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
       <dialog
         aria-labelledby="live-coach-prototype-title"
         aria-modal="true"
-        className="fixed inset-x-0 bottom-0 top-auto m-0 max-h-[calc(100dvh-0.5rem)] w-full max-w-none overflow-y-auto rounded-t-container border border-border-strong bg-surface-elevated p-0 text-text-primary shadow-elevated backdrop:bg-black/75 sm:inset-0 sm:m-auto sm:w-[calc(100%-2rem)] sm:max-w-md sm:rounded-container"
-        onClick={handleBackdropClick}
+        className={cn(
+          "fixed inset-x-0 bottom-0 m-0 w-full max-w-none overflow-y-auto text-text-primary shadow-elevated backdrop:bg-black/45",
+          isImmersive
+            ? "top-0 h-dvh max-h-dvh rounded-none border-0 bg-background"
+            : "top-auto max-h-[76dvh] rounded-t-container border-t border-border/80 bg-surface sm:inset-x-auto sm:left-1/2 sm:max-w-[26rem] sm:-translate-x-1/2 sm:rounded-t-container",
+        )}
+        id="live-coach-dialog"
         onCancel={(event) => {
           event.preventDefault();
           handleCancelOrClose();
         }}
+        onClick={handleBackdropClick}
         ref={dialogRef}
-        id="live-coach-dialog"
       >
-        <div className="mx-auto mt-2 h-1 w-10 rounded-full bg-border-strong sm:hidden" />
-        <div className="px-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] pt-4 sm:p-6">
-          <header className="flex items-start gap-3">
-            <h2
-              className="min-w-0 flex-1 font-brand text-2xl font-bold leading-8 text-text-primary"
-              id="live-coach-prototype-title"
-            >
-              Live Coach
-            </h2>
-            <div className="flex items-center gap-1">
-              <button
-                aria-label={voiceEnabled ? "Desactivar respuestas por voz" : "Activar respuestas por voz"}
-                aria-pressed={voiceEnabled}
-                className={cn(
-                  "flex size-11 shrink-0 items-center justify-center rounded-control-sm transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none",
-                  voiceEnabled
-                    ? "text-thermal-accent hover:bg-thermal-accent/15"
-                    : "text-text-muted hover:bg-surface-interactive hover:text-text-secondary",
-                )}
-                onClick={toggleVoice}
-                title={voiceEnabled ? "Voz activada" : "Voz desactivada"}
-                type="button"
+        {!isImmersive ? (
+          <div className="mx-auto mt-2.5 h-1 w-9 rounded-full bg-border-strong/75" />
+        ) : null}
+
+        <div
+          className={cn(
+            "mx-auto flex w-full max-w-[26rem] flex-col px-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] pt-3",
+            isImmersive && "min-h-dvh justify-between pt-[max(1rem,env(safe-area-inset-top))]",
+          )}
+        >
+          {/* Compact header: Live Coach title + voice preference + immersive toggle + close */}
+          <div>
+            <header className="flex items-center justify-between gap-2">
+              <h2
+                className="font-brand text-[0.9375rem] font-semibold leading-5 text-text-secondary"
+                id="live-coach-prototype-title"
               >
-                {voiceEnabled ? <Volume2 aria-hidden="true" size={20} /> : <VolumeX aria-hidden="true" size={20} />}
-              </button>
-              <button
-                aria-label="Cerrar Live Coach"
-                className="flex size-11 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors duration-150 hover:bg-surface-interactive hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
-                onClick={handleCancelOrClose}
-                type="button"
-              >
-                <X aria-hidden="true" size={20} />
-              </button>
-            </div>
-          </header>
+                Live Coach
+              </h2>
 
-          <section
-            aria-atomic="true"
-            aria-busy={
-              state === "requestingPermission" ||
-              state === "transcribing" ||
-              state === "answering"
-            }
-            aria-labelledby="live-coach-current-state"
-            aria-live="polite"
-            className="mt-4 flex flex-col items-center pb-1 pt-2 text-center"
-          >
-            <LiveCoachFace state={faceState} />
-            <h3
-              className="mt-1 font-brand text-xl font-bold leading-7 text-text-primary"
-              id="live-coach-current-state"
-            >
-              {presentation.label}
-            </h3>
-            <p className="mt-1 text-sm leading-5 text-text-secondary">
-              {presentation.description}
-            </p>
-          </section>
+              <div className="flex items-center gap-0.5">
+                <button
+                  aria-label={
+                    voiceEnabled ? "Desactivar respuestas por voz" : "Activar respuestas por voz"
+                  }
+                  aria-pressed={voiceEnabled}
+                  className={cn(
+                    "flex size-10 shrink-0 items-center justify-center rounded-control-sm transition-colors focus-visible:outline-2 focus-visible:outline-focus",
+                    voiceEnabled
+                      ? "text-text-secondary hover:bg-surface-elevated hover:text-text-primary"
+                      : "text-text-muted hover:bg-surface-elevated hover:text-text-secondary",
+                  )}
+                  onClick={toggleVoice}
+                  title={voiceEnabled ? "Voz activada" : "Voz desactivada"}
+                  type="button"
+                >
+                  {voiceEnabled ? (
+                    <Volume2 aria-hidden="true" size={18} strokeWidth={1.85} />
+                  ) : (
+                    <VolumeX aria-hidden="true" size={18} strokeWidth={1.85} />
+                  )}
+                </button>
 
-          <div className={cn(styles.stateBody, "mt-4 space-y-4")} key={state}>
-            {state === "idle" && showProactiveSuggestion && proactiveSuggestion && (
-              <div className="border-t border-border/60 pt-4 text-left" role="status">
-                <p className="text-sm font-medium leading-6 text-text-primary">
-                  {proactiveSuggestion.text}
-                </p>
-                <div className="mt-4 flex flex-wrap items-center gap-2">
-                  {proactiveSuggestion.actionLabel && proactiveSuggestion.actionPrompt ? (
-                    <Button
-                      onClick={() => {
-                        const prompt = proactiveSuggestion.actionPrompt;
-                        if (!prompt) return;
-                        setProactiveEvaluation(null);
-                        void askCoach(prompt, "text");
-                      }}
-                      size="sm"
-                      variant="secondary"
-                    >
-                      {proactiveSuggestion.actionLabel}
-                    </Button>
-                  ) : null}
-                  <Button
-                    onClick={() => setProactiveEvaluation(null)}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    Ahora no
-                  </Button>
-                </div>
+                <button
+                  aria-label={isImmersive ? "Modo compacto" : "Modo inmersivo"}
+                  aria-pressed={isImmersive}
+                  className="flex size-10 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                  onClick={() => setIsImmersive((current) => !current)}
+                  type="button"
+                >
+                  {isImmersive ? (
+                    <Minimize2 aria-hidden="true" size={16} strokeWidth={1.85} />
+                  ) : (
+                    <Maximize2 aria-hidden="true" size={16} strokeWidth={1.85} />
+                  )}
+                </button>
+
+                <button
+                  aria-label="Cerrar Live Coach"
+                  className="flex size-10 shrink-0 items-center justify-center rounded-control-sm text-text-secondary transition-colors hover:bg-surface-elevated hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                  onClick={handleCancelOrClose}
+                  type="button"
+                >
+                  <X aria-hidden="true" size={18} strokeWidth={1.85} />
+                </button>
               </div>
-            )}
+            </header>
 
-            {state === "idle" && !showProactiveSuggestion && !pendingAction && (
-              <div className="space-y-2">
-                <Button fullWidth onClick={() => void startRecording()}>
-                  <Mic aria-hidden="true" size={18} />
-                  <span>Hablar al Coach</span>
-                </Button>
-
-                {!showTextInput ? (
-                  <Button
-                    className="text-[0.8125rem]"
-                    fullWidth
-                    onClick={() => setShowTextInput(true)}
-                    size="sm"
-                    variant="ghost"
-                  >
-                    <MessageSquare aria-hidden="true" size={15} />
-                    <span>Escribir</span>
-                  </Button>
-                ) : (
-                  <form className="space-y-2 pt-1" onSubmit={handleTextSubmit}>
-                    <div className="flex gap-2">
-                      <input
-                        aria-label="Pregunta al Live Coach"
-                        className="min-h-11 flex-1 rounded-control-sm border border-border bg-surface-interactive px-3.5 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-focus"
-                        onChange={(e) => setTextInput(e.target.value)}
-                        placeholder="Ej: ¿Qué ejercicio sigue?"
-                        type="text"
-                        value={textInput}
-                      />
-                      <button
-                        aria-label="Enviar pregunta"
-                        className="flex size-11 shrink-0 items-center justify-center rounded-control-sm bg-thermal-accent text-black transition-colors duration-150 hover:bg-thermal-accent/90 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none disabled:opacity-50"
-                        disabled={!textInput.trim()}
-                        type="submit"
-                      >
-                        <ArrowRight aria-hidden="true" size={18} />
-                      </button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            )}
-
-            {pendingAction ? (
-              <div className="space-y-4">
-                {state === "listening" ? (
-                  <button
-                    className="flex min-h-12 w-full items-center justify-center gap-2.5 rounded-control-sm border border-thermal-accent/60 bg-thermal-accent/15 px-4 py-3 text-sm font-semibold text-thermal-accent transition-colors duration-150 hover:bg-thermal-accent/25 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
-                    onClick={stopRecording}
-                    type="button"
-                  >
-                    <Square aria-hidden="true" className="fill-current" size={16} />
-                    <span>Detener y enviar</span>
-                  </button>
-                ) : null}
-                {pendingActionPanel}
-                {state === "speaking" ? (
-                  <Button
-                    fullWidth
-                    onClick={() => {
-                      stopAudio("manual-stop");
-                      setState("success");
-                    }}
-                    variant="secondary"
-                  >
-                    <Square aria-hidden="true" className="fill-current" size={15} />
-                    <span>Detener voz</span>
-                  </Button>
+            {/* In immersive fullscreen, keep active exercise & live rest countdown visible */}
+            {isImmersive && (activeContextExercise || restTimer?.isActive) ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-control-sm bg-surface px-3.5 py-2 text-[0.8125rem] tabular-nums">
+                <span className="min-w-0 truncate font-medium text-text-primary">
+                  {activeContextExercise?.nombre ?? "Entrenamiento en curso"}
+                  {authoritativeTarget
+                    ? ` · Serie ${authoritativeTarget.setNumber}/${authoritativeTarget.exercise.seriesObjetivo}`
+                    : ""}
+                </span>
+                {restTimer?.isActive && restTimer.remainingSeconds != null ? (
+                  <span className="shrink-0 font-brand font-semibold text-thermal-accent">
+                    Descanso · {formatRestClock(restTimer.remainingSeconds)}
+                  </span>
                 ) : null}
               </div>
             ) : null}
+          </div>
 
-            {state === "listening" && !pendingAction && (
-              <div className="space-y-4">
-                <button
-                  className="flex min-h-12 w-full items-center justify-center gap-2.5 rounded-control-sm border border-thermal-accent/60 bg-thermal-accent/15 px-4 py-3 text-sm font-semibold text-thermal-accent transition-colors duration-150 hover:bg-thermal-accent/25 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
-                  onClick={stopRecording}
-                  type="button"
-                >
-                  <Square aria-hidden="true" className="fill-current" size={16} />
-                  <span>Detener y enviar</span>
-                </button>
-              </div>
-            )}
+          {/* Central focal stage */}
+          <div className={cn(styles.stateBody, "flex flex-1 flex-col justify-center py-4")} key={`${state}-${pendingAction?.actionId ?? "none"}`}>
+            <section
+              aria-atomic="true"
+              aria-busy={isProcessing}
+              aria-live="polite"
+              className="flex flex-col items-center text-center"
+            >
+              <CoachEyes
+                ambientMotion
+                expression={visual.eyesExpression}
+                operationalState={visual.eyesOperationalState}
+                size={76}
+              />
 
-            {state === "speaking" && coachResponse && !pendingAction && (
-              <div className="space-y-4">
-                <div className="max-h-[min(10rem,28dvh)] overflow-y-auto border-t border-border/60 pt-4 activity-scrollbar">
-                  {coachResponse.isStaleContext && (
-                    <p className="mb-2 text-xs font-semibold text-warning">Contexto actualizado</p>
+              {/* CONFIRMATION STATE */}
+              {pendingAction ? (
+                <div className="mt-4 w-full">
+                  {pendingAction.adaptationPreview ? (
+                    <div className="text-left">
+                      <LiveAdaptationPreviewContent
+                        key={pendingAction.actionId}
+                        preview={pendingAction.adaptationPreview}
+                      />
+                    </div>
+                  ) : parsedSetConfirmation ? (
+                    <>
+                      <h3 className="font-brand text-[1.125rem] font-bold leading-6 text-text-primary">
+                        {parsedSetConfirmation.title}
+                      </h3>
+                      <p className="mt-1 text-[0.875rem] text-text-secondary">
+                        {parsedSetConfirmation.subtitle}
+                      </p>
+                      <dl className="mt-5 grid grid-cols-3 gap-2 text-center tabular-nums">
+                        <div>
+                          <dd className="font-brand text-[1.5rem] font-bold leading-none text-text-primary">
+                            {parsedSetConfirmation.weight ?? "—"}
+                          </dd>
+                          <dt className="mt-1 text-[0.75rem] text-text-muted">kg</dt>
+                        </div>
+                        <div>
+                          <dd className="font-brand text-[1.5rem] font-bold leading-none text-text-primary">
+                            {parsedSetConfirmation.reps ?? "—"}
+                          </dd>
+                          <dt className="mt-1 text-[0.75rem] text-text-muted">reps</dt>
+                        </div>
+                        <div>
+                          <dd className="font-brand text-[1.5rem] font-bold leading-none text-text-primary">
+                            {parsedSetConfirmation.rir ?? "—"}
+                          </dd>
+                          <dt className="mt-1 text-[0.75rem] text-text-muted">RIR</dt>
+                        </div>
+                      </dl>
+                    </>
+                  ) : (
+                    <>
+                      <h3 className="font-brand text-[1.125rem] font-bold leading-6 text-text-primary">
+                        {pendingAction.summary.split(" · ")[0]}
+                      </h3>
+                      {pendingAction.summary.includes(" · ") ? (
+                        <p className="mt-1 text-[0.875rem] text-text-secondary">
+                          {pendingAction.summary.split(" · ").slice(1).join(" · ")}
+                        </p>
+                      ) : null}
+                    </>
                   )}
-                  <p className="text-sm font-medium leading-6 text-text-secondary">
-                    {coachResponse.text}
-                  </p>
-                </div>
 
-                <div>
-                  <Button
-                    fullWidth
-                    onClick={() => {
-                      stopAudio("manual-stop");
-                      setState("success");
-                    }}
-                    variant="secondary"
-                  >
-                    <Square aria-hidden="true" className="fill-current" size={15} />
-                    <span>Detener voz</span>
-                  </Button>
-                </div>
-              </div>
-            )}
-
-            {state === "success" && coachResponse && !pendingAction && (
-              <div className="space-y-4">
-                <div className="max-h-[min(15rem,36dvh)] space-y-4 overflow-y-auto border-t border-border/60 pt-4 activity-scrollbar">
-                  {transcript && (
-                    <div>
-                      <span className="text-[0.6875rem] font-semibold uppercase tracking-wider text-text-muted">
-                        Tu consulta
-                      </span>
-                      <p className="mt-1 text-sm leading-5 text-text-secondary">
-                        &ldquo;{transcript}&rdquo;
+                  {isListening ? (
+                    <div className="mt-4 flex flex-col items-center">
+                      <p className="text-[0.875rem] font-semibold text-thermal-accent">Escuchando</p>
+                      <AudioWaveform
+                        className="mt-2.5"
+                        density="default"
+                        level={audioLevel}
+                        variant="listening"
+                      />
+                      <p className="mt-1.5 text-[0.75rem] text-text-muted tabular-nums">
+                        {formatCaptureClock(captureSeconds)}
                       </p>
                     </div>
-                  )}
+                  ) : null}
 
-                  <div>
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-semibold text-thermal-accent">
-                        Respuesta del Coach
-                      </span>
-                      {coachResponse.isStaleContext && (
-                        <span className="text-[0.6875rem] font-medium text-warning">
-                          Contexto actualizado
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1.5 text-sm font-medium leading-6 text-text-primary">
-                      {coachResponse.text}
+                  {pendingError ? (
+                    <p className="mt-3 text-sm leading-5 text-error" role="alert">
+                      {pendingError}
                     </p>
-                    {voiceError && (
-                      <p className="mt-2 text-[0.8125rem] leading-5 text-warning" role="status">
-                        {voiceError}
-                      </p>
+                  ) : null}
+
+                  {voiceError ? (
+                    <p className="mt-2 text-[0.8125rem] leading-5 text-warning" role="status">
+                      {voiceError}
+                    </p>
+                  ) : null}
+
+                  <div className="mt-6 space-y-3">
+                    {isListening ? (
+                      <Button fullWidth onClick={stopRecording} size="lg" variant="primary">
+                        <Square aria-hidden="true" className="fill-current" size={14} />
+                        <span>Detener y enviar</span>
+                      </Button>
+                    ) : (
+                      <Button
+                        disabled={confirmationControlsDisabled}
+                        fullWidth
+                        isLoading={actionPending}
+                        onClick={() => void confirmPendingAction()}
+                        size="lg"
+                        variant="primary"
+                      >
+                        {pendingLabels?.confirm ?? "Confirmar"}
+                      </Button>
                     )}
+
+                    <div className="flex flex-wrap items-center justify-center gap-x-5 gap-y-1">
+                      <button
+                        className="inline-flex min-h-10 items-center rounded-control-sm px-2 text-[0.875rem] font-medium text-text-secondary transition-colors hover:text-text-primary disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus"
+                        disabled={actionPending || isProcessing}
+                        onClick={cancelPendingAction}
+                        type="button"
+                      >
+                        {pendingLabels?.cancel ?? "Cancelar"}
+                      </button>
+
+                      {showVoiceConfirmationAction ? (
+                        <button
+                          className="inline-flex min-h-10 items-center gap-1.5 rounded-control-sm px-2 text-[0.875rem] font-medium text-text-secondary transition-colors hover:text-text-primary disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-focus"
+                          disabled={actionPending}
+                          onClick={() => void startRecording(true)}
+                          type="button"
+                        >
+                          <Mic aria-hidden="true" size={14} strokeWidth={1.9} />
+                          <span>Responder por voz</span>
+                        </button>
+                      ) : null}
+                    </div>
                   </div>
                 </div>
+              ) : isListening ? (
+                /* LISTENING STATE */
+                <div className="mt-4 flex flex-col items-center">
+                  <p className="font-brand text-[1rem] font-semibold text-thermal-accent">
+                    Escuchando
+                  </p>
+                  <AudioWaveform
+                    className="mt-4"
+                    density="default"
+                    level={audioLevel}
+                    variant="listening"
+                  />
+                  <p className="mt-3 text-[0.8125rem] text-text-muted tabular-nums">
+                    {formatCaptureClock(captureSeconds)}
+                  </p>
+                </div>
+              ) : isProcessing ? (
+                /* PROCESSING STATE */
+                <p className="mt-5 text-[0.9375rem] font-medium text-text-secondary">
+                  Procesando tu consulta
+                </p>
+              ) : (isSpeaking || state === "success") && coachResponse ? (
+                /* RESPONSE / SPEAKING STATE */
+                <div className="mt-4 w-full">
+                  {coachResponse.isStaleContext ? (
+                    <p className="mb-1.5 text-[0.75rem] font-medium text-warning">
+                      Contexto actualizado
+                    </p>
+                  ) : null}
 
-                {clarification ? (
-                  <div className="space-y-3" aria-label="Opciones para responder al Coach">
-                    <div className="grid grid-cols-3 gap-2">
+                  <p className="max-h-[min(12rem,32dvh)] overflow-y-auto font-brand text-[1rem] font-semibold leading-6 text-text-primary activity-scrollbar">
+                    {coachResponse.text}
+                  </p>
+
+                  {transcript ? (
+                    <p className="mt-2 truncate text-[0.8125rem] text-text-muted">
+                      &ldquo;{transcript}&rdquo;
+                    </p>
+                  ) : null}
+
+                  {voiceError ? (
+                    <p className="mt-2 text-[0.8125rem] leading-5 text-warning" role="status">
+                      {voiceError}
+                    </p>
+                  ) : null}
+
+                  {isSpeaking ? (
+                    <div className="mt-3 flex flex-col items-center gap-2">
+                      <AudioWaveform density="compact" level={0.55} variant="responding" />
+                      <button
+                        className="inline-flex min-h-9 items-center gap-1.5 rounded-control-sm px-2.5 text-[0.8125rem] font-medium text-text-secondary hover:text-text-primary"
+                        onClick={() => {
+                          stopAudio("manual-stop");
+                          setState("success");
+                        }}
+                        type="button"
+                      >
+                        <Square aria-hidden="true" className="fill-current" size={11} />
+                        <span>Detener audio</span>
+                      </button>
+                    </div>
+                  ) : coachResponse.canSynthesizeVoice ? (
+                    <button
+                      className="mt-3 inline-flex min-h-9 items-center gap-1.5 rounded-control-sm px-2.5 text-[0.8125rem] font-medium text-text-secondary transition-colors hover:text-text-primary focus-visible:outline-2 focus-visible:outline-focus"
+                      onClick={() => playSpokenAnswer(coachResponse.responseId, true)}
+                      type="button"
+                    >
+                      <Volume2 aria-hidden="true" size={15} strokeWidth={1.85} />
+                      <span>Reproducir respuesta</span>
+                    </button>
+                  ) : null}
+
+                  {showClarification && clarification ? (
+                    <div
+                      aria-label="Opciones para responder al Coach"
+                      className="mt-4 grid grid-cols-3 gap-2"
+                    >
                       {clarification.options.map((option) => (
                         <button
-                          className="min-h-11 rounded-control-sm border border-border-strong bg-surface-interactive px-2.5 py-2 text-sm font-semibold text-text-primary transition-colors duration-150 hover:border-thermal-accent/60 hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none"
+                          className="min-h-11 rounded-control-sm border border-border-strong bg-surface-elevated px-2.5 py-2 text-sm font-semibold text-text-primary transition-colors hover:border-thermal-accent/60 hover:bg-surface-active focus-visible:outline-2 focus-visible:outline-focus"
                           key={option.value}
                           onClick={() => void askCoach(option.value, "text")}
                           type="button"
@@ -1389,113 +1504,82 @@ export function LiveCoachPrototype({ isTrainingInputDirty = false, onClientActio
                         </button>
                       ))}
                     </div>
-
-                    {showTextInput ? (
-                      <form className="pt-1" onSubmit={handleTextSubmit}>
-                        <div className="flex gap-2">
-                          <input
-                            aria-label="Respuesta para el Live Coach"
-                            autoFocus
-                            className="min-h-11 flex-1 rounded-control-sm border border-border bg-surface-interactive px-3.5 text-sm text-text-primary placeholder:text-text-muted focus-visible:outline-2 focus-visible:outline-focus"
-                            onChange={(event) => setTextInput(event.target.value)}
-                            placeholder="Escribí tu respuesta"
-                            type="text"
-                            value={textInput}
-                          />
-                          <button
-                            aria-label="Enviar respuesta"
-                            className="flex size-11 shrink-0 items-center justify-center rounded-control-sm bg-thermal-accent text-black transition-colors duration-150 hover:bg-thermal-accent/90 focus-visible:outline-2 focus-visible:outline-focus motion-reduce:transition-none disabled:opacity-50"
-                            disabled={!textInput.trim()}
-                            type="submit"
-                          >
-                            <ArrowRight aria-hidden="true" size={18} />
-                          </button>
-                        </div>
-                      </form>
-                    ) : null}
-
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button onClick={() => void startRecording(true)}>
-                        <Mic aria-hidden="true" size={16} />
-                        <span>Responder</span>
-                      </Button>
-                      <Button onClick={handleReset} variant="outline">
-                        <RotateCcw aria-hidden="true" size={16} />
-                        <span>Otra consulta</span>
-                      </Button>
-                    </div>
-
-                    <div className="flex flex-wrap justify-center gap-1">
-                      {coachResponse.canSynthesizeVoice ? (
-                        <Button
-                          onClick={() => playSpokenAnswer(coachResponse.responseId, true)}
-                          size="sm"
-                          variant="ghost"
-                        >
-                          <Volume2 aria-hidden="true" size={15} />
-                          <span>Escuchar</span>
-                        </Button>
-                      ) : null}
-                      <Button
-                        onClick={() => setShowTextInput((current) => !current)}
-                        size="sm"
-                        variant="ghost"
-                      >
-                        <MessageSquare aria-hidden="true" size={15} />
-                        <span>{showTextInput ? "Ocultar texto" : "Escribir"}</span>
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex gap-2">
-                    {coachResponse.canSynthesizeVoice && (
-                      <Button
-                        className="flex-1"
-                        onClick={() => playSpokenAnswer(coachResponse.responseId, true)}
-                        variant="secondary"
-                      >
-                        <Volume2 aria-hidden="true" size={16} />
-                        <span>Escuchar</span>
-                      </Button>
-                    )}
-
+                  ) : null}
+                </div>
+              ) : state === "error" ? (
+                /* ERROR STATE */
+                <div className="mt-4 space-y-3">
+                  <p
+                    className="flex items-start justify-center gap-2 text-sm leading-5 text-text-secondary"
+                    role="alert"
+                  >
+                    <AlertCircle
+                      aria-hidden="true"
+                      className="mt-0.5 shrink-0 text-error"
+                      size={16}
+                    />
+                    <span>{getVisibleErrorMessage(errorMessage)}</span>
+                  </p>
+                  <div className="flex justify-center gap-2">
                     <Button
-                      className="flex-1"
-                      onClick={handleReset}
-                      variant={coachResponse.canSynthesizeVoice ? "outline" : "primary"}
+                      onClick={() => void retryLastFailure()}
+                      size="sm"
+                      variant="secondary"
                     >
-                      <RotateCcw aria-hidden="true" size={16} />
-                      <span>Otra consulta</span>
+                      <RotateCcw aria-hidden="true" size={14} />
+                      <span>{retryIntent ? "Reintentar" : "Volver"}</span>
+                    </Button>
+                    <Button onClick={openTextFallbackFromError} size="sm" variant="ghost">
+                      Escribir
                     </Button>
                   </div>
-                )}
-              </div>
-            )}
-
-            {state === "error" && !pendingAction && (
-              <div className="space-y-4">
-                <p
-                  className="flex items-start justify-center gap-2 text-center text-sm leading-5 text-text-secondary"
-                  role="alert"
-                >
-                  <AlertCircle aria-hidden="true" className="mt-0.5 shrink-0 text-error" size={17} />
-                  <span>{getVisibleErrorMessage(errorMessage)}</span>
-                </p>
-
-                <div className="grid grid-cols-2 gap-2">
-                  <Button fullWidth onClick={() => void retryLastFailure()} variant="secondary">
-                    <RotateCcw aria-hidden="true" size={16} />
-                    <span>{retryIntent ? "Reintentar" : "Volver"}</span>
-                  </Button>
-                  <Button fullWidth onClick={openTextFallbackFromError} variant="ghost">
-                    <MessageSquare aria-hidden="true" size={16} />
-                    <span>Escribir</span>
-                  </Button>
                 </div>
-              </div>
-            )}
+              ) : showProactiveSuggestion && proactiveSuggestion ? (
+                /* PROACTIVE SUGGESTION STATE */
+                <div className="mt-4 w-full space-y-3" role="status">
+                  <p className="font-brand text-[1rem] font-semibold leading-6 text-text-primary">
+                    {proactiveSuggestion.text}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-center gap-2">
+                    {proactiveSuggestion.actionLabel && proactiveSuggestion.actionPrompt ? (
+                      <Button
+                        onClick={() => {
+                          const prompt = proactiveSuggestion.actionPrompt;
+                          if (!prompt) return;
+                          setProactiveEvaluation(null);
+                          void askCoach(prompt, "text");
+                        }}
+                        size="sm"
+                        variant="secondary"
+                      >
+                        {proactiveSuggestion.actionLabel}
+                      </Button>
+                    ) : null}
+                    <Button
+                      onClick={() => setProactiveEvaluation(null)}
+                      size="sm"
+                      variant="ghost"
+                    >
+                      Ahora no
+                    </Button>
+                  </div>
+                </div>
+              ) : (
+                /* AVAILABLE / IDLE STATE */
+                <div className="mt-4">
+                  <h3 className="font-brand text-[1.125rem] font-bold leading-6 text-text-primary">
+                    ¿En qué te ayudo?
+                  </h3>
+                  <p className="mt-1 text-[0.875rem] text-text-secondary">
+                    Tocá para hablar
+                  </p>
+                </div>
+              )}
+            </section>
           </div>
 
+          {/* Bottom circular mic dock (hidden during confirmation where primary CTA owns bottom) */}
+          {!pendingAction ? bottomVoiceDock : null}
         </div>
       </dialog>
     </>
